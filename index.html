@@ -2916,6 +2916,10 @@ location ~ /\\. { deny all; }</div>
         state.activeTab = 'red';
         renderTopBar();
         renderObservability();
+        const redTab = document.getElementById('tabRed');
+        if (redTab && redTab.scrollIntoView) {
+          redTab.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       } else if (action === 'red-phase') {
         state.redPhase = arg || 'all';
         renderObservability();
