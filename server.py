@@ -44,10 +44,76 @@ SECURITY_HEADERS = (
     "permissions-policy",
 )
 
+CROSS_ORIGIN_HEADERS = (
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+)
+
+MOZILLA_INTERMEDIATE_CIPHERS = (
+    "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:"
+    "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:"
+    "ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305"
+)
+
+WEAK_TLS_CIPHER_TOKENS = ("CBC", "3DES", "DES", "RC4", "NULL", "EXPORT", "MD5", "ANON")
+_HSTS_MAX_AGE_RE = re.compile(r"max-age\s*=\s*(\d+)", re.IGNORECASE)
+_DMARC_POLICY_RE = re.compile(r"(?:^|;)\s*p\s*=\s*([a-z]+)", re.IGNORECASE)
+
 NGINX_FAMILY_MARKERS = ("nginx", "openresty", "tengine")
 CDN_WAF_HINTS = ("cloudflare", "akamai", "fastly", "cloudfront", "imperva", "sucuri", "ddos-guard")
 ALL_MODULES = ("headers", "tls", "dns", "hygiene")
 SENSITIVE_ROBOTS_TOKENS = ("/admin", "/backup", "/config", "/wp-admin", "/cgi-bin", "/private", "/api/", "/debug")
+
+
+def _analyze_header_quality(headers: dict[str, str]) -> list[str]:
+    """Audit quality of present security headers per OWASP OSHP & MDN HTTP Observatory."""
+    issues: list[str] = []
+    hsts = headers.get("strict-transport-security", "")
+    if hsts:
+        match = _HSTS_MAX_AGE_RE.search(hsts)
+        if not match or int(match.group(1)) < 31536000:
+            issues.append("HSTS max-age < 1 year (OWASP recommends max-age=63072000; includeSubDomains; preload)")
+        elif "includesubdomains" not in hsts.lower():
+            issues.append("HSTS missing includeSubDomains")
+    csp = headers.get("content-security-policy", "")
+    if csp:
+        csp_lower = csp.lower()
+        weak_csp: list[str] = []
+        if "'unsafe-inline'" in csp_lower:
+            weak_csp.append("'unsafe-inline'")
+        if "'unsafe-eval'" in csp_lower:
+            weak_csp.append("'unsafe-eval'")
+        if re.search(r"(?:default-src|script-src)[^;]*\s\*(\s|;|$)", csp_lower):
+            weak_csp.append("wildcard '*'")
+        if weak_csp:
+            issues.append(f"weak CSP directives ({', '.join(weak_csp)})")
+    return issues
+
+
+def _is_weak_tls_cipher(protocol: str, cipher: str) -> bool:
+    """Detect non-AEAD, CBC, legacy, or non-PFS ciphers per Mozilla Server Side TLS."""
+    upper = cipher.upper()
+    if not upper or upper == "UNKNOWN":
+        return False
+    if any(tok in upper for tok in WEAK_TLS_CIPHER_TOKENS):
+        return True
+    return protocol != "TLSv1.3" and "ECDHE" not in upper
+
+
+def _analyze_dns_policy_quality(dns_info: dict[str, Any]) -> list[str]:
+    """Check SPF (RFC 7208) and DMARC (RFC 7489) enforcement strength."""
+    issues: list[str] = []
+    for spf in dns_info.get("spf") or []:
+        lower = str(spf).lower()
+        if "+all" in lower:
+            issues.append("SPF uses '+all' (allows any sender to spoof domain)")
+        elif "?all" in lower:
+            issues.append("SPF uses neutral '?all' (recommend '~all' or '-all')")
+    for dmarc in dns_info.get("dmarc") or []:
+        match = _DMARC_POLICY_RE.search(str(dmarc))
+        if match and match.group(1).lower() == "none":
+            issues.append("DMARC policy is 'p=none' (monitoring only; recommend p=quarantine or p=reject)")
+    return issues
 
 
 class ScopeError(ValueError):
@@ -336,25 +402,39 @@ def build_hardening_snippet(
     missing_headers: list[str],
     *,
     is_nginx: bool,
+    missing_cross_origin: list[str] | None = None,
+    include_tls: bool = True,
 ) -> str:
-    """Generate a tailored Nginx/OpenResty hardening config snippet for the target."""
+    """Generate a tailored Nginx/OpenResty hardening config snippet (OWASP OSHP + Mozilla TLSRef)."""
     platform = "OpenResty / Nginx" if "openresty" in server_header.lower() else "Nginx"
     lines = [
         f"# Tailored {platform} Hardening Patch for {target}",
-        "# Generated from passive posture audit (verify in staging before reload)",
+        "# Aligned with OWASP Secure Headers Project (2025/2026) & Mozilla Server Side TLS (Intermediate)",
+        "# Verify in staging with `nginx -t` before reloading production.",
         "",
         "server_tokens off;",
+        "merge_slashes on;",
     ]
+    if include_tls:
+        lines.extend([
+            "",
+            "# Mozilla Server Side TLS (Intermediate Profile: TLS 1.2+1.3, AEAD + PFS only)",
+            "ssl_protocols TLSv1.2 TLSv1.3;",
+            f"ssl_ciphers {MOZILLA_INTERMEDIATE_CIPHERS};",
+            "ssl_prefer_server_ciphers off;",
+            "ssl_session_tickets off;",
+        ])
     if is_nginx:
         lines.extend([
             "",
-            "# Prevent off-by-slash alias traversal (always match trailing slash)",
+            "# Prevent off-by-slash alias traversal (prefer `root` when path matches, or match trailing slashes)",
             "location /static/ {",
             "    alias /var/www/app/static/;",
             "    autoindex off;",
+            "    try_files $uri =404;",
             "}",
             "",
-            "# Block dotfile exposure (/.env, /.git, etc.)",
+            "# Block dotfile exposure (/.env, /.git) while preserving /.well-known (ACME / RFC 9116)",
             r"location ~ /\.(?!well-known) {",
             "    deny all;",
             "    return 404;",
@@ -362,25 +442,34 @@ def build_hardening_snippet(
             "",
             "# Prevent script execution in upload directories",
             "location ^~ /uploads/ {",
-            r"    location ~* \.(php|phtml|py|sh|pl|cgi)$ { deny all; }",
+            '    add_header X-Content-Type-Options "nosniff" always;',
+            r"    location ~* \.(php|phtml|phar|py|sh|pl|cgi)$ { deny all; return 403; }",
             "}",
         ])
     header_directives = {
         "strict-transport-security": (
-            'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;'
+            'add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;'
         ),
         "content-security-policy": (
-            "add_header Content-Security-Policy \"default-src 'self'; frame-ancestors 'none'\" always;"
+            "add_header Content-Security-Policy "
+            "\"default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'\" "
+            "always;"
         ),
         "x-frame-options": 'add_header X-Frame-Options "DENY" always;',
         "x-content-type-options": 'add_header X-Content-Type-Options "nosniff" always;',
         "referrer-policy": 'add_header Referrer-Policy "strict-origin-when-cross-origin" always;',
         "permissions-policy": 'add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;',
+        "cross-origin-opener-policy": 'add_header Cross-Origin-Opener-Policy "same-origin" always;',
+        "cross-origin-resource-policy": 'add_header Cross-Origin-Resource-Policy "same-origin" always;',
     }
-    if missing_headers:
+    requested_headers = list(missing_headers)
+    for h in missing_cross_origin or []:
+        if h not in requested_headers:
+            requested_headers.append(h)
+    if requested_headers:
         lines.append("")
-        lines.append("# Missing defensive HTTP response headers")
-        for header in missing_headers:
+        lines.append("# Defensive HTTP response headers (OWASP OSHP baseline)")
+        for header in requested_headers:
             directive = header_directives.get(header)
             if directive:
                 lines.append(directive)
@@ -416,6 +505,8 @@ def evaluate_applicability(
     is_nginx = False
     cdn_detected: str | None = None
     missing_headers: list[str] = []
+    missing_cross_origin: list[str] = []
+    header_quality_issues: list[str] = []
     https_ok = False
     http_redirects_https = False
     reachable = False
@@ -438,6 +529,8 @@ def evaluate_applicability(
             None,
         )
         missing_headers = [h for h in SECURITY_HEADERS if h not in headers]
+        missing_cross_origin = [h for h in CROSS_ORIGIN_HEADERS if h not in headers]
+        header_quality_issues = _analyze_header_quality(headers)
         https_ok = https_probe["reachable"]
         http_redirects_https = (
             http_probe["reachable"]
@@ -448,13 +541,15 @@ def evaluate_applicability(
         weak_cookies = [
             c.split(";", 1)[0].strip()
             for c in primary["cookies"]
-            if "httponly" not in c.lower() or "secure" not in c.lower()
+            if "httponly" not in c.lower() or "secure" not in c.lower() or "samesite=" not in c.lower()
         ]
         module_details["headers"] = {
             "https_status": https_probe["status"],
             "http_status": http_probe["status"],
             "cors_wildcard": cors_wildcard,
             "weak_cookies": weak_cookies[:6],
+            "missing_cross_origin": missing_cross_origin,
+            "header_quality_issues": header_quality_issues,
             "response_headers": headers,
         }
 
@@ -520,6 +615,24 @@ def evaluate_applicability(
                     "points": 0,
                     "detail": "All 6 baseline security headers present.",
                 })
+            if header_quality_issues:
+                score += 5
+                signals.append({
+                    "module": "headers",
+                    "name": "Header Policy Strength (OWASP OSHP)",
+                    "matched": True,
+                    "points": 5,
+                    "detail": "; ".join(header_quality_issues),
+                })
+            if missing_cross_origin:
+                score += 4
+                signals.append({
+                    "module": "headers",
+                    "name": "Cross-Origin Isolation (COOP / CORP)",
+                    "matched": True,
+                    "points": 4,
+                    "detail": f"Missing modern isolation headers: {', '.join(missing_cross_origin)}.",
+                })
             if not cdn_detected:
                 score += 10
                 signals.append({
@@ -533,7 +646,7 @@ def evaluate_applicability(
                 score += 5
                 parts = []
                 if weak_cookies:
-                    parts.append(f"cookies missing Secure/HttpOnly: {', '.join(weak_cookies[:4])}")
+                    parts.append(f"cookies missing Secure/HttpOnly/SameSite: {', '.join(weak_cookies[:4])}")
                 if cors_wildcard:
                     parts.append("CORS wildcard '*'")
                 signals.append({
@@ -560,17 +673,26 @@ def evaluate_applicability(
             reachable = True
             https_ok = True
             legacy = tls_info["protocol"] in {"TLSv1", "TLSv1.1", "SSLv3"}
+            weak_cipher = _is_weak_tls_cipher(tls_info["protocol"], tls_info["cipher"])
             expiring = tls_info["days_left"] is not None and tls_info["days_left"] < 30
-            if legacy or expiring:
+            tls_info["weak_cipher"] = weak_cipher
+            if legacy or weak_cipher or expiring:
                 score += 10
+                reasons: list[str] = []
+                if legacy:
+                    reasons.append(f"legacy protocol {tls_info['protocol']}")
+                if weak_cipher:
+                    reasons.append(f"weak/non-AEAD cipher {tls_info['cipher']}")
+                if expiring:
+                    reasons.append(f"certificate expires in {tls_info['days_left']}d")
                 signals.append({
                     "module": "tls",
-                    "name": "TLS Protocol / Certificate Maintenance",
+                    "name": "TLS Protocol / Cipher / Cert Hygiene",
                     "matched": True,
                     "points": 10,
                     "detail": (
-                        f"{tls_info['protocol']} ({tls_info['cipher']}), "
-                        f"expires in {tls_info['days_left']}d ({tls_info['not_after']})."
+                        f"{'; '.join(reasons)} "
+                        f"({tls_info['protocol']}, {tls_info['cipher']}, expires {tls_info['not_after']})."
                     ),
                 })
             else:
@@ -602,15 +724,22 @@ def evaluate_applicability(
                 for label, items in (("SPF", dns_info["spf"]), ("DMARC", dns_info["dmarc"]), ("CAA", dns_info["caa"]))
                 if not items
             ]
-            if missing_dns:
-                pts = min(10, len(missing_dns) * 4)
+            dns_quality_issues = _analyze_dns_policy_quality(dns_info)
+            dns_info["policy_issues"] = dns_quality_issues
+            if missing_dns or dns_quality_issues:
+                pts = min(10, len(missing_dns) * 4 + len(dns_quality_issues) * 3)
                 score += pts
+                detail_parts: list[str] = []
+                if missing_dns:
+                    detail_parts.append(f"Missing records: {', '.join(missing_dns)}")
+                if dns_quality_issues:
+                    detail_parts.extend(dns_quality_issues)
                 signals.append({
                     "module": "dns",
                     "name": f"DNS / Email Hardening ({dns_info['root']})",
                     "matched": True,
                     "points": pts,
-                    "detail": f"Missing records: {', '.join(missing_dns)} (MX count: {len(dns_info['mx'])}).",
+                    "detail": f"{'; '.join(detail_parts)} (MX count: {len(dns_info['mx'])}).",
                 })
             else:
                 signals.append({
@@ -618,7 +747,7 @@ def evaluate_applicability(
                     "name": f"DNS / Email Hardening ({dns_info['root']})",
                     "matched": False,
                     "points": 0,
-                    "detail": "SPF, DMARC, and CAA records are all configured.",
+                    "detail": "SPF, DMARC (enforcing), and CAA records are all configured.",
                 })
 
     if "hygiene" in selected and reachable:
@@ -658,7 +787,13 @@ def evaluate_applicability(
         if score >= 35
         else "low"
     )
-    snippet = build_hardening_snippet(target, server_header, missing_headers, is_nginx=is_nginx)
+    snippet = build_hardening_snippet(
+        target,
+        server_header,
+        missing_headers,
+        is_nginx=is_nginx,
+        missing_cross_origin=missing_cross_origin,
+    )
     return {
         "target": target,
         "addresses": addresses,
@@ -673,6 +808,8 @@ def evaluate_applicability(
         "https_ok": https_ok,
         "http_redirects_https": http_redirects_https,
         "missing_headers": missing_headers,
+        "missing_cross_origin": missing_cross_origin,
+        "header_quality_issues": header_quality_issues,
         "signals": signals,
         "details": module_details,
         "hardening_snippet": snippet,

@@ -11,9 +11,9 @@ A zero-dependency, scope-enforced interactive Security Posture Workbench for dem
 
 - **Modular Passive Applicability Checker (`server.py`):**
   - **Nginx-Family Detection:** Recognizes `nginx`, `openresty`, and `tengine` edges.
-  - **HTTP + Cookies + CORS:** Checks 6 security headers (`HSTS`, `CSP`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`), version banners, `Secure`/`HttpOnly` cookie flags, and `CORS *`.
-  - **TLS & Certificate Health:** Passive TLS handshake on port 443 (protocol, cipher, issuer, days remaining).
-  - **DNS Posture (`dig`):** Root-domain `SPF`, `DMARC`, and `CAA` record checks.
+  - **HTTP + Cookies + CORS (OWASP OSHP & MDN HTTP Observatory):** Checks baseline headers (`HSTS`, `CSP`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`), Cross-Origin Isolation (`COOP`, `CORP`), policy strength (weak HSTS `max-age`, `'unsafe-inline'`/`'unsafe-eval'`/wildcard CSP), `Secure`/`HttpOnly`/`SameSite` cookies, and `CORS *`.
+  - **TLS & Certificate Health (Mozilla Server Side TLS):** Passive TLS handshake on port 443 auditing protocol version, weak/non-AEAD/non-PFS ciphers, issuer, and certificate expiry.
+  - **DNS & Email Policy (`dig`, RFC 7208 / RFC 7489):** Root-domain `SPF`, `DMARC`, and `CAA` checks including weak policy detection (`+all`/`?all` SPF, `p=none` DMARC).
   - **Web Hygiene:** `robots.txt` sensitive path disclosure and RFC 9116 `/.well-known/security.txt` verification.
 - **Code & Remediation Studio (`</> Code & Docs`):** Auto-generates domain-tailored fixes, explanations, verification commands, and rollback steps across **Nginx / OpenResty**, **Python (FastAPI)**, **Node.js (Express)**, **PHP**, and **Linux / Bash** (openable in a modal or dedicated browser tab).
 - **Adaptive Red Team Playbook (`Red Playbook`):** Target-aware PTES / OWASP WSTG / MITRE ATT&CK verification snippets, persistent per-domain field notes, and Markdown export (`.md`).

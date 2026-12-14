@@ -1107,84 +1107,7 @@
         box-shadow: none !important;
       }
       .workbench, .bottom-grid { grid-template-columns: 1fr !important; }
-      .rt-grid {
-      display: grid;
-      gap: 10px;
-    }
-
-    .rt-section {
-      background: #0a1019;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px;
-    }
-
-    .rt-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 6px;
-    }
-
-    .rt-title {
-      font-weight: 700;
-      font-size: 0.8rem;
-      color: #fca5a5;
-      letter-spacing: 0.02em;
-    }
-
-    .rt-code {
-      background: #05080d;
-      border: 1px solid var(--border-soft);
-      border-radius: 7px;
-      padding: 8px 10px;
-      color: #bae6fd;
-      white-space: pre-wrap;
-      font-size: 0.74rem;
-      margin: 6px 0;
-    }
-
-    .rt-note-area {
-      width: 100%;
-      min-height: 92px;
-      background: #05080d;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 10px;
-      color: var(--text);
-      font-family: var(--mono);
-      font-size: 0.75rem;
-      resize: vertical;
-    }
-    .rt-note-area:focus { outline: none; border-color: var(--accent); }
-
-    .rt-filters {
-      display: flex;
-      gap: 5px;
-      flex-wrap: wrap;
-      margin-bottom: 8px;
-    }
-
-    .rt-chip {
-      font-family: var(--mono);
-      font-size: 0.69rem;
-      font-weight: 700;
-      padding: 4px 9px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: #090e16;
-      color: var(--muted);
-      cursor: pointer;
-    }
-    .rt-chip.active {
-      border-color: rgba(239, 68, 68, 0.65);
-      background: rgba(239, 68, 68, 0.16);
-      color: #fecaca;
-    }
-
-    .obs-body { height: auto !important; max-height: none !important; color: #111827 !important; }
+      .obs-body { height: auto !important; max-height: none !important; color: #111827 !important; }
     }
   </style>
 </head>
@@ -2158,7 +2081,7 @@ location ~ /\\. { deny all; }</div>
             'Probe common secret/repo paths (/.env, /.git/HEAD, /actuator, /swagger.json) non-destructively.',
             'Check Virtual Host routing by sending different Host headers to resolved origin IP(s).'
           ],
-          snippet: `# Non-destructive Nginx alias & dotfile checks (expect 403/404)\nfor p in "/static../.env" "/assets../.env" "/.env" "/.git/HEAD" "/.svn/entries" "/swagger.json" "/server-status"; do\n  code=$(curl -s -o /dev/null -w "%{http_code}" --path-as-is "${scheme}://${d}$p")\n  printf "%-20s -> HTTP %s\\n" "$p" "$code"\ndone\n\n# Python path-normalization check (preserves raw '..' segments)\npython3 -c "import urllib.request; r=urllib.request.urlopen('${scheme}://${d}/static../.env'); print(r.status, r.read(120))"`,
+          snippet: `# Non-destructive Nginx alias, dotfile & header-quality checks (expect 403/404)\nfor p in "/static../.env" "/assets../.env" "/.env" "/.git/HEAD" "/.svn/entries" "/swagger.json" "/server-status"; do\n  code=$(curl -s -o /dev/null -w "%{http_code}" --path-as-is "${scheme}://${d}$p")\n  printf "%-20s -> HTTP %s\\n" "$p" "$code"\ndone\n\n# Audit OWASP OSHP headers (HSTS, CSP, COOP/CORP) & Host header trust\ncurl -sI "${scheme}://${d}/" | grep -iE 'server:|strict-transport|content-security|cross-origin-|x-frame|x-content-type|permissions-policy'\ncurl -sI -H "X-Forwarded-Host: untrusted-audit.example" "${scheme}://${d}/" | grep -iE 'location:|untrusted-audit'\n\n# Python path-normalization check (preserves raw '..' segments)\npython3 -c "import urllib.request; r=urllib.request.urlopen('${scheme}://${d}/static../.env'); print(r.status, r.read(120))"`,
           check: 'Hardened target must return HTTP 403/404 with zero config/secret leakage and no autoindex listings.'
         },
         {
@@ -2301,7 +2224,7 @@ location ~ /\\. { deny all; }</div>
           ].join('');
         }
       } else if (state.activeTab === 'config') {
-        const fallback = `# Tailored Nginx Hardening Patch for ${state.domain}\nserver_tokens off;\nlocation /static/ {\n    alias /var/www/app/static/;\n    autoindex off;\n}\nlocation ~ /\\.(?!well-known) { deny all; return 404; }\nlocation ^~ /uploads/ { location ~* \\.(php|phtml|py|sh)$ { deny all; } }\nadd_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;\nadd_header Content-Security-Policy "default-src 'self'; frame-ancestors 'none'" always;\nadd_header X-Frame-Options "DENY" always;\nadd_header X-Content-Type-Options "nosniff" always;\n`;
+        const fallback = `# Tailored Nginx Hardening Patch for ${state.domain}\n# Aligned with OWASP OSHP (2025/2026) & Mozilla Server Side TLS (Intermediate)\nserver_tokens off;\nmerge_slashes on;\nssl_protocols TLSv1.2 TLSv1.3;\nssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;\nssl_prefer_server_ciphers off;\nssl_session_tickets off;\nlocation /static/ {\n    alias /var/www/app/static/;\n    autoindex off;\n    try_files $uri =404;\n}\nlocation ~ /\\.(?!well-known) { deny all; return 404; }\nlocation ^~ /uploads/ { add_header X-Content-Type-Options "nosniff" always; location ~* \\.(php|phtml|phar|py|sh|pl|cgi)$ { deny all; return 403; } }\nadd_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;\nadd_header Content-Security-Policy "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" always;\nadd_header X-Frame-Options "DENY" always;\nadd_header X-Content-Type-Options "nosniff" always;\nadd_header Referrer-Policy "strict-origin-when-cross-origin" always;\nadd_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;\nadd_header Cross-Origin-Opener-Policy "same-origin" always;\nadd_header Cross-Origin-Resource-Policy "same-origin" always;\n`;
         const cfg = state.tailoredConfig || fallback;
         body.innerHTML = `<div class="log-ok">${escapeHtml(cfg)}</div>`;
       } else if (state.activeTab === 'red') {
@@ -2611,12 +2534,14 @@ location ~ /\\. { deny all; }</div>
             rule: `Findings: ${findings.length} | Missing headers: ${missingHeaders.length} | Nginx-family: ${isNginx}`
           };
           const headerDirectiveMap = {
-            'strict-transport-security': 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;',
-            'content-security-policy': "add_header Content-Security-Policy \"default-src 'self'; frame-ancestors 'none'\" always;",
+            'strict-transport-security': 'add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;',
+            'content-security-policy': "add_header Content-Security-Policy \"default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'\" always;",
             'x-frame-options': 'add_header X-Frame-Options "DENY" always;',
             'x-content-type-options': 'add_header X-Content-Type-Options "nosniff" always;',
             'referrer-policy': 'add_header Referrer-Policy "strict-origin-when-cross-origin" always;',
-            'permissions-policy': 'add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;'
+            'permissions-policy': 'add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;',
+            'cross-origin-opener-policy': 'add_header Cross-Origin-Opener-Policy "same-origin" always;',
+            'cross-origin-resource-policy': 'add_header Cross-Origin-Resource-Policy "same-origin" always;'
           };
           const hdrDirectives = (missingHeaders.length ? missingHeaders : Object.keys(headerDirectiveMap))
             .map(h => headerDirectiveMap[h.toLowerCase()])
@@ -2721,30 +2646,34 @@ location ~ /\\. { deny all; }</div>
       if (stack === 'nginx') {
         if (topic === 'headers') {
           const headerLinesMap = {
-            'strict-transport-security': 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;',
-            'content-security-policy': "add_header Content-Security-Policy \"default-src 'self'; frame-ancestors 'none'\" always;",
+            'strict-transport-security': 'add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;',
+            'content-security-policy': "add_header Content-Security-Policy \"default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'\" always;",
             'x-frame-options': 'add_header X-Frame-Options "DENY" always;',
             'x-content-type-options': 'add_header X-Content-Type-Options "nosniff" always;',
             'referrer-policy': 'add_header Referrer-Policy "strict-origin-when-cross-origin" always;',
-            'permissions-policy': 'add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;'
+            'permissions-policy': 'add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;',
+            'cross-origin-opener-policy': 'add_header Cross-Origin-Opener-Policy "same-origin" always;',
+            'cross-origin-resource-policy': 'add_header Cross-Origin-Resource-Policy "same-origin" always;'
           };
-          const selectedHeaderLines = missingHdrs
-            .map(h => headerLinesMap[String(h).toLowerCase()])
+          const combinedMissing = [...missingHdrs, ...((appData.missing_cross_origin) || ['cross-origin-opener-policy', 'cross-origin-resource-policy'])];
+          const uniqueMissing = [...new Set(combinedMissing.map(h => String(h).toLowerCase()))];
+          const selectedHeaderLines = uniqueMissing
+            .map(h => headerLinesMap[h])
             .filter(Boolean)
             .join('\n') || Object.values(headerLinesMap).join('\n');
-          code = `# ${edgeName} Security Headers Patch for ${d}\nserver_tokens off;\nmore_clear_headers 'X-Powered-By'; # requires headers-more module (included in OpenResty)\n\n${selectedHeaderLines}`;
+          code = `# ${edgeName} Security Headers & TLS Patch for ${d}\n# OWASP Secure Headers Project (2025/2026) + Mozilla Server Side TLS (Intermediate)\nserver_tokens off;\nmore_clear_headers 'X-Powered-By'; # requires headers-more module (included in OpenResty)\n\n# Mozilla Intermediate TLS profile (AEAD + PFS only)\nssl_protocols TLSv1.2 TLSv1.3;\nssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;\nssl_prefer_server_ciphers off;\nssl_session_tickets off;\n\n${selectedHeaderLines}`;
           explanation = [
-            `Disables exact ${edgeName} version disclosure via server_tokens off.`,
-            `Adds ${missingHdrs.length} defensive headers (${missingHdrs.join(', ')}) on every response (including errors via 'always').`,
-            'Prevents iframe clickjacking, MIME confusion, and TLS downgrade.'
+            `Disables exact ${edgeName} version disclosure via server_tokens off and enforces Mozilla Intermediate TLS (AEAD + PFS).`,
+            `Adds OWASP OSHP headers including 2-year HSTS, strict CSP (object-src 'none', base-uri 'self'), COOP, and CORP.`,
+            'Mitigates clickjacking, MIME sniffing, XS-Leaks/Spectre cross-origin sharing, and TLS downgrade.'
           ];
-          verifyCmd = `nginx -t && systemctl reload nginx\ncurl -sI https://${d} | grep -iE 'server:|strict-transport|content-security|x-frame|x-content-type'`;
+          verifyCmd = `nginx -t && systemctl reload nginx\ncurl -sI https://${d} | grep -iE 'server:|strict-transport|content-security|cross-origin-|x-frame|x-content-type'`;
           rollback = 'Restore previous /etc/nginx/conf.d/security.conf backup and run: nginx -t && systemctl reload nginx';
         } else if (topic === 'alias' || topic === 'discovery') {
-          code = `# ${edgeName} Off-by-Slash & Dotfile Isolation Patch for ${d}\n# ALWAYS match trailing slashes between location and alias\nlocation /static/ {\n    alias /var/www/app/static/;\n    autoindex off;\n    try_files $uri =404;\n}\n\n# Block hidden dotfiles (/.env, /.git) except ACME/security.txt\nlocation ~ /\\.(?!well-known) {\n    deny all;\n    return 404;\n}`;
+          code = `# ${edgeName} Off-by-Slash & Dotfile Isolation Patch for ${d}\n# Best practice: prefer 'root' when directory layout matches URI.\n# When 'alias' is required, ALWAYS match trailing slashes and keep merge_slashes on.\nmerge_slashes on;\nlocation /static/ {\n    alias /var/www/app/static/;\n    autoindex off;\n    try_files $uri =404;\n}\n\n# Block hidden dotfiles (/.env, /.git) except ACME/security.txt (RFC 9116)\nlocation ~ /\\.(?!well-known) {\n    deny all;\n    return 404;\n}`;
           explanation = [
-            'Adds the mandatory trailing slash to location /static/ so /static../.env cannot traverse into /var/www/app/.',
-            'Disables directory listing (autoindex off) and enforces try_files $uri =404.',
+            'Matches the trailing slash on location /static/ (or prefers root) so /static../.env cannot traverse into /var/www/app/.',
+            'Enforces merge_slashes on, disables directory listing (autoindex off), and enforces try_files $uri =404.',
             'Explicitly denies all dotfile paths while preserving /.well-known/ for TLS ACME and security.txt.'
           ];
           verifyCmd = `nginx -t && systemctl reload nginx\ncurl -sI --path-as-is https://${d}/static../.env  # Expect HTTP 404\ncurl -sI https://${d}/.env                      # Expect HTTP 404`;
@@ -2759,10 +2688,10 @@ location ~ /\\. { deny all; }</div>
           verifyCmd = `nginx -t && systemctl reload nginx\ncurl -sI https://${d}/uploads/test.php  # Expect HTTP 403`;
           rollback = 'Remove the /uploads/ location override and reload Nginx.';
         } else {
-          code = state.tailoredConfig || `# Complete ${edgeName} Hardening Baseline for ${d}\nserver_tokens off;\n\nlocation /static/ {\n    alias /var/www/app/static/;\n    autoindex off;\n}\n\nlocation ~ /\\.(?!well-known) {\n    deny all;\n    return 404;\n}\n\nlocation ^~ /uploads/ {\n    add_header X-Content-Type-Options "nosniff" always;\n    location ~* \\.(php|phtml|py|sh|pl|cgi)$ { deny all; return 403; }\n}\n\nadd_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;\nadd_header Content-Security-Policy "default-src 'self'; frame-ancestors 'none'" always;\nadd_header X-Frame-Options "DENY" always;\nadd_header X-Content-Type-Options "nosniff" always;\nadd_header Referrer-Policy "strict-origin-when-cross-origin" always;\nadd_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;`;
+          code = state.tailoredConfig || `# Complete ${edgeName} Hardening Baseline for ${d}\n# Aligned with OWASP Secure Headers Project (2025/2026) & Mozilla Server Side TLS (Intermediate)\nserver_tokens off;\nmerge_slashes on;\n\nssl_protocols TLSv1.2 TLSv1.3;\nssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;\nssl_prefer_server_ciphers off;\nssl_session_tickets off;\n\nlocation /static/ {\n    alias /var/www/app/static/;\n    autoindex off;\n    try_files $uri =404;\n}\n\nlocation ~ /\\.(?!well-known) {\n    deny all;\n    return 404;\n}\n\nlocation ^~ /uploads/ {\n    add_header X-Content-Type-Options "nosniff" always;\n    location ~* \\.(php|phtml|phar|py|sh|pl|cgi)$ { deny all; return 403; }\n}\n\nadd_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;\nadd_header Content-Security-Policy "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" always;\nadd_header X-Frame-Options "DENY" always;\nadd_header X-Content-Type-Options "nosniff" always;\nadd_header Referrer-Policy "strict-origin-when-cross-origin" always;\nadd_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;\nadd_header Cross-Origin-Opener-Policy "same-origin" always;\nadd_header Cross-Origin-Resource-Policy "same-origin" always;`;
           explanation = [
             `Tailored for ${d} (detected server: ${serverBanner}).`,
-            'Combines off-by-slash alias fix, dotfile blocking, upload execution lock, and all 6 defensive headers.',
+            'Combines Mozilla Intermediate TLS, off-by-slash alias fix, dotfile blocking, upload execution lock, and OWASP 2025/2026 headers (including COOP/CORP).',
             'Ready to include inside your server {} block after staging validation.'
           ];
           verifyCmd = `nginx -t && systemctl reload nginx\ncurl -sI https://${d}`;
@@ -2779,13 +2708,13 @@ location ~ /\\. { deny all; }</div>
           verifyCmd = 'pytest tests/test_uploads.py -v';
           rollback = 'Revert the upload route handler via git revert and redeploy.';
         } else {
-          code = `# Python (FastAPI) Security Headers & Session Hardening Middleware for ${d}\nimport os\nimport secrets\nfrom fastapi import FastAPI, Request, Response\n\napp = FastAPI()\nSECRET_KEY = os.environ["APP_SECRET_KEY"]  # Fail fast if missing; never load from web-root .env\n\n@app.middleware("http")\nasync def enforce_security_headers(request: Request, call_next):\n    response: Response = await call_next(request)\n    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"\n    response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'"\n    response.headers["X-Frame-Options"] = "DENY"\n    response.headers["X-Content-Type-Options"] = "nosniff"\n    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"\n    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"\n    return response\n\ndef set_hardened_session_cookie(response: Response, token: str) -> None:\n    response.set_cookie(\n        key="session_id", value=token, max_age=3600,\n        httponly=True, secure=True, samesite="lax"\n    )`;
+          code = `# Python (FastAPI) OWASP OSHP Security Headers & Session Hardening Middleware for ${d}\nimport os\nfrom fastapi import FastAPI, Request, Response\n\napp = FastAPI()\nSECRET_KEY = os.environ["APP_SECRET_KEY"]  # Fail fast if missing; never load from web-root .env\n\n@app.middleware("http")\nasync def enforce_security_headers(request: Request, call_next):\n    response: Response = await call_next(request)\n    response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains; preload"\n    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"\n    response.headers["X-Frame-Options"] = "DENY"\n    response.headers["X-Content-Type-Options"] = "nosniff"\n    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"\n    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"\n    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"\n    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"\n    return response\n\ndef set_hardened_session_cookie(response: Response, token: str) -> None:\n    response.set_cookie(\n        key="__Host-session_id", value=token, max_age=3600,\n        path="/", httponly=True, secure=True, samesite="lax"\n    )`;
           explanation = [
             'Loads APP_SECRET_KEY strictly from OS environment / secret manager rather than a web-accessible .env file.',
-            'Injects all 6 security headers consistently across every API and HTML response.',
-            'Sets HttpOnly, Secure, and SameSite=Lax flags on session cookies with a 1-hour expiry.'
+            'Injects the full OWASP 2025/2026 response header baseline (2-year HSTS, strict CSP, COOP, CORP).',
+            'Uses the __Host- cookie prefix with HttpOnly, Secure, Path=/, and SameSite=Lax to block subdomain cookie tossing.'
           ];
-          verifyCmd = `pytest -q && curl -sI https://${d} | grep -iE 'content-security-policy|set-cookie'`;
+          verifyCmd = `pytest -q && curl -sI https://${d} | grep -iE 'content-security-policy|cross-origin-|set-cookie'`;
           rollback = 'Remove middleware registration or toggle via feature flag in deployment config.';
         }
       } else if (stack === 'node') {
@@ -2799,19 +2728,19 @@ location ~ /\\. { deny all; }</div>
           verifyCmd = 'npm test -- uploads';
           rollback = 'Revert upload middleware commit and redeploy service.';
         } else {
-          code = `// Node.js (Express) Security Headers & Session Hardening for ${d}\nimport express from 'express';\n\nconst app = express();\napp.disable('x-powered-by');\n\napp.use((req, res, next) => {\n  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');\n  res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'");\n  res.setHeader('X-Frame-Options', 'DENY');\n  res.setHeader('X-Content-Type-Options', 'nosniff');\n  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');\n  res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');\n  next();\n});\n\nexport function setSessionCookie(res, token) {\n  res.cookie('session_id', token, {\n    httpOnly: true, secure: true, sameSite: 'lax', maxAge: 3600 * 1000\n  });\n}`;
+          code = `// Node.js (Express) OWASP OSHP Security Headers & Session Hardening for ${d}\nimport express from 'express';\n\nconst app = express();\napp.disable('x-powered-by');\n\napp.use((req, res, next) => {\n  res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');\n  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");\n  res.setHeader('X-Frame-Options', 'DENY');\n  res.setHeader('X-Content-Type-Options', 'nosniff');\n  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');\n  res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');\n  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');\n  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');\n  next();\n});\n\nexport function setSessionCookie(res, token) {\n  res.cookie('__Host-session_id', token, {\n    path: '/', httpOnly: true, secure: true, sameSite: 'lax', maxAge: 3600 * 1000\n  });\n}`;
           explanation = [
             'Disables Express X-Powered-By header disclosure.',
-            'Applies all 6 baseline defensive HTTP response headers.',
-            'Enforces HttpOnly, Secure, and SameSite=Lax on session cookies.'
+            'Applies the full OWASP 2025/2026 defensive header baseline (including COOP/CORP and strict CSP).',
+            'Enforces __Host- cookie prefix with HttpOnly, Secure, Path=/, and SameSite=Lax.'
           ];
-          verifyCmd = `curl -sI https://${d} | grep -iE 'x-powered-by|x-frame-options|strict-transport'`;
+          verifyCmd = `curl -sI https://${d} | grep -iE 'x-powered-by|cross-origin-|strict-transport'`;
           rollback = 'Disable the security header middleware or adjust CSP directives in staging.';
         }
       } else if (stack === 'php') {
-        code = `<?php\n// PHP Hardening Helper for ${d}\nheader_remove('X-Powered-By');\nheader('Strict-Transport-Security: max-age=31536000; includeSubDomains');\nheader("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'");\nheader('X-Frame-Options: DENY');\nheader('X-Content-Type-Options: nosniff');\nheader('Referrer-Policy: strict-origin-when-cross-origin');\n\nsession_set_cookie_params([\n    'lifetime' => 3600,\n    'path'     => '/',\n    'secure'   => true,\n    'httponly' => true,\n    'samesite' => 'Lax',\n]);\n\nfunction save_safe_upload(array $file, string $uploadDir = '/var/lib/app/uploads'): string {\n    $finfo = new finfo(FILEINFO_MIME_TYPE);\n    $mime = $finfo->file($file['tmp_name']);\n    $allowed = ['image/png' => '.png', 'image/jpeg' => '.jpg', 'application/pdf' => '.pdf'];\n    if (!isset($allowed[$mime]) || $file['size'] > 5 * 1024 * 1024) {\n        throw new RuntimeException('Rejected upload');\n    }\n    $target = rtrim($uploadDir, '/') . '/' . bin2hex(random_bytes(16)) . $allowed[$mime];\n    move_uploaded_file($file['tmp_name'], $target);\n    chmod($target, 0640);\n    return basename($target);\n}`;
+        code = `<?php\n// PHP OWASP OSHP Hardening Helper for ${d}\nheader_remove('X-Powered-By');\nheader('Strict-Transport-Security: max-age=63072000; includeSubDomains; preload');\nheader("Content-Security-Policy: default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");\nheader('X-Frame-Options: DENY');\nheader('X-Content-Type-Options: nosniff');\nheader('Referrer-Policy: strict-origin-when-cross-origin');\nheader('Permissions-Policy: geolocation=(), microphone=(), camera=()');\nheader('Cross-Origin-Opener-Policy: same-origin');\nheader('Cross-Origin-Resource-Policy: same-origin');\n\nsession_set_cookie_params([\n    'lifetime' => 3600,\n    'path'     => '/',\n    'secure'   => true,\n    'httponly' => true,\n    'samesite' => 'Lax',\n]);\n\nfunction save_safe_upload(array $file, string $uploadDir = '/var/lib/app/uploads'): string {\n    $finfo = new finfo(FILEINFO_MIME_TYPE);\n    $mime = $finfo->file($file['tmp_name']);\n    $allowed = ['image/png' => '.png', 'image/jpeg' => '.jpg', 'application/pdf' => '.pdf'];\n    if (!isset($allowed[$mime]) || $file['size'] > 5 * 1024 * 1024) {\n        throw new RuntimeException('Rejected upload');\n    }\n    $target = rtrim($uploadDir, '/') . '/' . bin2hex(random_bytes(16)) . $allowed[$mime];\n    move_uploaded_file($file['tmp_name'], $target);\n    chmod($target, 0640);\n    return basename($target);\n}`;
         explanation = [
-          'Removes PHP X-Powered-By banner and sets all core defensive headers.',
+          'Removes PHP X-Powered-By banner and sets the OWASP 2025/2026 defensive header set (including COOP/CORP).',
           'Hardens PHP session cookies with Secure, HttpOnly, and SameSite=Lax.',
           'Validates uploaded MIME via finfo (server-side content inspection) and randomizes stored filenames.'
         ];

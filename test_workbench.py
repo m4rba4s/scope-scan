@@ -174,6 +174,82 @@ class PassiveLogicTests(unittest.TestCase):
             self.assertGreaterEqual(result["applicability_score"], 85)
             self.assertIn("OpenResty / Nginx", result["hardening_snippet"])
             self.assertIn("Strict-Transport-Security", result["hardening_snippet"])
+            self.assertIn("max-age=63072000; includeSubDomains; preload", result["hardening_snippet"])
+            self.assertIn("ssl_prefer_server_ciphers off;", result["hardening_snippet"])
+            self.assertIn("Cross-Origin-Opener-Policy", result["hardening_snippet"])
+
+    def test_owasp_header_quality_weak_tls_and_dns_policy_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            scope_path = Path(directory) / "scope.txt"
+            scope_path.write_text("audit.example\n", encoding="utf-8")
+            fake_https = {
+                "scheme": "https",
+                "path": "/",
+                "reachable": True,
+                "status": 200,
+                "headers": {
+                    "server": "nginx",
+                    "strict-transport-security": "max-age=300",
+                    "content-security-policy": "default-src * 'unsafe-inline' 'unsafe-eval'",
+                    "x-frame-options": "DENY",
+                    "x-content-type-options": "nosniff",
+                    "referrer-policy": "no-referrer",
+                    "permissions-policy": "geolocation=()",
+                },
+                "cookies": ["sid=xyz; Secure; HttpOnly"],
+                "body": "",
+                "error": None,
+            }
+            fake_http = {
+                "scheme": "http",
+                "path": "/",
+                "reachable": True,
+                "status": 301,
+                "headers": {"location": "https://audit.example/"},
+                "cookies": [],
+                "body": "",
+                "error": None,
+            }
+            fake_tls = {
+                "reachable": True,
+                "protocol": "TLSv1.2",
+                "cipher": "AES256-SHA256-CBC",
+                "issuer": "CN=TestCA",
+                "not_after": "Jan 01 00:00:00 2028 GMT",
+                "days_left": 180,
+                "san_count": 1,
+                "error": None,
+            }
+            fake_dns = {
+                "available": True,
+                "root": "audit.example",
+                "spf": ["v=spf1 +all"],
+                "dmarc": ["v=DMARC1; p=none; rua=mailto:sec@audit.example"],
+                "caa": ['0 issue "letsencrypt.org"'],
+                "mx": ["10 mail.audit.example."],
+            }
+            with (
+                patch.object(workbench, "_resolve_and_check_public", return_value=["93.184.216.34"]),
+                patch.object(workbench, "_passive_http_request", side_effect=[fake_https, fake_http]),
+                patch.object(workbench, "_passive_tls_probe", return_value=fake_tls),
+                patch.object(workbench, "_passive_dns_probe", return_value=fake_dns),
+            ):
+                result = workbench.evaluate_applicability(
+                    "audit.example",
+                    scope_path,
+                    modules=["headers", "tls", "dns"],
+                )
+            signal_names = {s["name"] for s in result["signals"] if s["matched"]}
+            self.assertIn("Header Policy Strength (OWASP OSHP)", signal_names)
+            self.assertIn("Cross-Origin Isolation (COOP / CORP)", signal_names)
+            self.assertIn("TLS Protocol / Cipher / Cert Hygiene", signal_names)
+            self.assertIn("DNS / Email Hardening (audit.example)", signal_names)
+            self.assertIn("Cookie / CORS Hygiene", signal_names)
+            self.assertTrue(result["details"]["tls"]["weak_cipher"])
+            self.assertEqual(len(result["details"]["dns"]["policy_issues"]), 2)
+            self.assertFalse(workbench._is_weak_tls_cipher("TLSv1.3", "TLS_AES_256_GCM_SHA384"))
+            self.assertFalse(workbench._is_weak_tls_cipher("TLSv1.2", "ECDHE-RSA-AES128-GCM-SHA256"))
+            self.assertTrue(workbench._is_weak_tls_cipher("TLSv1.2", "AES128-GCM-SHA256"))
 
 
 class LiveHttpServerTests(unittest.TestCase):
