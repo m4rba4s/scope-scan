@@ -34,6 +34,7 @@ class FrontendIntegrityTests(unittest.TestCase):
         self.assertIn("tabRed", html)
         self.assertIn("buildAdaptiveRedPlaybook", html)
         self.assertIn("rtNotesArea", html)
+        self.assertNotIn("ngn2root", html.lower())
 
         class TagChecker(HTMLParser):
             void = frozenset({"meta", "input", "br", "hr", "img", "link"})

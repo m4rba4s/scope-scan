@@ -1354,7 +1354,7 @@
         .replace(/^https?:\/\//i, '')
         .replace(/\/.*$/, '')
         .replace(/[^a-zA-Z0-9.-]/g, '');
-      return cleaned || 'www.ngn2root.com';
+      return cleaned || 'example.com';
     }
 
     function sanitizeLabel(raw, fallback) {
@@ -1806,7 +1806,7 @@
     function buildTelemetryExport() {
       const m = computeMetrics();
       return {
-        tool: 'Nginx2Root Client Security Workbench',
+        tool: 'ScopeScan Engine Security Workbench',
         mode: 'offline-safe-simulation',
         client: state.clientName,
         target_domain: state.domain,
@@ -2113,6 +2113,7 @@ location ~ /\\. { deny all; }</div>
 
     function buildAdaptiveRedPlaybook() {
       const d = state.domain;
+      const rootDom = d.split('.').length >= 2 ? d.split('.').slice(-2).join('.') : d;
       const app = state.applicability || {};
       const server = app.server || 'nginx (assumed)';
       const isOpenResty = /openresty/i.test(server);
@@ -2134,39 +2135,87 @@ location ~ /\\. { deny all; }</div>
           id: 'recon',
           phase: 'recon',
           badge: 'PTES-1 • T1592 / T1595',
-          title: `1. Authorized Recon & ScopeScan Launch (${d})`,
+          title: `1. Attack Surface, DNS & TLS Enumeration (${d})`,
           note: `${stackNote} Resolved IP(s): ${addrs}.`,
-          snippet: `# Authorized ScopeScan runs tailored for ${d}\nscope-scan ${d} --team red --profile standard --transport direct --scope scope.txt\n# Over Tor/oniux namespace (compare WAF/origin behavior):\nscope-scan ${d} --team purple --profile quick --transport oniux --scope scope.txt\n# Quick passive header & TLS inspection:\ncurl -sI ${scheme}://${d} && openssl s_client -connect ${d}:443 -servername ${d} </dev/null 2>/dev/null | openssl x509 -noout -dates -subject`,
-          check: 'Verify exact target is in scope.txt, capture baseline headers, TLS expiry, and open TCP surface.'
+          steps: [
+            'Confirm exact domain/CIDR is authorized in scope.txt before sending active probes.',
+            'Enumerate subdomains via passive CT logs (crt.sh / subfinder) and verify live DNS resolution.',
+            'Capture HTTP server banners, TLS cipher posture, SANs, and certificate expiration.'
+          ],
+          snippet: `# 1) ScopeScan authorized multi-phase recon\nscope-scan ${d} --team red --profile standard --transport direct --scope scope.txt\n# 2) Compare origin vs Tor/oniux egress behavior\nscope-scan ${d} --team purple --profile quick --transport oniux --scope scope.txt\n\n# 3) Passive CT log & DNS/TLS quick triage\ncurl -s "https://crt.sh/?q=%25.${rootDom}&output=json" | jq -r '.[].name_value' | sort -u | head -n 30\ndig +short A AAAA MX TXT CAA ${rootDom}\ndig +short TXT _dmarc.${rootDom}\nopenssl s_client -connect ${d}:443 -servername ${d} </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName`,
+          check: 'Baseline inventory complete: live hosts, TLS SANs, SPF/DMARC/CAA posture, and CDN vs direct origin.'
         },
         {
           id: 'edge',
           phase: 'edge',
           badge: 'WSTG-CONF-05 • T1190 / CWE-22',
-          title: '2. Edge Config, Alias & Dotfile Verification',
+          title: '2. Reverse Proxy, Alias Traversal & Dotfile Checks',
           note: missingHdrs.length
-            ? `Live passive check flagged ${missingHdrs.length} missing security header(s): ${missingHdrs.join(', ')}. Validate alias & dotfile controls on authorized endpoints.`
-            : 'Verify location/alias trailing-slash alignment, autoindex posture, and dotfile denial rules in staging/authorized scope.',
-          snippet: `# Non-destructive authorized verification (expect 404/403 when hardened)\ncurl -sI --path-as-is ${scheme}://${d}/static../.env\ncurl -sI ${scheme}://${d}/.env\ncurl -sI ${scheme}://${d}/.git/HEAD\ncurl -s ${scheme}://${d}/robots.txt | head -n 30`,
-          check: 'Hardened target must return HTTP 403/404 with zero sensitive config leakage and no directory listing.'
+            ? `Passive check flagged ${missingHdrs.length} missing security header(s): ${missingHdrs.join(', ')}. Inspect alias boundaries, hop-by-hop headers, and hidden artifacts.`
+            : 'Verify location/alias trailing-slash alignment, X-Accel-Redirect / proxy_pass path normalization, and dotfile denial.',
+          steps: [
+            'Test static asset prefixes (/static, /assets, /media) for off-by-slash alias traversal.',
+            'Probe common secret/repo paths (/.env, /.git/HEAD, /actuator, /swagger.json) non-destructively.',
+            'Check Virtual Host routing by sending different Host headers to resolved origin IP(s).'
+          ],
+          snippet: `# Non-destructive Nginx alias & dotfile checks (expect 403/404)\nfor p in "/static../.env" "/assets../.env" "/.env" "/.git/HEAD" "/.svn/entries" "/swagger.json" "/server-status"; do\n  code=$(curl -s -o /dev/null -w "%{http_code}" --path-as-is "${scheme}://${d}$p")\n  printf "%-20s -> HTTP %s\\n" "$p" "$code"\ndone\n\n# Python path-normalization check (preserves raw '..' segments)\npython3 -c "import urllib.request; r=urllib.request.urlopen('${scheme}://${d}/static../.env'); print(r.status, r.read(120))"`,
+          check: 'Hardened target must return HTTP 403/404 with zero config/secret leakage and no autoindex listings.'
         },
         {
-          id: 'app',
-          phase: 'app',
-          badge: 'WSTG-SESS-02 • T1552 / CWE-434',
-          title: '3. Auth, Session Cookie & Upload Boundary Review',
-          note: 'Assess cookie attributes (Secure, HttpOnly, SameSite), CORS trust boundaries, secret storage outside web root, and static-only upload handling.',
-          snippet: `# Inspect Set-Cookie & CORS headers passively\ncurl -sI -H "Origin: https://audit.invalid" ${scheme}://${d} | grep -iE 'set-cookie|access-control|strict-transport|content-security'\n# Verify upload directories reject dynamic script execution (expect 403/404)\ncurl -sI ${scheme}://${d}/uploads/healthcheck.php`,
-          check: 'Session cookies require Secure+HttpOnly+SameSite; /uploads/ must enforce nosniff and deny script handlers.'
+          id: 'auth',
+          phase: 'auth',
+          badge: 'WSTG-SESS-02 • T1552 / CWE-384',
+          title: '3. Auth, Session Cookies, JWT & CORS Boundaries',
+          note: 'Validate session cookie flags (Secure, HttpOnly, SameSite), CORS origin reflection, JWT signature enforcement, and admin endpoint access control.',
+          steps: [
+            'Send untrusted Origin header to detect wildcard or reflected Access-Control-Allow-Origin.',
+            'Inspect Set-Cookie flags on login and session refresh endpoints.',
+            'Verify admin/debug routes reject unauthenticated, forged, or alg=none JWT tokens with 401/403.'
+          ],
+          snippet: `# 1) Passive CORS reflection & Set-Cookie flag check\ncurl -sI -H "Origin: https://untrusted-audit.example" "${scheme}://${d}/" | grep -iE 'access-control|set-cookie|vary'\n\n# 2) Inspect JWT header/claims safely without secret brute-force\npython3 -c "import sys,base64,json; tok=sys.argv[1].split('.'); print([json.loads(base64.urlsafe_b64decode(p+'==')) for p in tok[:2]])" "<JWT_TOKEN>"\n\n# 3) Check HTTP method & verb tampering on protected routes\nfor m in GET POST PUT DELETE OPTIONS TRACE; do\n  printf "%-8s -> %s\\n" "$m" "$(curl -s -o /dev/null -w '%{http_code}' -X $m '${scheme}://${d}/admin/')"\ndone`,
+          check: 'Strict CORS allowlist (no wildcard with credentials), HttpOnly+Secure+SameSite cookies, and 401/403 on admin paths.'
+        },
+        {
+          id: 'upload',
+          phase: 'upload',
+          badge: 'WSTG-BUSL-08 • T1190 / CWE-434',
+          title: '4. File Upload, API & SSRF Boundary Verification',
+          note: 'Verify that upload directories do not invoke script interpreters (PHP/FastCGI/Python), enforce magic-byte checks, and block internal SSRF metadata access.',
+          steps: [
+            'Confirm /uploads/ and /media/ serve static bytes with X-Content-Type-Options: nosniff.',
+            'Verify script extensions (.php, .phtml, .svg XSS, .py) in upload paths return 403/404 or download as attachment.',
+            'Audit URL-fetching parameters for SSRF filtering against 169.254.169.254, 127.0.0.1, and IPv6 ::1.'
+          ],
+          snippet: `# 1) Verify upload path refuses script execution\ncurl -sI "${scheme}://${d}/uploads/healthcheck.php" | grep -iE 'http/|content-type|x-content-type|content-disposition'\n\n# 2) Directory & API fuzzing with soft-404 calibration (authorized scope)\nffuf -u "${scheme}://${d}/FUZZ" -w wordlist.txt -mc 200,204,301,302,401,403 -ac -rate 20\n\n# 3) Nuclei safe template check (excluding DoS/intrusive)\nnuclei -u "${scheme}://${d}" -severity medium,high,critical -exclude-tags dos,fuzz,intrusive -rl 20`,
+          check: 'Upload paths enforce static-only delivery; APIs validate schemas, rate limits, and outbound URL allowlists.'
         },
         {
           id: 'host',
           phase: 'host',
           badge: 'CIS Linux • T1068 / T1053',
-          title: '4. Authorized Host Privilege & Patch Audit (Internal / Staging)',
-          note: 'During authorized white-box / internal review, audit kernel LTS patch level, SUID inventory, cron permissions, and service sandboxing.',
-          snippet: `# Authorized host hygiene & privilege boundary audit\nuname -a && nginx -V 2>&1 | head -n 2\nfind / -perm -4000 -type f 2>/dev/null | sort\nls -la /etc/cron.d /etc/crontab /var/www/app 2>/dev/null\nsystemd-analyze security nginx.service 2>/dev/null | tail -n 15`,
-          check: 'Confirm LTS kernel patching, minimal SUID footprint, root-only 0700 cron scripts, and non-root service user.'
+          title: '5. Host OS, Kernel, SUID, Cron & Container Audit',
+          note: 'During authorized white-box / internal post-assessment verification, audit kernel LTS patch level, SUID/Capabilities inventory, cron permissions, and systemd/Docker isolation.',
+          steps: [
+            'Check kernel version against vendor security advisories and verify unattended security upgrades.',
+            'Audit SUID/SGID binaries and POSIX capabilities (getcap) for privilege-escalation paths.',
+            'Confirm cron jobs, Nginx configs, and app .env files are owned by root/service user with 0600/0700 modes.'
+          ],
+          snippet: `# Authorized Linux host & service hardening audit\nuname -r && cat /etc/os-release | grep PRETTY_NAME\nnginx -T 2>/dev/null | grep -E 'location|alias|server_tokens|autoindex'\n\n# SUID binaries & file capabilities\nfind / -perm -4000 -type f 2>/dev/null | sort\ngetcap -r / 2>/dev/null\n\n# Cron permissions & systemd service sandboxing\nls -la /etc/crontab /etc/cron.d /var/spool/cron/crontabs 2>/dev/null\nsystemd-analyze security nginx.service 2>/dev/null | tail -n 15\nsudo -l 2>/dev/null`,
+          check: 'Patched LTS kernel, minimal SUID/cap footprint, 0700 root cron jobs, and hardened systemd/Docker isolation.'
+        },
+        {
+          id: 'purple',
+          phase: 'purple',
+          badge: 'Purple Team • T1562 / Detection',
+          title: '6. Blue Team Telemetry, Detection Rules & Regression',
+          note: 'Validate that authorized probes actually trigger SIEM alerts and verify fixes via automated ScopeScan regression comparison.',
+          steps: [
+            'Confirm Nginx access/error logs record source IP, Host header, status code, and blocked traversal URIs.',
+            'Test generated Sigma / YARA / Suricata rules from ScopeScan Detection Studio against test fixtures.',
+            'Re-run ScopeScan with --compare against the baseline report.json to prove zero remaining regressions.'
+          ],
+          snippet: `# 1) Generate Blue Team Detection Pack + Evidence Graph\nscope-scan ${d} --team blue --profile standard --transport direct --scope scope.txt --sarif --yes\n\n# 2) Post-patch regression check against baseline report\nscope-scan ${d} --team blue --profile standard --transport direct --scope scope.txt \\\n  --compare reports/<BASELINE_RUN>/report.json --fail-on high --yes\n\n# 3) Inspect Nginx logs for path-traversal or scanner telemetry\ngrep -E '\\.\\./|\\.env|\\.git' /var/log/nginx/access.log /var/log/nginx/error.log 2>/dev/null | tail -n 20`,
+          check: 'Baseline findings flip to FIXED in regression.json, CI gate exits 0, and SIEM alerts fire on test probes.'
         }
       ];
     }
@@ -2175,11 +2224,13 @@ location ~ /\\. { deny all; }</div>
       const items = buildAdaptiveRedPlaybook();
       const filtered = state.redPhase === 'all' ? items : items.filter(i => i.phase === state.redPhase);
       const phases = [
-        { id: 'all', label: 'All Phases' },
-        { id: 'recon', label: '1. Recon' },
-        { id: 'edge', label: '2. Edge/Nginx' },
-        { id: 'app', label: '3. Auth/App' },
-        { id: 'host', label: '4. Host Audit' }
+        { id: 'all', label: 'All Phases (6)' },
+        { id: 'recon', label: '1. Recon & OSINT' },
+        { id: 'edge', label: '2. Edge & Proxy' },
+        { id: 'auth', label: '3. Auth & API' },
+        { id: 'upload', label: '4. Upload & SSRF' },
+        { id: 'host', label: '5. Host & OS' },
+        { id: 'purple', label: '6. Purple & Regress' }
       ];
       const filtersHtml = phases.map(p => `
         <button class="rt-chip ${state.redPhase === p.id ? 'active' : ''}" data-action="red-phase" data-arg="${p.id}">${escapeHtml(p.label)}</button>
@@ -2194,7 +2245,10 @@ location ~ /\\. { deny all; }</div>
               <button class="btn-sm" data-action="copy-rt-snippet" data-arg="${item.id}">Copy</button>
             </div>
           </div>
-          <div style="font-size:0.75rem;color:#cbd5e1;">${escapeHtml(item.note)}</div>
+          <div style="font-size:0.75rem;color:#cbd5e1;margin-bottom:5px;">${escapeHtml(item.note)}</div>
+          <ul style="margin-left:16px;font-size:0.72rem;color:var(--muted);display:grid;gap:2px;margin-bottom:6px;">
+            ${(item.steps || []).map(step => `<li>${escapeHtml(step)}</li>`).join('')}
+          </ul>
           <div class="rt-code">${escapeHtml(item.snippet)}</div>
           <div style="font-size:0.72rem;color:#86efac;"><strong>Validation Target:</strong> ${escapeHtml(item.check)}</div>
         </div>
@@ -2426,7 +2480,7 @@ location ~ /\\. { deny all; }</div>
       if (window.location.protocol === 'file:') {
         state.checkingDomain = false;
         state.applicability = {
-          error: 'For live passive checks, run: python3 poc_nginx2root/server.py and open http://127.0.0.1:8088 (or load a ScopeScan report.json).'
+          error: 'For live passive checks, run: python3 server.py and open http://127.0.0.1:8088 (or load a ScopeScan report.json).'
         };
         renderAll();
         return;
@@ -2457,7 +2511,7 @@ location ~ /\\. { deny all; }</div>
         }
       } catch (err) {
         state.applicability = {
-          error: 'Local passive check API unavailable. Start python3 poc_nginx2root/server.py or load report.json.'
+          error: 'Local passive check API unavailable. Start python3 server.py or load report.json.'
         };
       } finally {
         state.checkingDomain = false;
