@@ -32,7 +32,10 @@ class FrontendIntegrityTests(unittest.TestCase):
         self.assertIn("studioModal", html)
         self.assertIn("openStudioInNewTab", html)
         self.assertIn("tabRed", html)
+        self.assertIn("tabGuide", html)
         self.assertIn("buildAdaptiveRedPlaybook", html)
+        self.assertIn("buildJuniorRedGuide", html)
+        self.assertIn("JUNIOR_GLOSSARY", html)
         self.assertIn("rtNotesArea", html)
         self.assertNotIn("ngn2root", html.lower())
 

@@ -857,6 +857,64 @@
       color: #fecaca;
     }
 
+    .guide-banner {
+      background: linear-gradient(135deg, rgba(34, 197, 94, 0.11), rgba(56, 189, 248, 0.08));
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .guide-step {
+      background: #0a1019;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      transition: border-color 0.15s ease;
+    }
+    .guide-step.done {
+      border-color: rgba(34, 197, 94, 0.55);
+      background: rgba(34, 197, 94, 0.05);
+    }
+
+    .guide-title {
+      font-weight: 700;
+      font-size: 0.8rem;
+      color: #86efac;
+      letter-spacing: 0.02em;
+    }
+
+    .guide-tip {
+      background: rgba(245, 158, 11, 0.09);
+      border-left: 3px solid var(--amber);
+      border-radius: 4px;
+      padding: 6px 9px;
+      font-size: 0.72rem;
+      color: #fde68a;
+      margin-top: 6px;
+    }
+
+    .guide-glossary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 7px;
+      margin-top: 6px;
+    }
+
+    .gloss-item {
+      background: #05080d;
+      border: 1px solid var(--border-soft);
+      border-radius: 7px;
+      padding: 7px 9px;
+      font-size: 0.71rem;
+      color: #cbd5e1;
+    }
+    .gloss-item strong { color: #38bdf8; display: block; margin-bottom: 2px; }
+
     .obs-body {
       font-family: var(--mono);
       font-size: 0.77rem;
@@ -1183,6 +1241,7 @@
               <button class="tab-btn" id="tabSiem" data-action="set-tab" data-arg="siem"></button>
               <button class="tab-btn" id="tabConfig" data-action="set-tab" data-arg="config"></button>
               <button class="tab-btn" id="tabRed" data-action="set-tab" data-arg="red"></button>
+              <button class="tab-btn" id="tabGuide" data-action="set-tab" data-arg="guide"></button>
             </div>
             <div style="display:flex;gap:6px;">
               <button class="btn-sm" data-action="copy-config" id="btnCopyConfig" style="display:none;">Copy</button>
@@ -1357,7 +1416,8 @@
       studioTopic: 'full',
       studioStack: 'nginx',
       redPhase: 'all',
-      operatorNotes: {}
+      operatorNotes: {},
+      guideCompleted: {}
     };
 
     const TEXT = {
@@ -1380,6 +1440,7 @@
         tabSiem: '3. SIEM / Blue Team',
         tabConfig: '4. Nginx Patch (.conf)',
         tabRed: '5. Red Team Playbook',
+        tabGuide: '6. Junior Red Guide',
         scanChipLabels: {
           headers: 'HTTP + Cookies + CORS',
           tls: 'TLS & Cert Expiry',
@@ -1763,11 +1824,13 @@
       document.getElementById('tabSiem').textContent = t('tabSiem');
       document.getElementById('tabConfig').textContent = t('tabConfig');
       document.getElementById('tabRed').textContent = t('tabRed');
+      document.getElementById('tabGuide').textContent = t('tabGuide');
       document.getElementById('tabConsole').className = `tab-btn ${state.activeTab === 'console' ? 'active' : ''}`;
       document.getElementById('tabHttp').className = `tab-btn ${state.activeTab === 'http' ? 'active' : ''}`;
       document.getElementById('tabSiem').className = `tab-btn ${state.activeTab === 'siem' ? 'active' : ''}`;
       document.getElementById('tabConfig').className = `tab-btn ${state.activeTab === 'config' ? 'active' : ''}`;
       document.getElementById('tabRed').className = `tab-btn ${state.activeTab === 'red' ? 'active' : ''}`;
+      document.getElementById('tabGuide').className = `tab-btn ${state.activeTab === 'guide' ? 'active' : ''}`;
       document.getElementById('btnCopyConfig').style.display = state.activeTab === 'config' ? 'inline-block' : 'none';
       document.getElementById('btnScanTimeout').textContent = `Timeout: ${state.scanTimeout}s`;
       const chipLabels = t('scanChipLabels');
@@ -2199,6 +2262,200 @@ location ~ /\\. { deny all; }</div>
       `;
     }
 
+    function loadGuideProgress() {
+      try {
+        const raw = window.localStorage.getItem('scopescan_junior_guide_done');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') state.guideCompleted = parsed;
+        }
+      } catch (_err) {
+        // Storage unavailable
+      }
+    }
+
+    function saveGuideProgress() {
+      try {
+        window.localStorage.setItem('scopescan_junior_guide_done', JSON.stringify(state.guideCompleted));
+      } catch (_err) {
+        // Storage unavailable
+      }
+    }
+
+    function buildJuniorRedGuide() {
+      const d = state.domain;
+      const rootDom = d.split('.').length >= 2 ? d.split('.').slice(-2).join('.') : d;
+      const app = state.applicability || {};
+      const scheme = app.https_ok === false ? 'http' : 'https';
+      const server = app.server || '(run Check Domain first)';
+      const missingCount = (app.missing_headers || []).length;
+      const ipList = (app.addresses || []).join(', ') || 'not resolved yet';
+
+      const liveInterpretation = app.target
+        ? `Live reading for ${d}: Server="${server}", IP="${ipList}", Score=${app.applicability_score ?? 0}% (${app.verdict || 'n/a'}), missing baseline headers=${missingCount}/6. ${app.cdn_detected ? `Traffic passes through ${app.cdn_detected}; do not assume edge headers equal origin config.` : 'No CDN/WAF banner detected — requests appear to hit the origin directly, so every server misconfiguration matters.'}`
+        : `Click "Check Domain" at the top of this page for ${d} first! Once it completes, this guide adapts live to the exact server banner, IP, TLS certificate, and DNS records returned.`;
+
+      return [
+        {
+          id: 'step0',
+          badge: 'STEP 0 • MANDATORY',
+          title: 'Rules of Engagement (RoE) & Scope Safety',
+          why: 'In real Red Team work, touching an unauthorized IP or third-party SaaS host can stop an engagement immediately and break the law. Discipline separates professionals from reckless scanners.',
+          steps: [
+            'Verify written authorization (RoE): exact domains, subdomains, IP/CIDR ranges, allowed testing hours, and emergency contact.',
+            'Add ONLY authorized targets to scope.txt. Never scan wildcards unless the RoE explicitly includes *.domain.',
+            'For learning and practice, start on the local loopback Docker lab (127.0.0.1:8081 vs 127.0.0.1:8082) where nothing leaves your machine.'
+          ],
+          cmd: `# 1) Inspect your active scope allowlist before running any tool\ncat scope.txt\n\n# 2) Practice safely on the local Before/After Docker lab\ndocker compose -f lab/docker-compose.yml up -d\ncurl -sI http://127.0.0.1:8081/   # Vulnerable target (loopback only)\ncurl -sI http://127.0.0.1:8082/   # Hardened target (loopback only)`,
+          tip: 'Rookie mistake: running a scanner on a domain whose DNS points to a shared cloud/CDN provider without checking ownership first. Always resolve the IP and verify it is in scope.'
+        },
+        {
+          id: 'step1',
+          badge: 'STEP 1 • TRIAGE',
+          title: `Reading Passive Scan Results Like an Analyst (${d})`,
+          why: liveInterpretation,
+          steps: [
+            'Server header (nginx / openresty / cloudflare): tells you what edge software parses URLs and whether a WAF/CDN sits in front.',
+            'Missing security headers (HSTS, CSP, X-Frame-Options, COOP/CORP): not a standalone RCE, but they increase impact of XSS, clickjacking, and downgrade attacks.',
+            'DNS records (SPF, DMARC, CAA): missing SPF/DMARC means attackers can spoof company email for phishing; missing CAA lets any CA issue certificates.'
+          ],
+          cmd: `# Reproduce the passive HTTP header check manually from your terminal\ncurl -sI "${scheme}://${d}/"\n\n# Check if HTTP (port 80) safely redirects to HTTPS (port 443)\ncurl -sI "http://${d}/" | grep -iE '^http/|^location:'`,
+          tip: 'Rookie mistake: reporting "Missing X-Frame-Options" as CRITICAL. Always rate findings honestly — missing headers are usually Low/Info unless paired with a real exploit chain.'
+        },
+        {
+          id: 'step2',
+          badge: 'STEP 2 • PASSIVE RECON',
+          title: 'Zero-Noise Recon: DNS, Certificates & Subdomains',
+          why: 'Passive recon gathers high-value intelligence from public records (DNS, Certificate Transparency logs) without sending noisy traffic to the client servers.',
+          steps: [
+            'Query DNS A/AAAA/MX/TXT/CAA records to map mail providers, IP ranges, and third-party services.',
+            'Inspect the TLS certificate SAN (Subject Alternative Name) field — organizations often list staging, API, or admin subdomains on the same cert.',
+            'Search crt.sh (Certificate Transparency) to discover historical subdomains, then verify which ones actually resolve today.'
+          ],
+          cmd: `# 1) Core DNS records for ${rootDom}\ndig +short A AAAA MX TXT CAA ${rootDom}\ndig +short TXT _dmarc.${rootDom}\n\n# 2) Inspect TLS certificate & SAN list on ${d}\nopenssl s_client -connect ${d}:443 -servername ${d} </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName\n\n# 3) Public Certificate Transparency subdomains\ncurl -s "https://crt.sh/?q=%25.${rootDom}&output=json" | jq -r '.[].name_value' | sort -u | head -n 25`,
+          tip: 'Why this matters: passive recon often finds forgotten dev/staging portals (dev.*, staging.*, old.*) that lack the WAF or patches deployed on the main www site.'
+        },
+        {
+          id: 'step3',
+          badge: 'STEP 3 • HTTP BASICS',
+          title: 'Decoding HTTP Status Codes & Avoiding False Positives',
+          why: 'Beginners waste hours chasing "findings" that are actually custom 404 pages (Soft-404s) or WAF block pages. Knowing how to read HTTP responses saves massive time.',
+          steps: [
+            '200 OK = content returned (check body length & Content-Type! An HTML "Page Not Found" with status 200 is a Soft-404, NOT a valid secret).',
+            '301/302 = redirect (always check the Location header; login redirects often mean a protected admin panel exists).',
+            '401 Unauthorized = authentication required; 403 Forbidden = server understood the path and explicitly denied access; 429 = you are scanning too fast (slow down!).'
+          ],
+          cmd: `# Check response status, size, and content-type cleanly\nfor path in "/" "/robots.txt" "/.well-known/security.txt" "/nonexistent-soft404-test-999"; do\n  curl -s -o /dev/null -w "%-32s status=%{http_code} size=%{size_download} type=%{content_type}\\n" "${scheme}://${d}$path"\ndone`,
+          tip: 'Golden rule: ALWAYS request a random fake path like /nonexistent-soft404-test-999 first! Compare its status and byte size against every discovery result to eliminate Soft-404 noise.'
+        },
+        {
+          id: 'step4',
+          badge: 'STEP 4 • HANDS-ON CHECK',
+          title: 'How Nginx Off-by-Slash Works & How to Test It Safely',
+          why: 'When an admin writes "location /static { alias /var/www/app/static/; }" without a trailing slash on /static, Nginx appends "../.env" straight onto the alias path, resolving one folder UP to /var/www/app/.env.',
+          steps: [
+            'Notice the --path-as-is flag in curl: WITHOUT it, curl automatically normalizes /static../.env before sending it, so your test would never actually test the server!',
+            'Run the check against the local Docker lab first: port 8081 returns HTTP 200 with the simulated .env, while hardened port 8082 returns HTTP 404.',
+            'On an authorized real target, never download or keep real customer secrets — stop as soon as you prove boundary exposure (status + first safe header/key name) and notify the client.'
+          ],
+          cmd: `# Practice on the local lab (127.0.0.1:8081 vulnerable vs 127.0.0.1:8082 hardened)\ncurl -i --path-as-is http://127.0.0.1:8081/static../.env\ncurl -i --path-as-is http://127.0.0.1:8082/static../.env\n\n# Non-destructive status-only check on authorized target ${d}\ncurl -s -o /dev/null -w "HTTP %{http_code} (%{size_download} bytes)\\n" --path-as-is "${scheme}://${d}/static../.env"`,
+          tip: 'Rookie mistake: forgetting --path-as-is in curl or testing through a browser address bar (browsers also normalize "../" paths before sending the HTTP request).'
+        },
+        {
+          id: 'step5',
+          badge: 'STEP 5 • EVIDENCE',
+          title: 'Taking Clean, Reproducible Engagement Evidence',
+          why: 'If a developer cannot reproduce your finding in 60 seconds, it will not get fixed. Great evidence is timestamped, minimal, and unambiguous.',
+          steps: [
+            'Record 5 essentials for every finding: (1) UTC timestamp, (2) exact target URL/IP, (3) exact reproducible command, (4) observed vs expected output, (5) business impact.',
+            'Redact sensitive values (passwords, API keys, PII) in screenshots and reports — show only enough characters to prove authenticity.',
+            'Use the "5. Red Team Playbook -> Operator Field Notes" tab to insert live telemetry and export Markdown notes (.md) as you work.'
+          ],
+          cmd: `# Evidence template to paste into your Operator Field Notes:\n# Title:       Missing OWASP Security Headers / Direct Origin Exposure\n# Target:      ${d} (${ipList})\n# UTC Time:    $(date -u +"%Y-%m-%dT%H:%M:%SZ")\n# Standard:    OWASP OSHP / MITRE T1592.002 / CWE-693\n# Command:     curl -sI ${scheme}://${d}/\n# Observed:    HTTP 200 without HSTS, CSP, X-Frame-Options, COOP/CORP\n# Expected:    Enforced OWASP 2025/2026 defensive response headers`,
+          tip: 'Pro habit: keep a clean per-engagement directory (notes.md, raw tool outputs, JSON/SARIF reports) so you can answer any client question weeks later.'
+        },
+        {
+          id: 'step6',
+          badge: 'STEP 6 • PURPLE MINDSET',
+          title: 'Delivering Patches & Verifying Fixes (Regression Testing)',
+          why: 'Elite Red Teamers do not just throw a PDF over the wall — they hand DevOps copy-pasteable configs, verify the fix, and help Blue Team write detection rules.',
+          steps: [
+            'Click "</> Code & Docs" in the top bar (or next to any probe) to generate tailored Nginx/OpenResty, FastAPI, Node.js, PHP, or Linux Bash fixes for this domain.',
+            'Always include a safe verification command (e.g., nginx -t && curl -sI) and a rollback step so DevOps can deploy confidently.',
+            'After patching, re-run ScopeScan with --compare <baseline>/report.json to prove the risk dropped to 0 and prevent future regressions in CI.'
+          ],
+          cmd: `# 1) Baseline scan before fixes\nscope-scan ${d} --team blue --profile standard --transport direct --scope scope.txt --sarif --yes\n\n# 2) Post-patch regression check (exits 0 only when high/critical findings are resolved)\nscope-scan ${d} --team blue --profile standard --transport direct --scope scope.txt \\\n  --compare reports/<BASELINE_RUN>/report.json --fail-on high --yes`,
+          tip: 'Career tip: showing both the offensive verification AND the exact hardened config + regression check in your portfolio immediately puts you ahead of 90% of junior applicants.'
+        }
+      ];
+    }
+
+    const JUNIOR_GLOSSARY = [
+      { term: 'RoE & Scope', desc: 'Written Rules of Engagement defining exactly which domains/IPs and test methods are legally authorized.' },
+      { term: 'Off-by-Slash (CWE-22)', desc: 'Nginx misconfiguration where location lacks a trailing "/" while alias has one, allowing "../" parent directory reads.' },
+      { term: 'HSTS / CSP', desc: 'HSTS forces HTTPS-only browser connections; CSP restricts which scripts/origins can execute to block XSS.' },
+      { term: 'COOP / CORP', desc: 'Modern OWASP cross-origin isolation headers preventing window context leaks and unauthorized asset loading.' },
+      { term: 'SPF / DMARC / CAA', desc: 'DNS security records blocking email spoofing (SPF/DMARC) and unauthorized TLS certificate issuance (CAA).' },
+      { term: 'Soft-404', desc: 'A missing page that misleadingly returns HTTP 200 OK instead of 404 Not Found — a classic scanner false-positive trap.' },
+      { term: 'TLS SAN', desc: 'Subject Alternative Name inside an X.509 certificate listing all hostnames covered by that certificate.' },
+      { term: 'CVSS / MITRE ATT&CK', desc: 'CVSS scores vulnerability severity (0.0–10.0); MITRE ATT&CK maps attacker techniques (e.g. T1190) for Blue Team detection.' }
+    ];
+
+    function renderJuniorGuide() {
+      const steps = buildJuniorRedGuide();
+      const doneCount = steps.filter(s => Boolean(state.guideCompleted[s.id])).length;
+      const pct = Math.round((doneCount / steps.length) * 100);
+
+      const cardsHtml = steps.map(step => {
+        const isDone = Boolean(state.guideCompleted[step.id]);
+        return `
+          <div class="guide-step ${isDone ? 'done' : ''}">
+            <div class="rt-head">
+              <span class="guide-title">${isDone ? '✓ ' : ''}${escapeHtml(step.title)}</span>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span class="pill ${isDone ? 'safe' : 'info'}">${escapeHtml(step.badge)}</span>
+                <button class="btn-sm" data-action="copy-guide-cmd" data-arg="${step.id}">Copy</button>
+                <button class="btn-sm ${isDone ? 'primary' : ''}" data-action="toggle-guide-step" data-arg="${step.id}">${isDone ? 'Done ✓' : 'Mark Done'}</button>
+              </div>
+            </div>
+            <div style="font-size:0.75rem;color:#cbd5e1;margin-bottom:5px;"><strong>Why it matters:</strong> ${escapeHtml(step.why)}</div>
+            <ul style="margin-left:16px;font-size:0.72rem;color:var(--muted);display:grid;gap:3px;margin-bottom:6px;">
+              ${step.steps.map(line => `<li>${escapeHtml(line)}</li>`).join('')}
+            </ul>
+            <div class="rt-code">${escapeHtml(step.cmd)}</div>
+            <div class="guide-tip"><strong>Mentor Tip:</strong> ${escapeHtml(step.tip)}</div>
+          </div>
+        `;
+      }).join('');
+
+      const glossHtml = JUNIOR_GLOSSARY.map(g => `
+        <div class="gloss-item"><strong>${escapeHtml(g.term)}</strong>${escapeHtml(g.desc)}</div>
+      `).join('');
+
+      return `
+        <div class="rt-grid">
+          <div class="guide-banner">
+            <div>
+              <div style="font-weight:700;font-size:0.84rem;color:#86efac;">Junior Red Team Field Guide (Zero-to-Ready Walkthrough)</div>
+              <div style="font-size:0.73rem;color:#cbd5e1;margin-top:2px;">Step-by-step authorized methodology adapted to <code>${escapeHtml(state.domain)}</code>. Follow Steps 0–6 in order and check off each stage.</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="pill ${doneCount === steps.length ? 'safe' : 'warn'}">${doneCount}/${steps.length} (${pct}%)</span>
+              <button class="btn-sm" data-action="reset-guide">Reset Checklist</button>
+            </div>
+          </div>
+          ${cardsHtml}
+          <div class="guide-step">
+            <div class="rt-head">
+              <span class="guide-title" style="color:#bae6fd;">Quick Security Glossary (Must-Know Terms)</span>
+              <span class="pill info">Reference</span>
+            </div>
+            <div class="guide-glossary">${glossHtml}</div>
+          </div>
+        </div>
+      `;
+    }
+
     function renderObservability() {
       const body = document.getElementById('obsBody');
       if (state.activeTab === 'console') {
@@ -2229,6 +2486,9 @@ location ~ /\\. { deny all; }</div>
         body.innerHTML = `<div class="log-ok">${escapeHtml(cfg)}</div>`;
       } else if (state.activeTab === 'red') {
         body.innerHTML = renderRedPlaybook();
+        return;
+      } else if (state.activeTab === 'guide') {
+        body.innerHTML = renderJuniorGuide();
         return;
       } else {
         if (!state.siemLogs.length) {
@@ -2913,6 +3173,23 @@ location ~ /\\. { deny all; }</div>
             pushConsole(`[RED PLAYBOOK] Copied snippet: ${found.title}`, 'log-ok');
           }).catch(() => {});
         }
+      } else if (action === 'toggle-guide-step') {
+        if (arg) {
+          state.guideCompleted[arg] = !state.guideCompleted[arg];
+          saveGuideProgress();
+          renderObservability();
+        }
+      } else if (action === 'reset-guide') {
+        state.guideCompleted = {};
+        saveGuideProgress();
+        renderObservability();
+      } else if (action === 'copy-guide-cmd') {
+        const found = buildJuniorRedGuide().find(item => item.id === arg);
+        if (found && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(found.cmd).then(() => {
+            pushConsole(`[JUNIOR GUIDE] Copied commands: ${found.title}`, 'log-ok');
+          }).catch(() => {});
+        }
       } else if (action === 'insert-rt-summary') {
         const app = state.applicability || {};
         const m = computeMetrics();
@@ -3053,6 +3330,7 @@ location ~ /\\. { deny all; }</div>
       }
     });
 
+    loadGuideProgress();
     loadSavedReportsList();
 
     document.getElementById('cliInput').addEventListener('keydown', (event) => {

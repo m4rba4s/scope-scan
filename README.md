@@ -17,6 +17,7 @@ A zero-dependency, scope-enforced interactive Security Posture Workbench for dem
   - **Web Hygiene:** `robots.txt` sensitive path disclosure and RFC 9116 `/.well-known/security.txt` verification.
 - **Code & Remediation Studio (`</> Code & Docs`):** Auto-generates domain-tailored fixes, explanations, verification commands, and rollback steps across **Nginx / OpenResty**, **Python (FastAPI)**, **Node.js (Express)**, **PHP**, and **Linux / Bash** (openable in a modal or dedicated browser tab).
 - **Adaptive Red Team Playbook (`Red Playbook`):** Target-aware PTES / OWASP WSTG / MITRE ATT&CK verification snippets, persistent per-domain field notes, and Markdown export (`.md`).
+- **Junior Red Team Field Guide (`6. Junior Red Guide`):** Step-by-step zero-to-ready authorized assessment walkthrough (Steps 0–6) with live target interpretation, mentor tips, persistent progress checklist, and a security glossary.
 - **Executive & Technical Views + PDF/JSON Export:** Switch between CTO/CEO business impact mode and DevOps technical diff mode, with clean `@media print` PDF export.
 - **Reproducible Before/After Docker Lab (`lab/`):** Side-by-side loopback-only containers (`127.0.0.1:8081` vulnerable vs `127.0.0.1:8082` hardened).
 
