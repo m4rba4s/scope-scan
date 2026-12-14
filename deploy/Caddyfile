@@ -1,0 +1,16 @@
+# Production Caddyfile for ScopeScan Engine behind Cloudflare (Full Strict SSL)
+{$SCOPESCAN_DOMAIN:localhost} {
+    encode zstd gzip
+
+    header {
+        -Server
+        Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+    }
+
+    reverse_proxy scopescan:8080 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+}

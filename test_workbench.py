@@ -1,43 +1,84 @@
 from __future__ import annotations
 
-import http.client
+import io
 import json
 import re
 import shutil
 import subprocess  # nosec B404
 import tempfile
-import threading
 import unittest
 from html.parser import HTMLParser
-from http.server import ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
-import server as workbench
+from scopescan import badge, engine, net, ownership, remediation, storage, web
+from scopescan.config import AppConfig
 
-POC_DIR = Path(__file__).resolve().parent
+REPO_DIR = Path(__file__).resolve().parent
+
+
+def _wsgi_call(
+    app: web.ScopeScanWSGIApp,
+    method: str,
+    path: str,
+    *,
+    query: str = "",
+    body: bytes = b"",
+    remote_addr: str = "203.0.113.10",
+    extra_env: dict[str, Any] | None = None,
+) -> tuple[int, dict[str, str], bytes]:
+    captured: dict[str, Any] = {}
+
+    def start_response(status: str, headers: list[tuple[str, str]]) -> None:
+        captured["status"] = int(status.split(" ", 1)[0])
+        captured["headers"] = {k.lower(): v for k, v in headers}
+
+    environ: dict[str, Any] = {
+        "REQUEST_METHOD": method,
+        "PATH_INFO": path,
+        "QUERY_STRING": query,
+        "CONTENT_LENGTH": str(len(body)),
+        "REMOTE_ADDR": remote_addr,
+        "wsgi.input": io.BytesIO(body),
+    }
+    if extra_env:
+        environ.update(extra_env)
+    chunks = b"".join(app(environ, start_response))
+    return int(captured["status"]), captured["headers"], chunks
 
 
 class FrontendIntegrityTests(unittest.TestCase):
-    def test_english_only_no_cyrillic(self) -> None:
-        for name in ("index.html", "server.py", "README.md"):
-            content = (POC_DIR / name).read_text(encoding="utf-8")
-            self.assertEqual(re.findall(r"[А-Яа-яЁё]+", content), [], f"Found Cyrillic in {name}")
+    def test_english_only_no_cyrillic_and_no_legacy_domain(self) -> None:
+        files = [
+            REPO_DIR / "index.html",
+            REPO_DIR / "server.py",
+            REPO_DIR / "README.md",
+            REPO_DIR / "deploy" / "DEPLOY_VPS_CLOUDFLARE.md",
+            *sorted((REPO_DIR / "scopescan").glob("*.py")),
+        ]
+        for path in files:
+            content = path.read_text(encoding="utf-8")
+            self.assertEqual(re.findall(r"[А-Яа-яЁё]+", content), [], f"Found Cyrillic in {path.name}")
+            self.assertNotIn("ngn2root", content.lower(), f"Found legacy demo string in {path.name}")
 
-    def test_html_balanced_csp_and_no_inline_handlers(self) -> None:
-        html = (POC_DIR / "index.html").read_text(encoding="utf-8")
+    def test_html_balanced_csp_no_inline_handlers_and_views(self) -> None:
+        html = (REPO_DIR / "index.html").read_text(encoding="utf-8")
         self.assertIn('<html lang="en">', html)
         self.assertIn('<meta http-equiv="Content-Security-Policy"', html)
         self.assertNotIn("onclick=", html)
-        self.assertIn("studioModal", html)
-        self.assertIn("openStudioInNewTab", html)
-        self.assertIn("tabRed", html)
-        self.assertIn("tabGuide", html)
-        self.assertIn("buildAdaptiveRedPlaybook", html)
-        self.assertIn("buildJuniorRedGuide", html)
-        self.assertIn("JUNIOR_GLOSSARY", html)
-        self.assertIn("rtNotesArea", html)
-        self.assertNotIn("ngn2root", html.lower())
+        for marker in (
+            "viewAudit",
+            "viewVerify",
+            "viewPlaybook",
+            "viewGuide",
+            "viewSim",
+            "SIMULATION MODE",
+            "buildAdaptiveRedPlaybook",
+            "buildJuniorRedGuide",
+            "JUNIOR_GLOSSARY",
+        ):
+            self.assertIn(marker, html)
 
         class TagChecker(HTMLParser):
             void = frozenset({"meta", "input", "br", "hr", "img", "link"})
@@ -63,7 +104,7 @@ class FrontendIntegrityTests(unittest.TestCase):
         node = shutil.which("node")
         if not node:
             self.skipTest("node not installed")
-        html = (POC_DIR / "index.html").read_text(encoding="utf-8")
+        html = (REPO_DIR / "index.html").read_text(encoding="utf-8")
         match = re.search(r"<script>(.*)</script>", html, re.DOTALL)
         self.assertIsNotNone(match)
         assert match is not None
@@ -71,287 +112,434 @@ class FrontendIntegrityTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
 
 
-class PassiveLogicTests(unittest.TestCase):
-    def test_ssrf_guard_blocks_private_ip_unless_explicitly_in_scope(self) -> None:
-        scope = workbench.Scope(domains={"internal.example"})
-        fake_addrinfo = [(2, 1, 6, "", ("169.254.169.254", 0))]
-        with patch("socket.getaddrinfo", return_value=fake_addrinfo), self.assertRaises(workbench.ScopeError):
-            workbench._resolve_and_check_public("internal.example", scope)
+class SecurityAndEngineTests(unittest.TestCase):
+    def test_ssrf_blocks_metadata_private_cgnat_and_loopback_ips(self) -> None:
+        for bad_ip in ("169.254.169.254", "127.0.0.1", "10.0.0.1", "100.64.0.1", "::1", "fc00::1"):
+            self.assertFalse(net.is_public_routable_ip(bad_ip), f"{bad_ip} must be blocked")
+            fake_info = [(2, 1, 6, "", (bad_ip, 0))]
+            with patch("socket.getaddrinfo", return_value=fake_info), self.assertRaises(net.ScopeError):
+                net.resolve_and_validate("internal.example")
+        self.assertTrue(net.is_public_routable_ip("93.184.216.34"))
 
-    def test_tls_plus_hygiene_without_headers_uses_https(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            scope_path = Path(directory) / "scope.txt"
-            scope_path.write_text("www.oms.lighting\n", encoding="utf-8")
-            seen_schemes: list[str] = []
+    def test_root_domain_handles_two_level_tlds(self) -> None:
+        self.assertEqual(net.root_domain("www.example.com"), "example.com")
+        self.assertEqual(net.root_domain("api.shop.co.uk"), "shop.co.uk")
 
-            def fake_hygiene(host: str, scheme: str, timeout: float = 6.0) -> dict[str, object]:
-                seen_schemes.append(scheme)
-                return {
-                    "robots_status": 200,
-                    "interesting_disallow": [],
-                    "security_txt_present": True,
-                    "security_txt_status": 200,
-                }
+    def test_real_audit_grading_a_plus_vs_exposed_and_sarif_export(self) -> None:
+        perfect_https = {
+            "scheme": "https",
+            "path": "/",
+            "pinned_ip": "93.184.216.34",
+            "reachable": True,
+            "status": 200,
+            "headers": {
+                "server": "cloudflare",
+                "strict-transport-security": "max-age=63072000; includeSubDomains; preload",
+                "content-security-policy": "default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'",
+                "x-frame-options": "DENY",
+                "x-content-type-options": "nosniff",
+                "referrer-policy": "strict-origin-when-cross-origin",
+                "permissions-policy": "geolocation=()",
+                "cross-origin-opener-policy": "same-origin",
+                "cross-origin-resource-policy": "same-origin",
+            },
+            "cookies": ["__Host-sid=abc; Secure; HttpOnly; SameSite=Lax"],
+            "body": "",
+            "error": None,
+        }
+        perfect_http = {
+            "scheme": "http",
+            "path": "/",
+            "pinned_ip": "93.184.216.34",
+            "reachable": True,
+            "status": 301,
+            "headers": {"location": "https://hardened.example/"},
+            "cookies": [],
+            "body": "",
+            "error": None,
+        }
+        perfect_tls = {
+            "reachable": True,
+            "pinned_ip": "93.184.216.34",
+            "protocol": "TLSv1.3",
+            "cipher": "TLS_AES_256_GCM_SHA384",
+            "cipher_bits": 256,
+            "issuer": "CN=R3",
+            "not_before": "Jan 01 00:00:00 2026 GMT",
+            "not_after": "Jan 01 00:00:00 2028 GMT",
+            "days_left": 180,
+            "san_count": 2,
+            "sans": ["hardened.example", "www.hardened.example"],
+            "error": None,
+        }
+        perfect_dns = {
+            "available": True,
+            "root": "hardened.example",
+            "spf": ["v=spf1 -all"],
+            "dmarc": ["v=DMARC1; p=reject"],
+            "caa": ['0 issue "letsencrypt.org"'],
+            "mx": ["10 mail.hardened.example."],
+            "mta_sts": ["v=STSv1; id=2026"],
+        }
+        perfect_hygiene = {
+            "robots_status": 200,
+            "interesting_disallow": [],
+            "security_txt_present": True,
+            "security_txt_expired": False,
+            "security_txt_status": 200,
+        }
+        with (
+            patch.object(engine, "resolve_and_validate", return_value=["93.184.216.34"]),
+            patch.object(engine, "pinned_http_request", side_effect=[perfect_https, perfect_http]),
+            patch.object(engine, "pinned_tls_probe", return_value=perfect_tls),
+            patch.object(engine, "_passive_dns_probe", return_value=perfect_dns),
+            patch.object(engine, "_passive_hygiene_probe", return_value=perfect_hygiene),
+        ):
+            clean = engine.run_passive_audit("hardened.example")
+        self.assertEqual(clean["security_score"], 100)
+        self.assertEqual(clean["grade"], "A+")
+        self.assertEqual(clean["summary"]["issues"], 0)
 
-            fake_tls = {
-                "reachable": True,
-                "protocol": "TLSv1.3",
-                "cipher": "TLS_AES_256_GCM_SHA384",
-                "issuer": "CN=R3",
-                "not_after": "Jan 01 00:00:00 2027 GMT",
-                "days_left": 90,
-                "san_count": 2,
-                "error": None,
-            }
-            with (
-                patch.object(workbench, "_resolve_and_check_public", return_value=["37.9.175.189"]),
-                patch.object(workbench, "_passive_tls_probe", return_value=fake_tls),
-                patch.object(workbench, "_passive_hygiene_probe", side_effect=fake_hygiene),
-            ):
-                result = workbench.evaluate_applicability("www.oms.lighting", scope_path, modules=["tls", "hygiene"])
-            self.assertTrue(result["https_ok"])
-            self.assertEqual(seen_schemes, ["https"])
+        # Now audit a weak OpenResty server with weak CSP/HSTS, CBC cipher, reflected CORS+creds, and weak SPF/DMARC
+        weak_https = {
+            "scheme": "https",
+            "path": "/",
+            "pinned_ip": "37.9.175.189",
+            "reachable": True,
+            "status": 200,
+            "headers": {
+                "server": "openresty/1.25.3",
+                "strict-transport-security": "max-age=300",
+                "content-security-policy": "default-src * 'unsafe-inline' 'unsafe-eval'",
+                "access-control-allow-origin": "https://audit.scopescan.invalid",
+                "access-control-allow-credentials": "true",
+            },
+            "cookies": ["sid=abc; Secure"],
+            "body": "",
+            "error": None,
+        }
+        weak_http = {
+            "scheme": "http",
+            "path": "/",
+            "pinned_ip": "37.9.175.189",
+            "reachable": True,
+            "status": 200,
+            "headers": {},
+            "cookies": [],
+            "body": "",
+            "error": None,
+        }
+        weak_tls = {
+            "reachable": True,
+            "pinned_ip": "37.9.175.189",
+            "protocol": "TLSv1.2",
+            "cipher": "AES256-SHA256-CBC",
+            "cipher_bits": 256,
+            "issuer": "CN=Test",
+            "not_before": "Jan 01 00:00:00 2026 GMT",
+            "not_after": "Jan 01 00:00:00 2027 GMT",
+            "days_left": 5,
+            "san_count": 1,
+            "sans": ["weak.example"],
+            "error": None,
+        }
+        weak_dns = {
+            "available": True,
+            "root": "weak.example",
+            "spf": ["v=spf1 +all"],
+            "dmarc": ["v=DMARC1; p=none"],
+            "caa": [],
+            "mx": ["10 mail.weak.example."],
+            "mta_sts": [],
+        }
+        weak_hygiene = {
+            "robots_status": 200,
+            "interesting_disallow": ["/admin", "/backup"],
+            "security_txt_present": False,
+            "security_txt_expired": False,
+            "security_txt_status": 404,
+        }
+        with (
+            patch.object(engine, "resolve_and_validate", return_value=["37.9.175.189"]),
+            patch.object(engine, "pinned_http_request", side_effect=[weak_https, weak_http]),
+            patch.object(engine, "pinned_tls_probe", return_value=weak_tls),
+            patch.object(engine, "_passive_dns_probe", return_value=weak_dns),
+            patch.object(engine, "_passive_hygiene_probe", return_value=weak_hygiene),
+        ):
+            weak = engine.run_passive_audit("weak.example")
+        self.assertEqual(weak["grade"], "F")
+        self.assertTrue(weak["is_nginx"])
+        check_ids = {c["id"] for c in weak["checks"]}
+        self.assertIn("cors-reflected-creds", check_ids)
+        self.assertIn("tls-weak-cipher", check_ids)
+        self.assertIn("dns-policy-weak", check_ids)
+        self.assertIn("hdr-coop-corp-missing", check_ids)
+        # Multi-stack remediation checks
+        for stack_key in ("nginx", "caddy", "apache", "cloudflare", "app", "dns"):
+            self.assertIn(stack_key, weak["remediation"])
+        self.assertIn("ssl_prefer_server_ciphers off;", weak["remediation"]["nginx"])
+        self.assertIn("max-age=63072000; includeSubDomains; preload", weak["remediation"]["nginx"])
+        self.assertIn("Cross-Origin-Opener-Policy", weak["remediation"]["caddy"])
+        # SARIF 2.1.0 validation
+        sarif = engine.export_sarif(weak)
+        self.assertEqual(sarif["version"], "2.1.0")
+        self.assertGreater(len(sarif["runs"][0]["results"]), 5)
 
-    def test_openresty_and_all_four_modules_score_correctly(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            scope_path = Path(directory) / "scope.txt"
-            scope_path.write_text("www.oms.lighting\n", encoding="utf-8")
-            fake_https = {
-                "scheme": "https",
-                "path": "/",
-                "reachable": True,
-                "status": 200,
-                "headers": {"server": "openresty"},
-                "cookies": ["session=abc"],
-                "body": "",
-                "error": None,
-            }
-            fake_http = {
-                "scheme": "http",
-                "path": "/",
-                "reachable": True,
-                "status": 301,
-                "headers": {"location": "https://www.oms.lighting/"},
-                "cookies": [],
-                "body": "",
-                "error": None,
-            }
-            fake_tls = {
-                "reachable": True,
-                "protocol": "TLSv1.3",
-                "cipher": "TLS_AES_256_GCM_SHA384",
-                "issuer": "CN=R3",
-                "not_after": "Jan 01 00:00:00 2027 GMT",
-                "days_left": 14,
-                "san_count": 2,
-                "error": None,
-            }
-            fake_dns = {
-                "available": True,
-                "root": "oms.lighting",
-                "spf": ["v=spf1 ~all"],
-                "dmarc": [],
-                "caa": [],
-                "mx": ["10 mail.oms.lighting."],
-            }
-            fake_hygiene = {
-                "robots_status": 200,
-                "interesting_disallow": ["/admin"],
-                "security_txt_present": False,
-                "security_txt_status": 404,
-            }
-            with (
-                patch.object(workbench, "_resolve_and_check_public", return_value=["37.9.175.189"]),
-                patch.object(workbench, "_passive_http_request", side_effect=[fake_https, fake_http]),
-                patch.object(workbench, "_passive_tls_probe", return_value=fake_tls),
-                patch.object(workbench, "_passive_dns_probe", return_value=fake_dns),
-                patch.object(workbench, "_passive_hygiene_probe", return_value=fake_hygiene),
-            ):
-                result = workbench.evaluate_applicability(
-                    "www.oms.lighting",
-                    scope_path,
-                    modules=["headers", "tls", "dns", "hygiene"],
-                )
-            self.assertTrue(result["is_nginx"])
-            self.assertEqual(result["verdict"], "high")
-            self.assertGreaterEqual(result["applicability_score"], 85)
-            self.assertIn("OpenResty / Nginx", result["hardening_snippet"])
-            self.assertIn("Strict-Transport-Security", result["hardening_snippet"])
-            self.assertIn("max-age=63072000; includeSubDomains; preload", result["hardening_snippet"])
-            self.assertIn("ssl_prefer_server_ciphers off;", result["hardening_snippet"])
-            self.assertIn("Cross-Origin-Opener-Policy", result["hardening_snippet"])
-
-    def test_owasp_header_quality_weak_tls_and_dns_policy_checks(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            scope_path = Path(directory) / "scope.txt"
-            scope_path.write_text("audit.example\n", encoding="utf-8")
-            fake_https = {
-                "scheme": "https",
-                "path": "/",
-                "reachable": True,
-                "status": 200,
-                "headers": {
-                    "server": "nginx",
-                    "strict-transport-security": "max-age=300",
-                    "content-security-policy": "default-src * 'unsafe-inline' 'unsafe-eval'",
-                    "x-frame-options": "DENY",
-                    "x-content-type-options": "nosniff",
-                    "referrer-policy": "no-referrer",
-                    "permissions-policy": "geolocation=()",
-                },
-                "cookies": ["sid=xyz; Secure; HttpOnly"],
-                "body": "",
-                "error": None,
-            }
-            fake_http = {
-                "scheme": "http",
-                "path": "/",
-                "reachable": True,
-                "status": 301,
-                "headers": {"location": "https://audit.example/"},
-                "cookies": [],
-                "body": "",
-                "error": None,
-            }
-            fake_tls = {
-                "reachable": True,
-                "protocol": "TLSv1.2",
-                "cipher": "AES256-SHA256-CBC",
-                "issuer": "CN=TestCA",
-                "not_after": "Jan 01 00:00:00 2028 GMT",
-                "days_left": 180,
-                "san_count": 1,
-                "error": None,
-            }
-            fake_dns = {
-                "available": True,
-                "root": "audit.example",
-                "spf": ["v=spf1 +all"],
-                "dmarc": ["v=DMARC1; p=none; rua=mailto:sec@audit.example"],
-                "caa": ['0 issue "letsencrypt.org"'],
-                "mx": ["10 mail.audit.example."],
-            }
-            with (
-                patch.object(workbench, "_resolve_and_check_public", return_value=["93.184.216.34"]),
-                patch.object(workbench, "_passive_http_request", side_effect=[fake_https, fake_http]),
-                patch.object(workbench, "_passive_tls_probe", return_value=fake_tls),
-                patch.object(workbench, "_passive_dns_probe", return_value=fake_dns),
-            ):
-                result = workbench.evaluate_applicability(
-                    "audit.example",
-                    scope_path,
-                    modules=["headers", "tls", "dns"],
-                )
-            signal_names = {s["name"] for s in result["signals"] if s["matched"]}
-            self.assertIn("Header Policy Strength (OWASP OSHP)", signal_names)
-            self.assertIn("Cross-Origin Isolation (COOP / CORP)", signal_names)
-            self.assertIn("TLS Protocol / Cipher / Cert Hygiene", signal_names)
-            self.assertIn("DNS / Email Hardening (audit.example)", signal_names)
-            self.assertIn("Cookie / CORS Hygiene", signal_names)
-            self.assertTrue(result["details"]["tls"]["weak_cipher"])
-            self.assertEqual(len(result["details"]["dns"]["policy_issues"]), 2)
-            self.assertFalse(workbench._is_weak_tls_cipher("TLSv1.3", "TLS_AES_256_GCM_SHA384"))
-            self.assertFalse(workbench._is_weak_tls_cipher("TLSv1.2", "ECDHE-RSA-AES128-GCM-SHA256"))
-            self.assertTrue(workbench._is_weak_tls_cipher("TLSv1.2", "AES128-GCM-SHA256"))
+    def test_svg_badge_rendering(self) -> None:
+        svg = badge.render_grade_badge("A+", 98)
+        self.assertTrue(svg.startswith("<svg "))
+        self.assertIn("A+ (98/100)", svg)
+        unscanned = badge.render_grade_badge("?")
+        self.assertIn("unscanned", unscanned)
 
 
-class LiveHttpServerTests(unittest.TestCase):
+class WSGISaaSIntegrationTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        self.scope_path = self.root / "scope.txt"
-        self.scope_path.write_text("allowed.example\n", encoding="utf-8")
-        self.reports_root = self.root / "reports"
-        run_dir = self.reports_root / "20261214T100000Z_allowed.example_abc123"
-        run_dir.mkdir(parents=True)
-        (run_dir / "report.json").write_text(
-            json.dumps({
-                "metadata": {"target": "allowed.example", "profile": "quick", "transport": "direct"},
-                "findings": [],
-                "results": [],
-            }),
-            encoding="utf-8",
+        self.cfg = AppConfig(
+            mode="saas",
+            db_path=self.root / "test.db",
+            scope_path=self.root / "scope.txt",
+            reports_dir=self.root / "reports",
+            ui_html_path=REPO_DIR / "index.html",
+            rate_limit_per_min=5,
+            target_cooldown_sec=0,
+            cache_ttl_sec=300,
+            trust_cf_proxy=True,
         )
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), workbench.make_handler(self.scope_path))
-        self.port = self.httpd.server_address[1]
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
-        self.thread.start()
+        self.app = web.create_app(self.cfg)
 
     def tearDown(self) -> None:
-        self.httpd.shutdown()
-        self.httpd.server_close()
-        self.thread.join(timeout=2)
         self.tmp.cleanup()
 
-    def _request(
-        self,
-        method: str,
-        path: str,
-        body: bytes | None = None,
-        headers: dict[str, str] | None = None,
-    ) -> tuple[int, dict[str, str], bytes]:
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
-        try:
-            conn.request(method, path, body=body, headers=headers or {})
-            resp = conn.getresponse()
-            return resp.status, {k.lower(): v for k, v in resp.getheaders()}, resp.read()
-        finally:
-            conn.close()
+    def _fake_scan_result(self, domain: str = "demo.example", score: int = 82, grade: str = "B+") -> dict[str, Any]:
+        return {
+            "engine_version": "2.0.0",
+            "target": domain,
+            "root_domain": domain,
+            "addresses": ["93.184.216.34"],
+            "pinned_ip": "93.184.216.34",
+            "reachable": True,
+            "modules_run": ["headers", "tls", "dns", "hygiene"],
+            "duration_ms": 420,
+            "security_score": score,
+            "grade": grade,
+            "applicability_score": 100 - score,
+            "verdict": "low",
+            "server": "nginx",
+            "powered_by": "(none)",
+            "is_nginx": True,
+            "nginx_family": "nginx",
+            "cdn_detected": None,
+            "https_ok": True,
+            "http_redirects_https": True,
+            "missing_headers": ["content-security-policy"],
+            "missing_cross_origin": ["cross-origin-opener-policy"],
+            "header_quality_issues": [],
+            "summary": {"passed": 8, "issues": 2, "total": 10},
+            "checks": [
+                {
+                    "id": "hdr-csp-missing",
+                    "category": "headers",
+                    "title": "Content-Security-Policy (CSP)",
+                    "status": "fail",
+                    "severity": "medium",
+                    "delta": -15,
+                    "evidence": "Missing CSP",
+                    "reference": "OWASP OSHP",
+                    "remediation_topic": "headers",
+                }
+            ],
+            "details": {"headers": {"response_headers": {"server": "nginx"}}},
+            "remediation": remediation.generate_remediation_kit(
+                target=domain,
+                root=domain,
+                server_header="nginx",
+                missing_headers=["content-security-policy"],
+                missing_cross_origin=["cross-origin-opener-policy"],
+                is_nginx=True,
+                cdn_detected=None,
+                dns_info={},
+            ),
+            "hardening_snippet": "server_tokens off;\n",
+            "scanned_at": "2026-12-14T15:00:00Z",
+            "note": "Real audit",
+        }
 
-    def test_index_serves_security_headers_and_local_csp(self) -> None:
-        status, headers, body = self._request("GET", "/")
+    def test_scan_permalink_cache_history_sarif_badge_and_headers(self) -> None:
+        status, headers, body = _wsgi_call(self.app, "GET", "/")
         self.assertEqual(status, 200)
         self.assertEqual(headers.get("x-frame-options"), "DENY")
-        self.assertEqual(headers.get("x-content-type-options"), "nosniff")
-        self.assertEqual(headers.get("referrer-policy"), "no-referrer")
+        self.assertEqual(headers.get("cross-origin-opener-policy"), "same-origin")
         self.assertIn(b"connect-src 'self'", body)
 
-    def test_health_scope_and_reports_endpoints(self) -> None:
-        status, _, body = self._request("GET", "/api/health")
-        self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body)["mode"], "passive-modular")
-
-        status, _, body = self._request("GET", "/api/scope")
-        self.assertEqual(status, 200)
-        self.assertIn("allowed.example", json.loads(body)["entries"])
-
-        with patch.object(workbench, "REPORTS_DIR", self.reports_root):
-            status, _, body = self._request("GET", "/api/reports")
+        with patch.object(web, "run_passive_audit", return_value=self._fake_scan_result()) as mock_scan:
+            payload = json.dumps({"domain": "demo.example"}).encode("utf-8")
+            status, _, raw = _wsgi_call(
+                self.app,
+                "POST",
+                "/api/scan",
+                body=payload,
+                extra_env={"HTTP_CF_CONNECTING_IP": "198.51.100.42"},
+            )
             self.assertEqual(status, 200)
-            reports = json.loads(body)["reports"]
-            self.assertEqual(len(reports), 1)
-            run_id = reports[0]["run_id"]
+            first = json.loads(raw)
+            self.assertEqual(first["grade"], "B+")
+            self.assertFalse(first["cached"])
+            scan_id = first["scan_id"]
+            self.assertEqual(mock_scan.call_count, 1)
 
-            status, _, body = self._request("GET", f"/api/reports/{run_id}")
+            # Second identical scan within TTL serves SQLite cache without hitting network
+            status, _, raw2 = _wsgi_call(self.app, "POST", "/api/scan", body=payload)
             self.assertEqual(status, 200)
-            self.assertEqual(json.loads(body)["metadata"]["target"], "allowed.example")
+            second = json.loads(raw2)
+            self.assertTrue(second["cached"])
+            self.assertEqual(mock_scan.call_count, 1)
 
-            status, _, _ = self._request("GET", "/api/reports/..%2Fetc%2Fpasswd")
-            self.assertEqual(status, 404)
+        # Permalink HTML route & API fetch
+        status, _, _ = _wsgi_call(self.app, "GET", f"/r/{scan_id}")
+        self.assertEqual(status, 200)
+        status, _, raw_get = _wsgi_call(self.app, "GET", f"/api/scans/{scan_id}")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw_get)["target"], "demo.example")
 
-    def test_check_and_scope_add_validation_and_enforcement(self) -> None:
-        status, _, _ = self._request("POST", "/api/check", b"{bad", {"Content-Type": "application/json"})
-        self.assertEqual(status, 400)
+        # SARIF 2.1.0 download
+        status, sarif_hdrs, raw_sarif = _wsgi_call(self.app, "GET", f"/api/scans/{scan_id}/sarif")
+        self.assertEqual(status, 200)
+        self.assertIn("attachment", sarif_hdrs.get("content-disposition", ""))
+        self.assertEqual(json.loads(raw_sarif)["version"], "2.1.0")
 
-        payload = json.dumps({"domain": "newclient.example"}).encode("utf-8")
-        status, _, body = self._request("POST", "/api/check", payload, {"Content-Type": "application/json"})
+        # Dynamic SVG badge
+        status, svg_hdrs, raw_svg = _wsgi_call(self.app, "GET", "/badge/demo.example.svg")
+        self.assertEqual(status, 200)
+        self.assertIn("image/svg+xml", svg_hdrs.get("content-type", ""))
+        self.assertIn(b"B+ (82/100)", raw_svg)
+
+        # History & recent scans
+        status, _, raw_hist = _wsgi_call(self.app, "GET", "/api/history/demo.example")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(json.loads(raw_hist)["history"]), 1)
+
+        status, _, raw_health = _wsgi_call(self.app, "GET", "/api/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw_health)["stats"]["total_scans"], 1)
+
+    def test_verified_ownership_flow_and_active_config_audit(self) -> None:
+        # Unverified audit MUST be blocked with 403
+        status, _, _ = _wsgi_call(
+            self.app,
+            "POST",
+            "/api/audit/verified",
+            body=json.dumps({"domain": "owned.example"}).encode("utf-8"),
+        )
         self.assertEqual(status, 403)
-        data = json.loads(body)
-        self.assertTrue(data["out_of_scope"])
-        self.assertEqual(data["target"], "newclient.example")
 
-        status, _, _ = self._request("POST", "/api/scope/add", payload, {"Content-Type": "application/json"})
-        self.assertEqual(status, 400)
-
-        ip_payload = json.dumps({"domain": "127.0.0.1", "confirmed": True}).encode("utf-8")
-        status, _, _ = self._request("POST", "/api/scope/add", ip_payload, {"Content-Type": "application/json"})
-        self.assertEqual(status, 400)
-
-        ok_payload = json.dumps({"domain": "newclient.example", "confirmed": True}).encode("utf-8")
-        status, _, body = self._request("POST", "/api/scope/add", ok_payload, {"Content-Type": "application/json"})
+        # 1) Issue token
+        status, _, raw_init = _wsgi_call(
+            self.app,
+            "POST",
+            "/api/verify/init",
+            body=json.dumps({"domain": "owned.example"}).encode("utf-8"),
+        )
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body)["target"], "newclient.example")
-        self.assertTrue(workbench.Scope.load(self.scope_path).allows("newclient.example"))
+        token = json.loads(raw_init)["token"]
+        self.assertTrue(token.startswith("scopescan-verify="))
+
+        # 2) Verify ownership via DNS TXT
+        with patch.object(ownership, "dig_records", return_value=[token]):
+            status, _, raw_chk = _wsgi_call(
+                self.app,
+                "POST",
+                "/api/verify/check",
+                body=json.dumps({"domain": "owned.example"}).encode("utf-8"),
+            )
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(raw_chk)["verified"])
+
+        # 3) Run real Soft-404 calibrated active config audit (with mocked network responses)
+        fake_responses = [
+            {"reachable": True, "status": 200, "headers": {}, "body": "", "error": None},  # HEAD /
+            {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},  # soft-404 baseline
+            {
+                "reachable": True,
+                "status": 200,
+                "headers": {"content-type": "text/plain"},
+                "body": "APP_SECRET=redacted\nDB_PASS=redacted\n",
+                "error": None,
+            },  # /static../.env -> EXPOSED!
+            {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},  # /assets../.env
+            {"reachable": True, "status": 403, "headers": {}, "body": "Forbidden", "error": None},  # /.env
+            {
+                "reachable": True,
+                "status": 200,
+                "headers": {"content-type": "text/plain"},
+                "body": "ref: refs/heads/main\n",
+                "error": None,
+            },  # /.git/HEAD -> EXPOSED!
+            {"reachable": True, "status": 403, "headers": {}, "body": "Forbidden", "error": None},  # /static/
+            {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},  # /server-status
+        ]
+        with (
+            patch.object(ownership, "resolve_and_validate", return_value=["93.184.216.34"]),
+            patch.object(ownership, "pinned_http_request", side_effect=fake_responses),
+        ):
+            status, _, raw_audit = _wsgi_call(
+                self.app,
+                "POST",
+                "/api/audit/verified",
+                body=json.dumps({"domain": "owned.example"}).encode("utf-8"),
+            )
+        self.assertEqual(status, 200)
+        audit = json.loads(raw_audit)
+        self.assertEqual(audit["issues"], 2)
+        self.assertNotIn("DB_PASS=redacted", raw_audit.decode("utf-8"))  # Never echoes secrets!
+
+    def test_rate_limiting_and_local_scope_mode(self) -> None:
+        # Exhaust rate limit (5/min) on force-refreshed scans
+        with patch.object(web, "run_passive_audit", return_value=self._fake_scan_result("rl.example")):
+            body = json.dumps({"domain": "rl.example", "force": True}).encode("utf-8")
+            for _ in range(5):
+                st, _, _ = _wsgi_call(self.app, "POST", "/api/scan", body=body, remote_addr="198.51.100.77")
+                self.assertEqual(st, 200)
+            st_limited, _, _ = _wsgi_call(self.app, "POST", "/api/scan", body=body, remote_addr="198.51.100.77")
+            self.assertEqual(st_limited, 429)
+
+        # Local scope mode blocks out-of-scope domains until explicitly authorized
+        local_scope = self.root / "local_scope.txt"
+        local_scope.write_text("allowed.example\n", encoding="utf-8")
+        local_app = web.create_app(
+            AppConfig(
+                mode="local",
+                db_path=self.root / "local.db",
+                scope_path=local_scope,
+                reports_dir=self.root / "reports",
+                ui_html_path=REPO_DIR / "index.html",
+            )
+        )
+        st, _, raw = _wsgi_call(
+            local_app, "POST", "/api/scan", body=json.dumps({"domain": "other.example"}).encode("utf-8")
+        )
+        self.assertEqual(st, 403)
+        self.assertTrue(json.loads(raw)["out_of_scope"])
+
+        st_add, _, _ = _wsgi_call(
+            local_app,
+            "POST",
+            "/api/scope/add",
+            body=json.dumps({"domain": "other.example", "confirmed": True}).encode("utf-8"),
+        )
+        self.assertEqual(st_add, 200)
+        self.assertTrue(net.Scope.load(local_scope).allows("other.example"))
+
+    def test_storage_persists_multiple_history_entries(self) -> None:
+        repo = storage.Storage(self.root / "hist.db")
+        r1 = repo.save_scan(self._fake_scan_result("trend.example", score=45, grade="D"))
+        r2 = repo.save_scan(self._fake_scan_result("trend.example", score=96, grade="A+"))
+        self.assertNotEqual(r1["scan_id"], r2["scan_id"])
+        hist = repo.get_domain_history("trend.example")
+        self.assertEqual(len(hist), 2)
+        self.assertEqual(hist[0]["grade"], "A+")
 
 
 if __name__ == "__main__":

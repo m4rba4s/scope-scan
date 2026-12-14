@@ -1,0 +1,396 @@
+"""SSRF-proof and DNS-rebinding-proof networking & scope validation layer.
+
+Key security invariant:
+- Every target domain is resolved ONCE.
+- Every resolved IP address is validated against global routability (blocking loopback,
+  RFC1918 private, link-local/cloud metadata 169.254.169.254, CGNAT, ULA, reserved ranges)
+  unless explicitly permitted in local scope mode.
+- Outbound HTTP and TLS sockets connect directly to the validated pinned IP while preserving
+  the original Host header and TLS SNI (`server_hostname`), preventing DNS rebinding (TOCTOU).
+"""
+
+from __future__ import annotations
+
+import http.client
+import ipaddress
+import re
+import shutil
+import socket
+import ssl
+import subprocess  # nosec B404
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
+_METADATA_NET = ipaddress.ip_network("169.254.0.0/16")
+
+USER_AGENT = "ScopeScan-Engine/2.0 (+https://github.com/m4rba4s/scope-scan)"
+
+
+class ScopeError(ValueError):
+    """Raised when a target is invalid, out of scope, or fails SSRF checks."""
+
+
+def normalize_domain(value: str) -> str:
+    cleaned = value.strip()
+    if "://" in cleaned:
+        parsed = urlparse(cleaned)
+        cleaned = parsed.hostname or ""
+    cleaned = cleaned.strip().rstrip(".").lower()
+    if not cleaned or len(cleaned) > 253:
+        raise ScopeError("Domain is empty or too long")
+    if any(ch in cleaned for ch in "/:@[]\\") or any(ch.isspace() for ch in cleaned):
+        raise ScopeError(f"Expected a valid domain name, got {value!r}")
+    try:
+        ascii_value = cleaned.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise ScopeError(f"Invalid internationalized domain: {value!r}") from exc
+    labels = ascii_value.split(".")
+    if len(labels) < 2 or any(not _LABEL_RE.fullmatch(label) for label in labels):
+        raise ScopeError(f"Invalid domain name: {value!r}")
+    if labels[-1].isdigit():
+        raise ScopeError("Please enter a domain name rather than a raw IP address")
+    return ascii_value
+
+
+def normalize_target(value: str) -> tuple[str, str]:
+    cleaned = value.strip()
+    if not cleaned:
+        raise ScopeError("Target cannot be empty")
+    try:
+        address = ipaddress.ip_address(cleaned)
+    except ValueError:
+        return "domain", normalize_domain(cleaned)
+    return "ip", address.compressed
+
+
+def root_domain(domain: str) -> str:
+    """Return registrable-style apex domain (handles common two-level public suffixes)."""
+    labels = [part for part in domain.lower().strip(".").split(".") if part]
+    if len(labels) <= 2:
+        return ".".join(labels)
+    two_level_slds = {"co", "com", "org", "net", "gov", "edu", "ac", "gob", "mil"}
+    if len(labels[-1]) == 2 and labels[-2] in two_level_slds and len(labels) >= 3:
+        return ".".join(labels[-3:])
+    return ".".join(labels[-2:])
+
+
+def is_public_routable_ip(addr_text: str) -> bool:
+    """Return True strictly for globally routable unicast IP addresses."""
+    addr = ipaddress.ip_address(addr_text)
+    if not addr.is_global or addr.is_private or addr.is_loopback or addr.is_link_local:
+        return False
+    if addr.is_multicast or addr.is_reserved or addr.is_unspecified:
+        return False
+    return not (isinstance(addr, ipaddress.IPv4Address) and (addr in _CGNAT_NET or addr in _METADATA_NET))
+
+
+@dataclass(slots=True)
+class Scope:
+    domains: set[str] = field(default_factory=set)
+    suffixes: set[str] = field(default_factory=set)
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = field(default_factory=list)
+
+    @classmethod
+    def load(cls, path: Path) -> Scope:
+        if not path.is_file():
+            raise ScopeError(f"Scope file not found: {path}")
+        scope = cls()
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeError) as exc:
+            raise ScopeError(f"Cannot read scope file {path}: {exc}") from exc
+        for line_number, raw_line in enumerate(lines, 1):
+            line = raw_line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            try:
+                scope._add(line)
+            except ValueError as exc:
+                raise ScopeError(f"Invalid scope entry on line {line_number}: {line!r}") from exc
+        if not scope.domains and not scope.suffixes and not scope.networks:
+            raise ScopeError("Scope file contains no usable entries")
+        return scope
+
+    def _add(self, entry: str) -> None:
+        if any(ch in entry for ch in "/:") and not entry.startswith((".", "*.")):
+            self.networks.append(ipaddress.ip_network(entry, strict=False))
+            return
+        if entry.startswith("*."):
+            entry = entry[1:]
+        if entry.startswith("."):
+            self.suffixes.add(normalize_domain(entry[1:]))
+            return
+        try:
+            address = ipaddress.ip_address(entry)
+        except ValueError:
+            self.domains.add(normalize_domain(entry))
+        else:
+            self.networks.append(ipaddress.ip_network(f"{address}/{address.max_prefixlen}"))
+
+    def allows(self, target: str) -> bool:
+        kind, normalized = normalize_target(target)
+        if kind == "ip":
+            address = ipaddress.ip_address(normalized)
+            return any(address.version == net.version and address in net for net in self.networks)
+        if normalized in self.domains:
+            return True
+        return any(normalized != suffix and normalized.endswith(f".{suffix}") for suffix in self.suffixes)
+
+    def require(self, target: str) -> tuple[str, str]:
+        normalized_target = normalize_target(target)
+        if not self.allows(normalized_target[1]):
+            raise ScopeError(
+                f"Target {normalized_target[1]!r} is outside the declared scope; "
+                "add an exact domain, .suffix, IP, or CIDR to the scope file"
+            )
+        return normalized_target
+
+
+def add_domain_to_scope(domain: str, scope_path: Path) -> str:
+    """Validate and append an operator-authorized domain to scope.txt."""
+    target = normalize_domain(domain)
+    try:
+        existing_scope = Scope.load(scope_path)
+    except ScopeError:
+        existing_scope = None
+    if existing_scope is not None and existing_scope.allows(target):
+        return target
+    scope_path.parent.mkdir(parents=True, exist_ok=True)
+    prefix = ""
+    if scope_path.is_file():
+        content = scope_path.read_text(encoding="utf-8")
+        if content and not content.endswith("\n"):
+            prefix = "\n"
+    with scope_path.open("a", encoding="utf-8") as handle:
+        handle.write(f"{prefix}{target}\n")
+    return target
+
+
+def resolve_and_validate(host: str, *, scope: Scope | None = None) -> list[str]:
+    """Resolve host once and reject non-public IPs unless explicitly in scope."""
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ScopeError(f"DNS resolution failed for {host}: {exc}") from exc
+    ipv4 = sorted({str(item[4][0]) for item in infos if item[0] == socket.AF_INET})
+    ipv6 = sorted({str(item[4][0]) for item in infos if item[0] == socket.AF_INET6})
+    addresses = ipv4 + ipv6
+    if not addresses:
+        raise ScopeError(f"No IP addresses resolved for {host}")
+    for addr_text in addresses:
+        if not is_public_routable_ip(addr_text):
+            if scope is not None and scope.allows(addr_text):
+                continue
+            raise ScopeError(
+                f"SSRF protection blocked non-public resolved address {addr_text} for {host}"
+            )
+    return addresses
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    """HTTPConnection pinned to an already-validated IP address."""
+
+    def __init__(self, pinned_ip: str, port: int, timeout: float) -> None:
+        super().__init__(pinned_ip, port=port, timeout=timeout)
+        self._pinned_ip = pinned_ip
+
+    def connect(self) -> None:
+        self.sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPSConnection pinned to a validated IP while verifying TLS cert & SNI for original host."""
+
+    def __init__(
+        self,
+        pinned_ip: str,
+        sni_host: str,
+        port: int,
+        timeout: float,
+        context: ssl.SSLContext,
+    ) -> None:
+        super().__init__(pinned_ip, port=port, timeout=timeout, context=context)
+        self._pinned_ip = pinned_ip
+        self._sni_host = sni_host
+        self._ssl_ctx = context
+
+    def connect(self) -> None:
+        raw_sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
+        try:
+            self.sock = self._ssl_ctx.wrap_socket(raw_sock, server_hostname=self._sni_host)
+        except Exception:
+            raw_sock.close()
+            raise
+
+
+def pinned_http_request(
+    host: str,
+    pinned_ip: str,
+    scheme: str,
+    *,
+    method: str = "HEAD",
+    path: str = "/",
+    extra_headers: dict[str, str] | None = None,
+    timeout: float = 6.0,
+    max_bytes: int = 16384,
+) -> dict[str, Any]:
+    """Perform a bounded HTTP/HTTPS request pinned directly to a validated IP."""
+    port = 443 if scheme == "https" else 80
+    conn: http.client.HTTPConnection
+    if scheme == "https":
+        ctx = ssl.create_default_context()
+        conn = _PinnedHTTPSConnection(pinned_ip, host, port, timeout, ctx)
+    else:
+        conn = _PinnedHTTPConnection(pinned_ip, port, timeout)
+
+    req_headers = {
+        "Host": host,
+        "User-Agent": USER_AGENT,
+        "Accept": "*/*",
+        "Connection": "close",
+    }
+    if extra_headers:
+        req_headers.update(extra_headers)
+    try:
+        # putrequest + skip_host/skip_accept_encoding keeps raw path untouched (no '..' normalization)
+        conn.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+        for key, value in req_headers.items():
+            conn.putheader(key, value)
+        conn.endheaders()
+        resp = conn.getresponse()
+        body = resp.read(max_bytes) if method == "GET" else resp.read(1024)
+        headers: dict[str, str] = {}
+        cookies: list[str] = []
+        for key, value in resp.getheaders():
+            lower = key.lower()
+            if lower == "set-cookie":
+                cookies.append(value)
+            elif lower not in headers:
+                headers[lower] = value
+        return {
+            "scheme": scheme,
+            "path": path,
+            "pinned_ip": pinned_ip,
+            "reachable": True,
+            "status": resp.status,
+            "headers": headers,
+            "cookies": cookies,
+            "body": body.decode("utf-8", errors="replace"),
+            "error": None,
+        }
+    except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
+        return {
+            "scheme": scheme,
+            "path": path,
+            "pinned_ip": pinned_ip,
+            "reachable": False,
+            "status": 0,
+            "headers": {},
+            "cookies": [],
+            "body": "",
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+    finally:
+        conn.close()
+
+
+def pinned_tls_probe(host: str, pinned_ip: str, timeout: float = 6.0) -> dict[str, Any]:
+    """Inspect real TLS session protocol, cipher, certificate issuer, expiry, and SANs on pinned IP."""
+    ctx = ssl.create_default_context()
+    try:
+        with (
+            socket.create_connection((pinned_ip, 443), timeout=timeout) as raw_sock,
+            ctx.wrap_socket(raw_sock, server_hostname=host) as tls_sock,
+        ):
+            cert = tls_sock.getpeercert() or {}
+            protocol = tls_sock.version() or "unknown"
+            cipher_tuple = tls_sock.cipher()
+            cipher = cipher_tuple[0] if cipher_tuple else "unknown"
+            cipher_bits = cipher_tuple[2] if cipher_tuple and len(cipher_tuple) >= 3 else 0
+            not_after_raw = str(cert.get("notAfter") or "")
+            not_before_raw = str(cert.get("notBefore") or "")
+            days_left: int | None = None
+            if not_after_raw:
+                try:
+                    expires = datetime.strptime(not_after_raw, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=UTC)
+                    days_left = int((expires - datetime.now(UTC)).total_seconds() // 86400)
+                except ValueError:
+                    days_left = None
+            issuer_parts: list[str] = []
+            raw_issuer = cert.get("issuer", ())
+            if isinstance(raw_issuer, tuple):
+                for rdn in raw_issuer:
+                    if not isinstance(rdn, tuple):
+                        continue
+                    for pair in rdn:
+                        if isinstance(pair, tuple) and len(pair) == 2 and pair[0] in {"organizationName", "commonName"}:
+                            issuer_parts.append(f"{pair[0]}={pair[1]}")
+            san_list: list[str] = []
+            raw_san = cert.get("subjectAltName", ())
+            if isinstance(raw_san, tuple):
+                for entry in raw_san:
+                    if isinstance(entry, tuple) and len(entry) == 2 and entry[0] == "DNS":
+                        san_list.append(str(entry[1]))
+            return {
+                "reachable": True,
+                "pinned_ip": pinned_ip,
+                "protocol": protocol,
+                "cipher": cipher,
+                "cipher_bits": cipher_bits,
+                "issuer": ", ".join(issuer_parts) or "(unknown)",
+                "not_before": not_before_raw or "(unknown)",
+                "not_after": not_after_raw or "(unknown)",
+                "days_left": days_left,
+                "san_count": len(san_list),
+                "sans": san_list[:15],
+                "error": None,
+            }
+    except (OSError, ssl.SSLError) as exc:
+        return {
+            "reachable": False,
+            "pinned_ip": pinned_ip,
+            "protocol": "",
+            "cipher": "",
+            "cipher_bits": 0,
+            "issuer": "",
+            "not_before": "",
+            "not_after": "",
+            "days_left": None,
+            "san_count": 0,
+            "sans": [],
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+
+
+def dig_records(name: str, record_type: str, timeout: float = 5.0) -> list[str]:
+    """Query DNS records via system `dig` if installed."""
+    dig_bin = shutil.which("dig")
+    if not dig_bin:
+        return []
+    try:
+        proc = subprocess.run(  # nosec B603
+            [dig_bin, "+short", "+time=3", "+tries=1", record_type, name],
+            capture_output=True,
+            text=True,
+            timeout=max(2.0, min(timeout, 8.0)),
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if proc.returncode != 0:
+        return []
+    records: list[str] = []
+    for raw_line in proc.stdout.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        # Rejoin quoted multi-chunk TXT strings ("v=spf1 ..." " include:...")
+        if line.startswith('"') and line.endswith('"'):
+            line = line[1:-1].replace('" "', "")
+        records.append(line)
+    return records

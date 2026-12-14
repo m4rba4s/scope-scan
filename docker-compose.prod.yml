@@ -1,0 +1,51 @@
+services:
+  scopescan:
+    build: .
+    container_name: scopescan-engine
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SCOPESCAN_MODE: ${SCOPESCAN_MODE:-saas}
+      SCOPESCAN_DB_PATH: /data/scopescan.db
+      SCOPESCAN_TRUST_CF_PROXY: ${SCOPESCAN_TRUST_CF_PROXY:-1}
+      SCOPESCAN_RATE_LIMIT_PER_MIN: ${SCOPESCAN_RATE_LIMIT_PER_MIN:-20}
+      SCOPESCAN_TARGET_COOLDOWN_SEC: ${SCOPESCAN_TARGET_COOLDOWN_SEC:-15}
+      SCOPESCAN_CACHE_TTL_SEC: ${SCOPESCAN_CACHE_TTL_SEC:-300}
+      SCOPESCAN_PUBLIC_BASE_URL: ${SCOPESCAN_PUBLIC_BASE_URL:-}
+    volumes:
+      - scopescan_data:/data
+    expose:
+      - "8080"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "1.5"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: scopescan-caddy
+    restart: unless-stopped
+    depends_on:
+      scopescan:
+        condition: service_healthy
+    environment:
+      SCOPESCAN_DOMAIN: ${SCOPESCAN_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  scopescan_data:
+  caddy_data:
+  caddy_config:

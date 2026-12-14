@@ -1,6 +1,12 @@
 __pycache__/
-*.py[cod]
-scope.txt
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+data/
 reports/
 .env
-!lab/app/.env
+*.db
+*.db-wal
+*.db-shm
+scope.txt

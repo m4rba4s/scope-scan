@@ -1,44 +1,51 @@
-# ScopeScan — Interactive Security Posture Workbench & Remediation Studio
+# ScopeScan Engine v2.0 — Real-Time Web Perimeter & Hardening SaaS
 
 [![Verify](https://github.com/m4rba4s/scope-scan/actions/workflows/ci.yml/badge.svg)](https://github.com/m4rba4s/scope-scan/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
-![Zero Dependencies](https://img.shields.io/badge/dependencies-stdlib%20only-brightgreen)
+![Zero Core Dependencies](https://img.shields.io/badge/core-stdlib%20only-brightgreen)
+![SSRF Protected](https://img.shields.io/badge/SSRF-pinned%20IP%20guard-brightgreen)
 ![CSP Locked](https://img.shields.io/badge/CSP-default--src%20'none'-brightgreen)
 
-A zero-dependency, scope-enforced interactive Security Posture Workbench for demonstrating edge/web/host risk chains (`Nginx / OpenResty → .env → Session → Upload → Host OS`), running modular passive domain checks, generating tailored multi-stack remediation code, and presenting patching & SLA proposals to clients.
+A production-ready, hostable **Web Perimeter Security Grader, Verified-Owner Config Auditor, and Multi-Stack Hardening SaaS** — built on Python 3.11+ standard library + SQLite WAL + Gunicorn/Caddy for effortless VPS + Cloudflare deployment.
 
-## Features
+## Architecture & Real Capabilities
 
-- **Modular Passive Applicability Checker (`server.py`):**
-  - **Nginx-Family Detection:** Recognizes `nginx`, `openresty`, and `tengine` edges.
-  - **HTTP + Cookies + CORS (OWASP OSHP & MDN HTTP Observatory):** Checks baseline headers (`HSTS`, `CSP`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`), Cross-Origin Isolation (`COOP`, `CORP`), policy strength (weak HSTS `max-age`, `'unsafe-inline'`/`'unsafe-eval'`/wildcard CSP), `Secure`/`HttpOnly`/`SameSite` cookies, and `CORS *`.
-  - **TLS & Certificate Health (Mozilla Server Side TLS):** Passive TLS handshake on port 443 auditing protocol version, weak/non-AEAD/non-PFS ciphers, issuer, and certificate expiry.
-  - **DNS & Email Policy (`dig`, RFC 7208 / RFC 7489):** Root-domain `SPF`, `DMARC`, and `CAA` checks including weak policy detection (`+all`/`?all` SPF, `p=none` DMARC).
-  - **Web Hygiene:** `robots.txt` sensitive path disclosure and RFC 9116 `/.well-known/security.txt` verification.
-- **Code & Remediation Studio (`</> Code & Docs`):** Auto-generates domain-tailored fixes, explanations, verification commands, and rollback steps across **Nginx / OpenResty**, **Python (FastAPI)**, **Node.js (Express)**, **PHP**, and **Linux / Bash** (openable in a modal or dedicated browser tab).
-- **Adaptive Red Team Playbook (`Red Playbook`):** Target-aware PTES / OWASP WSTG / MITRE ATT&CK verification snippets, persistent per-domain field notes, and Markdown export (`.md`).
-- **Junior Red Team Field Guide (`6. Junior Red Guide`):** Step-by-step zero-to-ready authorized assessment walkthrough (Steps 0–6) with live target interpretation, mentor tips, persistent progress checklist, and a security glossary.
-- **Executive & Technical Views + PDF/JSON Export:** Switch between CTO/CEO business impact mode and DevOps technical diff mode, with clean `@media print` PDF export.
-- **Reproducible Before/After Docker Lab (`lab/`):** Side-by-side loopback-only containers (`127.0.0.1:8081` vulnerable vs `127.0.0.1:8082` hardened).
+1. **100% Real Parallel Passive Audit (`1. Live Audit`):**
+   - **SSRF & DNS-Rebinding Immune:** Resolves the target once, validates every IP is strictly globally routable (blocking RFC1918, loopback, CGNAT, and `169.254.169.254` metadata), and pins outbound HTTP/TLS sockets directly to the validated IP while preserving `Host` + TLS SNI.
+   - **Transparent A+–F Grading (0–100):** Itemized deductions aligned with **OWASP Secure Headers Project (2025/2026)**, **MDN HTTP Observatory**, **Mozilla Server Side TLS (Intermediate)**, and **RFC 7208 / 7489 / 8461 / 8659 / 9116**.
+   - **Checks:** HSTS strength (`max-age`), CSP quality (`unsafe-inline`/`unsafe-eval`/wildcard), `COOP`/`CORP`, clickjacking, `nosniff`, `Set-Cookie` flags, passive CORS reflection with credentials, TLS protocol & AEAD/PFS cipher suite, cert expiry & SANs, `SPF`/`DMARC` enforcement, `CAA`, `MTA-STS`, `robots.txt`, and RFC 9116 `security.txt` expiry.
+   - **6-Stack Auto-Generated Patch Kit:** Generates tailored production remediation for **Nginx / OpenResty**, **Caddy**, **Apache httpd**, **Cloudflare (Transform Rules / Workers)**, **FastAPI**, and **DNS Zones**.
+   - **SaaS Features:** Persistent SQLite WAL store, shareable **permalinks (`/r/<scan_id>`)**, **Domain Score History** with before/after diff tracking, dynamic **SVG grade badges (`/badge/<domain>.svg`)**, and **SARIF 2.1.0** export for GitHub Code Scanning.
 
-## Security Guarantees
+2. **Verified-Owner Deep Config Audit (`2. Verified Deep Audit`):**
+   - Cryptographic proof of ownership via DNS TXT (`_scopescan.<domain>`) or HTTPS file (`/.well-known/scopescan-verify.txt`).
+   - Unlocks **real, Soft-404-calibrated non-destructive probes** (`--path-as-is` raw URI delivery) for Nginx off-by-slash (`/static../.env`, `/assets../.env`), exposed dotfiles (`/.env`, `/.git/HEAD`), directory indexing, and `/server-status` — never echoing leaked secret values.
 
-- **Loopback-only server:** `server.py` binds strictly to `127.0.0.1` / `::1`.
-- **Scope allowlist & SSRF guard:** Enforces `scope.txt` and blocks non-public resolved IP addresses unless explicitly allowed.
-- **Passive-only network checks:** Sends only `HEAD /`, `GET /robots.txt`, `GET /.well-known/security.txt`, TLS handshakes, and DNS queries.
-- **Hardened UI:** Strict `Content-Security-Policy`, zero inline `onclick=` handlers, and `escapeHtml()` / `textContent` rendering.
+3. **Operator Playbook, Junior Field Guide & Isolated Demo Simulator:**
+   - **3. Red Playbook:** Adaptive 6-phase PTES/OWASP WSTG verification snippets + persistent notes + Markdown export.
+   - **4. Junior Red Guide:** Step-by-step zero-to-ready authorized assessment walkthrough (Steps 0–6) with progress checklist and glossary.
+   - **5. Simulator [DEMO]:** Explicitly isolated offline client presentation sandbox (zero packets sent).
 
-## Quick Start
+## Quick Start (Local — Zero `pip install`)
 
 ```bash
-# 1. Start the standalone workbench (Python 3.11+, zero pip installs required)
+# Public SaaS mode locally (default)
 python3 server.py --port 8088
 
-# 2. Open in browser
-xdg-open http://127.0.0.1:8088/
+# Or strict local scope.txt allowlist mode
+python3 server.py --mode local --port 8088
+```
 
-# 3. Optional: start the reproducible Before/After Nginx Docker lab
-docker compose -f lab/docker-compose.yml up -d
+Open `http://127.0.0.1:8088/`.
+
+## Production Deployment (VPS + Cloudflare + Docker)
+
+See the complete step-by-step runbook in [`deploy/DEPLOY_VPS_CLOUDFLARE.md`](deploy/DEPLOY_VPS_CLOUDFLARE.md):
+
+```bash
+cp .env.example .env
+# Set SCOPESCAN_DOMAIN and SCOPESCAN_PUBLIC_BASE_URL in .env
+docker compose -f docker-compose.prod.yml up -d --build
 ```
 
 ## Verification
