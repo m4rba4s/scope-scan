@@ -114,12 +114,31 @@ class FrontendIntegrityTests(unittest.TestCase):
 
 class SecurityAndEngineTests(unittest.TestCase):
     def test_ssrf_blocks_metadata_private_cgnat_and_loopback_ips(self) -> None:
-        for bad_ip in ("169.254.169.254", "127.0.0.1", "10.0.0.1", "100.64.0.1", "::1", "fc00::1"):
+        bad_ips = (
+            "169.254.169.254",
+            "127.0.0.1",
+            "10.0.0.1",
+            "100.64.0.1",
+            "::1",
+            "fc00::1",
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+            "64:ff9b::127.0.0.1",
+        )
+        for bad_ip in bad_ips:
             self.assertFalse(net.is_public_routable_ip(bad_ip), f"{bad_ip} must be blocked")
             fake_info = [(2, 1, 6, "", (bad_ip, 0))]
             with patch("socket.getaddrinfo", return_value=fake_info), self.assertRaises(net.ScopeError):
                 net.resolve_and_validate("internal.example")
         self.assertTrue(net.is_public_routable_ip("93.184.216.34"))
+
+    def test_dig_rejects_argument_injection_and_invalid_types(self) -> None:
+        with patch("subprocess.run") as run_mock:
+            self.assertEqual(net.dig_records("-f/etc/passwd", "TXT"), [])
+            self.assertEqual(net.dig_records("@1.1.1.1", "TXT"), [])
+            self.assertEqual(net.dig_records("example.com", "AXFR"), [])
+            self.assertEqual(net.dig_records("example.com;id", "TXT"), [])
+            run_mock.assert_not_called()
 
     def test_root_domain_handles_two_level_tlds(self) -> None:
         self.assertEqual(net.root_domain("www.example.com"), "example.com")
@@ -372,7 +391,15 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(headers.get("x-frame-options"), "DENY")
         self.assertEqual(headers.get("cross-origin-opener-policy"), "same-origin")
+        self.assertIn("frame-ancestors 'none'", headers.get("content-security-policy", ""))
+        self.assertTrue(headers.get("x-request-id"))
         self.assertIn(b"connect-src 'self'", body)
+
+        # HEAD support for uptime monitors / Cloudflare health checks
+        head_st, head_hdrs, head_body = _wsgi_call(self.app, "HEAD", "/api/health")
+        self.assertEqual(head_st, 200)
+        self.assertEqual(head_body, b"")
+        self.assertGreater(int(head_hdrs.get("content-length", "0")), 0)
 
         with patch.object(web, "run_passive_audit", return_value=self._fake_scan_result()) as mock_scan:
             payload = json.dumps({"domain": "demo.example"}).encode("utf-8")
@@ -540,6 +567,71 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         hist = repo.get_domain_history("trend.example")
         self.assertEqual(len(hist), 2)
         self.assertEqual(hist[0]["grade"], "A+")
+
+    def test_cross_worker_sqlite_rate_limit_and_error_isolation(self) -> None:
+        # Simulate two separate Gunicorn worker processes sharing the same SQLite WAL DB
+        shared_db = self.root / "shared_workers.db"
+        worker_a = storage.Storage(shared_db)
+        worker_b = storage.Storage(shared_db)
+        for i in range(3):
+            ok, _ = worker_a.check_rate_limit("198.51.100.9", f"d{i}.example", limit_per_min=3, target_cooldown_sec=0)
+            self.assertTrue(ok)
+        # 4th request hitting a DIFFERENT worker MUST still be rejected!
+        ok_b, _ = worker_b.check_rate_limit("198.51.100.9", "d4.example", limit_per_min=3, target_cooldown_sec=0)
+        self.assertFalse(ok_b)
+
+        # Unhandled exception returns sanitized 500 JSON (never leaks traceback)
+        with patch.object(self.app.storage, "get_stats", side_effect=RuntimeError("secret_db_detail")):
+            st, hdrs, raw = _wsgi_call(self.app, "GET", "/api/health")
+        self.assertEqual(st, 500)
+        self.assertTrue(hdrs.get("x-request-id"))
+        self.assertNotIn(b"secret_db_detail", raw)
+
+    def test_concurrent_wsgi_stress_and_fuzz_integrity(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        seed = self.app.storage.save_scan(self._fake_scan_result("stress.example", score=92, grade="A"))
+        scan_id = seed["scan_id"]
+        fuzz_paths = [
+            "/",
+            "/api/health",
+            "/api/scans",
+            f"/r/{scan_id}",
+            f"/api/scans/{scan_id}",
+            f"/api/scans/{scan_id}/sarif",
+            "/badge/stress.example.svg",
+            "/api/history/stress.example",
+            "/r/../../etc/passwd",
+            "/api/scans/' OR 1=1--",
+            "/badge/..%2F..%2Fetc%2Fpasswd.svg",
+        ]
+
+        def hit(idx: int) -> int:
+            if idx % 7 == 0:
+                st, _, _ = _wsgi_call(
+                    self.app,
+                    "POST",
+                    "/api/scan",
+                    body=b"{" + b"x" * 20000,  # oversized body > 16KB
+                    remote_addr=f"198.51.100.{(idx % 200) + 1}",
+                )
+                return st
+            if idx % 5 == 0:
+                st, _, _ = _wsgi_call(
+                    self.app,
+                    "POST",
+                    "/api/scan",
+                    body=json.dumps({"domain": "stress.example"}).encode("utf-8"),  # cached hit
+                    remote_addr=f"198.51.100.{(idx % 200) + 1}",
+                )
+                return st
+            st, _, _ = _wsgi_call(self.app, "GET", fuzz_paths[idx % len(fuzz_paths)])
+            return st
+
+        with ThreadPoolExecutor(max_workers=20) as pool:
+            statuses = list(pool.map(hit, range(240)))
+        self.assertFalse(any(s >= 500 for s in statuses), f"Found 5xx errors under load: {statuses}")
+        self.assertEqual(self.app.storage.check_integrity(), "ok")
 
 
 if __name__ == "__main__":

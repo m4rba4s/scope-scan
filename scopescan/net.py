@@ -25,10 +25,17 @@ from typing import Any
 from urllib.parse import urlparse
 
 _LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_DIG_NAME_RE = re.compile(r"^[a-z0-9_][a-z0-9._-]{0,252}$")
+_ALLOWED_DIG_TYPES = frozenset({"A", "AAAA", "TXT", "CAA", "MX"})
 _CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
 _METADATA_NET = ipaddress.ip_network("169.254.0.0/16")
+_NAT64_NET = ipaddress.ip_network("64:ff9b::/96")
 
-USER_AGENT = "ScopeScan-Engine/2.0 (+https://github.com/m4rba4s/scope-scan)"
+_MAX_RESPONSE_HEADERS = 128
+_MAX_HEADER_VALUE_LEN = 4096
+_MAX_COOKIES = 32
+
+USER_AGENT = "ScopeScan-Engine/2.1 (+https://github.com/m4rba4s/scope-scan)"
 
 
 class ScopeError(ValueError):
@@ -80,8 +87,13 @@ def root_domain(domain: str) -> str:
 
 
 def is_public_routable_ip(addr_text: str) -> bool:
-    """Return True strictly for globally routable unicast IP addresses."""
+    """Return True strictly for globally routable unicast IP addresses (unwraps IPv4-mapped IPv6)."""
     addr = ipaddress.ip_address(addr_text)
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+        elif addr in _NAT64_NET:
+            return False
     if not addr.is_global or addr.is_private or addr.is_loopback or addr.is_link_local:
         return False
     if addr.is_multicast or addr.is_reserved or addr.is_unspecified:
@@ -266,12 +278,16 @@ def pinned_http_request(
         body = resp.read(max_bytes) if method == "GET" else resp.read(1024)
         headers: dict[str, str] = {}
         cookies: list[str] = []
-        for key, value in resp.getheaders():
-            lower = key.lower()
+        for idx, (key, value) in enumerate(resp.getheaders()):
+            if idx >= _MAX_RESPONSE_HEADERS:
+                break
+            lower = key.lower().strip()
+            bounded_val = value[:_MAX_HEADER_VALUE_LEN]
             if lower == "set-cookie":
-                cookies.append(value)
+                if len(cookies) < _MAX_COOKIES:
+                    cookies.append(bounded_val)
             elif lower not in headers:
-                headers[lower] = value
+                headers[lower] = bounded_val
         return {
             "scheme": scheme,
             "path": path,
@@ -368,13 +384,17 @@ def pinned_tls_probe(host: str, pinned_ip: str, timeout: float = 6.0) -> dict[st
 
 
 def dig_records(name: str, record_type: str, timeout: float = 5.0) -> list[str]:
-    """Query DNS records via system `dig` if installed."""
+    """Query DNS records via system `dig` with strict argument validation."""
     dig_bin = shutil.which("dig")
     if not dig_bin:
         return []
+    clean_type = record_type.upper().strip()
+    clean_name = name.lower().strip().rstrip(".")
+    if clean_type not in _ALLOWED_DIG_TYPES or not _DIG_NAME_RE.fullmatch(clean_name):
+        return []
     try:
         proc = subprocess.run(  # nosec B603
-            [dig_bin, "+short", "+time=3", "+tries=1", record_type, name],
+            [dig_bin, "+short", "+time=3", "+tries=1", clean_type, clean_name],
             capture_output=True,
             text=True,
             timeout=max(2.0, min(timeout, 8.0)),
@@ -385,8 +405,8 @@ def dig_records(name: str, record_type: str, timeout: float = 5.0) -> list[str]:
     if proc.returncode != 0:
         return []
     records: list[str] = []
-    for raw_line in proc.stdout.splitlines():
-        line = raw_line.strip()
+    for raw_line in proc.stdout.splitlines()[:64]:
+        line = raw_line.strip()[:2048]
         if not line:
             continue
         # Rejoin quoted multi-chunk TXT strings ("v=spf1 ..." " include:...")

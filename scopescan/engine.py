@@ -155,13 +155,19 @@ def _passive_dns_probe(domain: str, timeout: float) -> dict[str, Any]:
             "mx": [],
             "mta_sts": [],
         }
-    txt_records = dig_records(root, "TXT", timeout)
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        f_txt = pool.submit(dig_records, root, "TXT", timeout)
+        f_dmarc = pool.submit(dig_records, f"_dmarc.{root}", "TXT", timeout)
+        f_caa = pool.submit(dig_records, root, "CAA", timeout)
+        f_mx = pool.submit(dig_records, root, "MX", timeout)
+        f_sts = pool.submit(dig_records, f"_mta-sts.{root}", "TXT", timeout)
+        txt_records = f_txt.result()
+        dmarc_records = f_dmarc.result()
+        caa = f_caa.result()
+        mx = f_mx.result()
+        mta_sts_raw = f_sts.result()
     spf = [r for r in txt_records if r.lower().startswith("v=spf1")]
-    dmarc_records = dig_records(f"_dmarc.{root}", "TXT", timeout)
     dmarc = [r for r in dmarc_records if r.lower().startswith("v=dmarc1")]
-    caa = dig_records(root, "CAA", timeout)
-    mx = dig_records(root, "MX", timeout)
-    mta_sts_raw = dig_records(f"_mta-sts.{root}", "TXT", timeout)
     mta_sts = [r for r in mta_sts_raw if "v=stsv1" in r.lower()]
     return {
         "available": True,
@@ -175,10 +181,20 @@ def _passive_dns_probe(domain: str, timeout: float) -> dict[str, Any]:
 
 
 def _passive_hygiene_probe(host: str, pinned_ip: str, scheme: str, timeout: float) -> dict[str, Any]:
-    robots = pinned_http_request(host, pinned_ip, scheme, method="GET", path="/robots.txt", timeout=timeout)
-    sec_txt = pinned_http_request(
-        host, pinned_ip, scheme, method="GET", path="/.well-known/security.txt", timeout=timeout, max_bytes=8192
-    )
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_robots = pool.submit(pinned_http_request, host, pinned_ip, scheme, method="GET", path="/robots.txt", timeout=timeout)
+        f_sec = pool.submit(
+            pinned_http_request,
+            host,
+            pinned_ip,
+            scheme,
+            method="GET",
+            path="/.well-known/security.txt",
+            timeout=timeout,
+            max_bytes=8192,
+        )
+        robots = f_robots.result()
+        sec_txt = f_sec.result()
     interesting_disallow: list[str] = []
     if robots["reachable"] and robots["status"] == 200:
         for line in robots["body"].splitlines():

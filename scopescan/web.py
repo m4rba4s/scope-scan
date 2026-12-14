@@ -9,6 +9,9 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import secrets
+import sys
+import threading
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
@@ -23,6 +26,13 @@ from .ownership import run_verified_config_audit, verify_domain_ownership
 from .storage import Storage
 
 _SCAN_ID_RE = re.compile(r"^[a-zA-Z0-9-]{4,32}$")
+_SAFE_FILENAME_RE = re.compile(r"[^a-zA-Z0-9._-]+")
+_HTTP_CSP = (
+    "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; "
+    "script-src 'unsafe-inline'; img-src data: 'self'; base-uri 'none'; "
+    "form-action 'none'; frame-ancestors 'none'"
+)
+_MAX_CONCURRENT_OUTBOUND_SCANS = 12
 
 StartResponse = Callable[[str, list[tuple[str, str]]], Any]
 
@@ -76,6 +86,7 @@ class ScopeScanWSGIApp:
         self.config = config
         self.storage = storage or Storage(config.db_path)
         self._html_bytes = self._load_html(config.ui_html_path)
+        self._outbound_sem = threading.BoundedSemaphore(_MAX_CONCURRENT_OUTBOUND_SCANS)
 
     @staticmethod
     def _load_html(html_path: Path) -> bytes:
@@ -104,8 +115,8 @@ class ScopeScanWSGIApp:
         return str(environ.get("REMOTE_ADDR") or "127.0.0.1")
 
     @staticmethod
-    def _security_headers(*, cache_control: str = "no-store") -> list[tuple[str, str]]:
-        return [
+    def _security_headers(*, cache_control: str = "no-store", is_html: bool = False) -> list[tuple[str, str]]:
+        headers = [
             ("X-Content-Type-Options", "nosniff"),
             ("X-Frame-Options", "DENY"),
             ("Referrer-Policy", "no-referrer"),
@@ -114,6 +125,9 @@ class ScopeScanWSGIApp:
             ("Cross-Origin-Resource-Policy", "same-origin"),
             ("Cache-Control", cache_control),
         ]
+        if is_html:
+            headers.append(("Content-Security-Policy", _HTTP_CSP))
+        return headers
 
     def _respond(
         self,
@@ -124,16 +138,21 @@ class ScopeScanWSGIApp:
         *,
         extra_headers: list[tuple[str, str]] | None = None,
         cache_control: str = "no-store",
+        head_only: bool = False,
+        req_id: str = "",
     ) -> list[bytes]:
+        is_html = content_type.startswith("text/html")
         headers = [
             ("Content-Type", content_type),
             ("Content-Length", str(len(body))),
-            *self._security_headers(cache_control=cache_control),
+            *self._security_headers(cache_control=cache_control, is_html=is_html),
         ]
+        if req_id:
+            headers.append(("X-Request-Id", req_id))
         if extra_headers:
             headers.extend(extra_headers)
         start_response(status, headers)
-        return [body]
+        return [b""] if head_only else [body]
 
     def _json(
         self,
@@ -142,6 +161,8 @@ class ScopeScanWSGIApp:
         payload: dict[str, Any],
         *,
         extra_headers: list[tuple[str, str]] | None = None,
+        head_only: bool = False,
+        req_id: str = "",
     ) -> list[bytes]:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         return self._respond(
@@ -150,6 +171,8 @@ class ScopeScanWSGIApp:
             "application/json; charset=utf-8",
             body,
             extra_headers=extra_headers,
+            head_only=head_only,
+            req_id=req_id,
         )
 
     @staticmethod
@@ -187,25 +210,51 @@ class ScopeScanWSGIApp:
         return scan
 
     def __call__(self, environ: dict[str, Any], start_response: StartResponse) -> Iterable[bytes]:
+        req_id = secrets.token_hex(6)
         method = str(environ.get("REQUEST_METHOD") or "GET").upper()
         path = str(environ.get("PATH_INFO") or "/")
         query = parse_qs(str(environ.get("QUERY_STRING") or ""))
 
-        if method == "GET":
-            return self._handle_get(path, query, start_response)
-        if method == "POST":
-            return self._handle_post(path, environ, start_response)
-        return self._json(start_response, "405 Method Not Allowed", {"error": "Method not allowed"})
+        try:
+            if method in {"GET", "HEAD"}:
+                return self._handle_get(path, query, start_response, head_only=(method == "HEAD"), req_id=req_id)
+            if method == "POST":
+                return self._handle_post(path, environ, start_response, req_id=req_id)
+            return self._json(
+                start_response,
+                "405 Method Not Allowed",
+                {"error": "Method not allowed"},
+                extra_headers=[("Allow", "GET, HEAD, POST")],
+                req_id=req_id,
+            )
+        except Exception as exc:  # noqa: BLE001 — top-level WSGI fail-safe boundary prevents stack-trace leaks
+            sys.stderr.write(f"[scopescan] unhandled error req_id={req_id} path={path}: {type(exc).__name__}: {exc}\n")
+            return self._json(
+                start_response,
+                "500 Internal Server Error",
+                {"error": "Internal server error", "request_id": req_id},
+                req_id=req_id,
+            )
 
     def _handle_get(
         self,
         path: str,
         query: dict[str, list[str]],
         start_response: StartResponse,
+        *,
+        head_only: bool = False,
+        req_id: str = "",
     ) -> list[bytes]:
         # Frontend SPA & Permalink routes (/ and /r/<scan_id>)
         if path in {"/", "/index.html"} or (path.startswith("/r/") and _SCAN_ID_RE.fullmatch(path[3:])):
-            return self._respond(start_response, "200 OK", "text/html; charset=utf-8", self._html_bytes)
+            return self._respond(
+                start_response,
+                "200 OK",
+                "text/html; charset=utf-8",
+                self._html_bytes,
+                head_only=head_only,
+                req_id=req_id,
+            )
 
         if path == "/api/health":
             return self._json(
@@ -220,6 +269,8 @@ class ScopeScanWSGIApp:
                     "cache_ttl_sec": self.config.cache_ttl_sec,
                     "stats": self.storage.get_stats(),
                 },
+                head_only=head_only,
+                req_id=req_id,
             )
 
         if path == "/api/scans":
@@ -228,7 +279,13 @@ class ScopeScanWSGIApp:
                 limit = int(raw_limit)
             except ValueError:
                 limit = 20
-            return self._json(start_response, "200 OK", {"scans": self.storage.list_recent_scans(limit=limit)})
+            return self._json(
+                start_response,
+                "200 OK",
+                {"scans": self.storage.list_recent_scans(limit=limit)},
+                head_only=head_only,
+                req_id=req_id,
+            )
 
         if path.startswith("/api/scans/"):
             rest = path[len("/api/scans/") :]
@@ -236,40 +293,38 @@ class ScopeScanWSGIApp:
                 scan_id = rest[: -len("/sarif")]
                 scan = self.storage.get_scan(scan_id)
                 if scan is None:
-                    return self._json(start_response, "404 Not Found", {"error": "Scan not found"})
+                    return self._json(start_response, "404 Not Found", {"error": "Scan not found"}, head_only=head_only, req_id=req_id)
                 sarif_doc = export_sarif(scan)
+                safe_name = _SAFE_FILENAME_RE.sub("_", f"scopescan-{scan['target']}-{scan_id}.sarif.json")
                 return self._json(
                     start_response,
                     "200 OK",
                     sarif_doc,
-                    extra_headers=[
-                        (
-                            "Content-Disposition",
-                            f'attachment; filename="scopescan-{scan["target"]}-{scan_id}.sarif.json"',
-                        )
-                    ],
+                    extra_headers=[("Content-Disposition", f'attachment; filename="{safe_name}"')],
+                    head_only=head_only,
+                    req_id=req_id,
                 )
             scan = self.storage.get_scan(rest)
             if scan is None:
-                return self._json(start_response, "404 Not Found", {"error": "Scan not found"})
-            return self._json(start_response, "200 OK", self._attach_urls(scan))
+                return self._json(start_response, "404 Not Found", {"error": "Scan not found"}, head_only=head_only, req_id=req_id)
+            return self._json(start_response, "200 OK", self._attach_urls(scan), head_only=head_only, req_id=req_id)
 
         if path.startswith("/api/history/"):
             raw_domain = unquote(path[len("/api/history/") :])
             try:
                 domain = normalize_domain(raw_domain)
             except ScopeError as exc:
-                return self._json(start_response, "400 Bad Request", {"error": str(exc)})
+                return self._json(start_response, "400 Bad Request", {"error": str(exc)}, head_only=head_only, req_id=req_id)
             history = self.storage.get_domain_history(domain)
-            return self._json(start_response, "200 OK", {"domain": domain, "history": history})
+            return self._json(start_response, "200 OK", {"domain": domain, "history": history}, head_only=head_only, req_id=req_id)
 
         if path.startswith("/api/verify/status/"):
             raw_domain = unquote(path[len("/api/verify/status/") :])
             try:
                 domain = normalize_domain(raw_domain)
             except ScopeError as exc:
-                return self._json(start_response, "400 Bad Request", {"error": str(exc)})
-            return self._json(start_response, "200 OK", self.storage.get_verification_status(domain))
+                return self._json(start_response, "400 Bad Request", {"error": str(exc)}, head_only=head_only, req_id=req_id)
+            return self._json(start_response, "200 OK", self.storage.get_verification_status(domain), head_only=head_only, req_id=req_id)
 
         if path.startswith("/badge/") and path.endswith(".svg"):
             raw_domain = unquote(path[len("/badge/") : -len(".svg")])
@@ -289,11 +344,13 @@ class ScopeScanWSGIApp:
                 "image/svg+xml; charset=utf-8",
                 svg.encode("utf-8"),
                 cache_control="public, max-age=300",
+                head_only=head_only,
+                req_id=req_id,
             )
 
         if path == "/api/scope":
             if self.config.mode != "local":
-                return self._json(start_response, "200 OK", {"mode": "saas", "entries": []})
+                return self._json(start_response, "200 OK", {"mode": "saas", "entries": []}, head_only=head_only, req_id=req_id)
             try:
                 scope = Scope.load(self.config.scope_path)
                 entries = sorted(scope.domains) + sorted(f".{s}" for s in scope.suffixes)
@@ -303,6 +360,8 @@ class ScopeScanWSGIApp:
                 start_response,
                 "200 OK",
                 {"mode": "local", "scope_file": str(self.config.scope_path), "entries": entries},
+                head_only=head_only,
+                req_id=req_id,
             )
 
         if path == "/api/reports":
@@ -310,6 +369,8 @@ class ScopeScanWSGIApp:
                 start_response,
                 "200 OK",
                 {"reports": list_local_reports(self.config.reports_dir)},
+                head_only=head_only,
+                req_id=req_id,
             )
 
         if path.startswith("/api/reports/"):
@@ -317,25 +378,27 @@ class ScopeScanWSGIApp:
             try:
                 doc = load_local_report(run_id, self.config.reports_dir)
             except (ScopeError, OSError, json.JSONDecodeError) as exc:
-                return self._json(start_response, "404 Not Found", {"error": str(exc)})
-            return self._json(start_response, "200 OK", doc)
+                return self._json(start_response, "404 Not Found", {"error": str(exc)}, head_only=head_only, req_id=req_id)
+            return self._json(start_response, "200 OK", doc, head_only=head_only, req_id=req_id)
 
-        return self._json(start_response, "404 Not Found", {"error": "Not found"})
+        return self._json(start_response, "404 Not Found", {"error": "Not found"}, head_only=head_only, req_id=req_id)
 
     def _handle_post(
         self,
         path: str,
         environ: dict[str, Any],
         start_response: StartResponse,
+        *,
+        req_id: str = "",
     ) -> list[bytes]:
         body, err = self._read_json_body(environ)
         if body is None:
-            return self._json(start_response, "400 Bad Request", {"error": err})
+            return self._json(start_response, "400 Bad Request", {"error": err}, req_id=req_id)
 
         client_ip = self._client_ip(environ)
 
         if path in {"/api/scan", "/api/check"}:
-            return self._handle_scan(body, client_ip, start_response)
+            return self._handle_scan(body, client_ip, start_response, req_id=req_id)
 
         if path == "/api/scope/add":
             if self.config.mode != "local":
@@ -343,18 +406,20 @@ class ScopeScanWSGIApp:
                     start_response,
                     "403 Forbidden",
                     {"error": "scope.txt editing is disabled in public SaaS mode"},
+                    req_id=req_id,
                 )
             if body.get("confirmed") is not True:
-                return self._json(start_response, "400 Bad Request", {"error": "Explicit authorization required"})
+                return self._json(start_response, "400 Bad Request", {"error": "Explicit authorization required"}, req_id=req_id)
             raw_domain = str(body.get("domain") or "").strip()
             try:
                 added = add_domain_to_scope(raw_domain, self.config.scope_path)
             except (ScopeError, OSError) as exc:
-                return self._json(start_response, "400 Bad Request", {"error": str(exc)})
+                return self._json(start_response, "400 Bad Request", {"error": str(exc)}, req_id=req_id)
             return self._json(
                 start_response,
                 "200 OK",
                 {"status": "added", "target": added, "scope_file": str(self.config.scope_path)},
+                req_id=req_id,
             )
 
         if path == "/api/verify/init":
@@ -362,18 +427,27 @@ class ScopeScanWSGIApp:
             try:
                 target = normalize_domain(raw_domain)
             except ScopeError as exc:
-                return self._json(start_response, "400 Bad Request", {"error": str(exc)})
+                return self._json(start_response, "400 Bad Request", {"error": str(exc)}, req_id=req_id)
+            ok, rl_msg = self.storage.check_rate_limit(
+                client_ip,
+                f"verify-init:{target}",
+                limit_per_min=self.config.rate_limit_per_min,
+                target_cooldown_sec=0,
+                bypass_target_cooldown=True,
+            )
+            if not ok:
+                return self._json(start_response, "429 Too Many Requests", {"error": rl_msg}, req_id=req_id)
             issued = self.storage.issue_verification_token(target)
             issued["dns_host"] = f"_scopescan.{target}"
             issued["well_known_url"] = f"https://{target}/.well-known/scopescan-verify.txt"
-            return self._json(start_response, "200 OK", issued)
+            return self._json(start_response, "200 OK", issued, req_id=req_id)
 
         if path == "/api/verify/check":
             raw_domain = str(body.get("domain") or "").strip()
             try:
                 target = normalize_domain(raw_domain)
             except ScopeError as exc:
-                return self._json(start_response, "400 Bad Request", {"error": str(exc)})
+                return self._json(start_response, "400 Bad Request", {"error": str(exc)}, req_id=req_id)
             ok, rl_msg = self.storage.check_rate_limit(
                 client_ip,
                 f"verify:{target}",
@@ -381,7 +455,7 @@ class ScopeScanWSGIApp:
                 target_cooldown_sec=5,
             )
             if not ok:
-                return self._json(start_response, "429 Too Many Requests", {"error": rl_msg})
+                return self._json(start_response, "429 Too Many Requests", {"error": rl_msg}, req_id=req_id)
             try:
                 scope = self._active_scope()
             except ScopeError:
@@ -393,20 +467,21 @@ class ScopeScanWSGIApp:
                 ttl_days=self.config.verification_ttl_days,
                 timeout=self.config.default_timeout_sec,
             )
-            return self._json(start_response, "200 OK" if res.get("verified") else "400 Bad Request", res)
+            return self._json(start_response, "200 OK" if res.get("verified") else "400 Bad Request", res, req_id=req_id)
 
         if path == "/api/audit/verified":
             raw_domain = str(body.get("domain") or "").strip()
             try:
                 target = normalize_domain(raw_domain)
             except ScopeError as exc:
-                return self._json(start_response, "400 Bad Request", {"error": str(exc)})
+                return self._json(start_response, "400 Bad Request", {"error": str(exc)}, req_id=req_id)
             ver_status = self.storage.get_verification_status(target)
             if not ver_status.get("verified"):
                 return self._json(
                     start_response,
                     "403 Forbidden",
                     {"error": f"Domain ownership verification required before running active config checks on {target}."},
+                    req_id=req_id,
                 )
             ok, rl_msg = self.storage.check_rate_limit(
                 client_ip,
@@ -415,7 +490,15 @@ class ScopeScanWSGIApp:
                 target_cooldown_sec=max(10, self.config.target_cooldown_sec),
             )
             if not ok:
-                return self._json(start_response, "429 Too Many Requests", {"error": rl_msg})
+                return self._json(start_response, "429 Too Many Requests", {"error": rl_msg}, req_id=req_id)
+            if not self._outbound_sem.acquire(timeout=2.0):
+                return self._json(
+                    start_response,
+                    "503 Service Unavailable",
+                    {"error": "Scanner capacity saturated; please retry in a few seconds."},
+                    extra_headers=[("Retry-After", "3")],
+                    req_id=req_id,
+                )
             try:
                 scope = self._active_scope()
                 audit = run_verified_config_audit(
@@ -426,24 +509,28 @@ class ScopeScanWSGIApp:
                     timeout=self.config.default_timeout_sec,
                 )
             except ScopeError as exc:
-                return self._json(start_response, "403 Forbidden", {"error": str(exc)})
-            return self._json(start_response, "200 OK", audit)
+                return self._json(start_response, "403 Forbidden", {"error": str(exc)}, req_id=req_id)
+            finally:
+                self._outbound_sem.release()
+            return self._json(start_response, "200 OK", audit, req_id=req_id)
 
-        return self._json(start_response, "404 Not Found", {"error": "Not found"})
+        return self._json(start_response, "404 Not Found", {"error": "Not found"}, req_id=req_id)
 
     def _handle_scan(
         self,
         body: dict[str, Any],
         client_ip: str,
         start_response: StartResponse,
+        *,
+        req_id: str = "",
     ) -> list[bytes]:
         raw_domain = str(body.get("domain") or "").strip()
         if not raw_domain:
-            return self._json(start_response, "400 Bad Request", {"error": "Domain is required"})
+            return self._json(start_response, "400 Bad Request", {"error": "Domain is required"}, req_id=req_id)
         try:
             target = normalize_domain(raw_domain)
         except ScopeError as exc:
-            return self._json(start_response, "400 Bad Request", {"error": str(exc)})
+            return self._json(start_response, "400 Bad Request", {"error": str(exc)}, req_id=req_id)
 
         raw_modules = body.get("modules")
         selected = (
@@ -470,13 +557,14 @@ class ScopeScanWSGIApp:
                     start_response,
                     "403 Forbidden",
                     {"error": msg, "out_of_scope": out_of_scope, "target": target if out_of_scope else ""},
+                    req_id=req_id,
                 )
 
         # Serve cached scan instantly if fresh and refresh not requested
         if not force_refresh and self.config.cache_ttl_sec > 0:
             cached = self.storage.get_cached_scan(target, selected, self.config.cache_ttl_sec)
             if cached is not None:
-                return self._json(start_response, "200 OK", self._attach_urls(cached))
+                return self._json(start_response, "200 OK", self._attach_urls(cached), req_id=req_id)
 
         # Rate limit live outbound scans
         ok, rl_msg = self.storage.check_rate_limit(
@@ -487,15 +575,30 @@ class ScopeScanWSGIApp:
             bypass_target_cooldown=(self.config.mode == "local"),
         )
         if not ok:
-            return self._json(start_response, "429 Too Many Requests", {"error": rl_msg})
+            return self._json(start_response, "429 Too Many Requests", {"error": rl_msg}, req_id=req_id)
 
+        if not self._outbound_sem.acquire(timeout=2.0):
+            return self._json(
+                start_response,
+                "503 Service Unavailable",
+                {"error": "Scanner capacity saturated; please retry in a few seconds."},
+                extra_headers=[("Retry-After", "3")],
+                req_id=req_id,
+            )
         try:
             result = run_passive_audit(target, scope=scope, modules=selected, timeout=timeout_val)
         except ScopeError as exc:
-            return self._json(start_response, "403 Forbidden", {"error": str(exc), "out_of_scope": False, "target": ""})
+            return self._json(
+                start_response,
+                "403 Forbidden",
+                {"error": str(exc), "out_of_scope": False, "target": ""},
+                req_id=req_id,
+            )
+        finally:
+            self._outbound_sem.release()
 
         saved = self.storage.save_scan(result)
-        return self._json(start_response, "200 OK", self._attach_urls(saved))
+        return self._json(start_response, "200 OK", self._attach_urls(saved), req_id=req_id)
 
 
 def create_app(config: AppConfig | None = None) -> ScopeScanWSGIApp:
