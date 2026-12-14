@@ -1,0 +1,30 @@
+services:
+  nginx-vulnerable:
+    image: nginx:1.27-alpine
+    container_name: scopescan-lab-vulnerable
+    ports:
+      - "127.0.0.1:8081:80"
+    volumes:
+      - ./vulnerable.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./app:/var/www/app:ro
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - no-new-privileges:true
+
+  nginx-hardened:
+    image: nginx:1.27-alpine
+    container_name: scopescan-lab-hardened
+    ports:
+      - "127.0.0.1:8082:80"
+    volumes:
+      - ./hardened.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./app:/var/www/app:ro
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - no-new-privileges:true

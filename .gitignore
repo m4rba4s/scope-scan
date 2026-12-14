@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+scope.txt
+reports/
+.env
+!lab/app/.env

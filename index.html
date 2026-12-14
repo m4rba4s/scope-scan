@@ -1,0 +1,3105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';" />
+  <title>Security Posture Workbench — Nginx Misconfiguration &amp; Patching PoC</title>
+  <style>
+    :root {
+      --bg: #060a10;
+      --bg-elev: #0c121c;
+      --panel: rgba(15, 22, 34, 0.94);
+      --panel-2: #141e2e;
+      --border: #233146;
+      --border-soft: rgba(148, 163, 184, 0.14);
+      --text: #eef4fb;
+      --muted: #8ca1bc;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --green: #22c55e;
+      --green-soft: rgba(34, 197, 94, 0.14);
+      --yellow: #f59e0b;
+      --yellow-soft: rgba(245, 158, 11, 0.14);
+      --orange: #fb923c;
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.14);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --radius: 14px;
+      --shadow: 0 20px 50px rgba(0, 0, 0, 0.48);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--sans);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 80% 50% at 85% -10%, rgba(56, 189, 248, 0.12), transparent 60%),
+        radial-gradient(ellipse 55% 45% at 8% 12%, rgba(239, 68, 68, 0.08), transparent 55%),
+        linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 20px 20px 60px;
+    }
+
+    /* Top Command Bar */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      padding: 16px 20px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(129, 140, 248, 0.22));
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      display: grid;
+      place-items: center;
+      font-family: var(--mono);
+      font-weight: 800;
+      font-size: 0.95rem;
+      color: #fff;
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      font-size: 1.24rem;
+      font-weight: 750;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .sec-badge {
+      font-family: var(--mono);
+      font-size: 0.66rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--green-soft);
+      border: 1px solid rgba(34, 197, 94, 0.45);
+      color: #86efac;
+      letter-spacing: 0.04em;
+    }
+
+    .brand .sub {
+      color: var(--muted);
+      font-size: 0.84rem;
+      margin-top: 2px;
+    }
+
+    .top-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .seg {
+      display: inline-flex;
+      background: #080d14;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .seg button {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--sans);
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .seg button.active {
+      background: rgba(56, 189, 248, 0.2);
+      color: #e0f2fe;
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+
+    .btn-top {
+      font-family: var(--sans);
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-top:hover { border-color: var(--accent); background: #1a2639; }
+    .btn-top.demo {
+      background: linear-gradient(135deg, rgba(239, 68, 68, 0.24), rgba(245, 158, 11, 0.2));
+      border-color: rgba(239, 68, 68, 0.6);
+      color: #fee2e2;
+    }
+    .btn-top.patch {
+      background: linear-gradient(135deg, rgba(34, 197, 94, 0.22), rgba(56, 189, 248, 0.18));
+      border-color: rgba(34, 197, 94, 0.6);
+      color: #dcfce7;
+    }
+
+    /* Live Domain Applicability Bar */
+    .domain-checker {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow);
+    }
+
+    .checker-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .checker-options {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-soft);
+    }
+
+    .mod-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .mod-chip {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #080d14;
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .mod-chip.on {
+      border-color: rgba(56, 189, 248, 0.55);
+      background: rgba(56, 189, 248, 0.16);
+      color: #e0f2fe;
+    }
+
+    .report-select {
+      background: #070b11;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      max-width: 280px;
+    }
+
+    .checker-input {
+      flex: 1;
+      min-width: 220px;
+      background: #070b11;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 13px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.85rem;
+    }
+    .checker-input:focus { outline: none; border-color: var(--accent); }
+
+    .checker-result {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-soft);
+      display: grid;
+      gap: 10px;
+    }
+
+    .score-banner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+    }
+    .score-banner.high { border-color: rgba(239, 68, 68, 0.55); background: rgba(239, 68, 68, 0.08); }
+    .score-banner.medium { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.08); }
+    .score-banner.low { border-color: rgba(34, 197, 94, 0.55); background: rgba(34, 197, 94, 0.08); }
+
+    .signal-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    @media (max-width: 900px) {
+      .signal-grid { grid-template-columns: 1fr; }
+    }
+
+    .signal-item {
+      background: #080d14;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 0.77rem;
+    }
+    .signal-item.hit { border-color: rgba(245, 158, 11, 0.5); }
+    .signal-item-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      font-weight: 700;
+      margin-bottom: 3px;
+    }
+
+    /* KPI Strip */
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 920px) {
+      .kpi-strip { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 13px 16px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .kpi::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 3px;
+      background: var(--accent);
+    }
+    .kpi.crit::before { background: var(--red); }
+    .kpi.high::before { background: var(--orange); }
+    .kpi.med::before { background: var(--yellow); }
+    .kpi.safe::before { background: var(--green); }
+
+    .kpi-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .kpi-val {
+      font-family: var(--mono);
+      font-size: 1.24rem;
+      font-weight: 800;
+      margin-top: 4px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .kpi-sub {
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .mini-bar {
+      height: 5px;
+      background: #0a0f18;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 6px;
+      border: 1px solid var(--border-soft);
+    }
+    .mini-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent), var(--green));
+      transition: width 0.25s ease;
+    }
+
+    .pill {
+      font-family: var(--mono);
+      font-size: 0.67rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      text-transform: uppercase;
+    }
+    .pill.crit { background: var(--red-soft); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+    .pill.warn { background: var(--yellow-soft); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.45); }
+    .pill.safe { background: var(--green-soft); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.45); }
+    .pill.info { background: rgba(56, 189, 248, 0.14); color: #bae6fd; border: 1px solid rgba(56, 189, 248, 0.45); }
+
+    /* Visual Pipeline */
+    .pipeline-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px 18px;
+      margin-bottom: 16px;
+    }
+
+    .pipeline-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .section-title {
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .pipeline-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
+    }
+
+    @media (max-width: 900px) {
+      .pipeline-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .pipe-node {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 13px;
+      text-align: left;
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .pipe-node:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .pipe-node.focused { box-shadow: 0 0 0 1px var(--accent), 0 8px 20px rgba(56, 189, 248, 0.12); border-color: var(--accent); }
+    .pipe-node.running {
+      border-color: var(--yellow);
+      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.28);
+      animation: pulseGlow 1s infinite alternate;
+    }
+    .pipe-node.exposed {
+      border-color: rgba(239, 68, 68, 0.7);
+      background: linear-gradient(180deg, rgba(239, 68, 68, 0.16), rgba(12, 18, 28, 0.98));
+    }
+    .pipe-node.protected {
+      border-color: rgba(34, 197, 94, 0.7);
+      background: linear-gradient(180deg, rgba(34, 197, 94, 0.14), rgba(12, 18, 28, 0.98));
+    }
+
+    @keyframes pulseGlow {
+      from { box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25); }
+      to { box-shadow: 0 0 14px rgba(245, 158, 11, 0.45); }
+    }
+
+    .pipe-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      color: var(--muted);
+    }
+
+    .pipe-name {
+      font-size: 0.9rem;
+      font-weight: 700;
+      margin-top: 5px;
+    }
+
+    .pipe-sub {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--accent);
+      margin-top: 3px;
+    }
+
+    /* Main Workbench */
+    .workbench {
+      display: grid;
+      grid-template-columns: 0.94fr 1.16fr;
+      gap: 16px;
+      align-items: start;
+    }
+
+    @media (max-width: 1040px) {
+      .workbench { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .menu-group {
+      margin-bottom: 16px;
+    }
+    .menu-group:last-child { margin-bottom: 0; }
+
+    .menu-group-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .probe-list {
+      display: grid;
+      gap: 7px;
+    }
+
+    .probe-item {
+      display: flex;
+      gap: 6px;
+      align-items: stretch;
+    }
+
+    .probe-btn {
+      flex: 1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      color: var(--text);
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.15s ease;
+    }
+
+    .probe-code-btn {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 0 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0d1624;
+      color: var(--accent);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .probe-code-btn:hover {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.16);
+      color: #e0f2fe;
+    }
+
+    .probe-btn:hover { border-color: var(--accent); background: #131d2d; }
+    .probe-btn.active { border-color: var(--accent); background: rgba(56, 189, 248, 0.12); }
+
+    .probe-title { font-size: 0.85rem; font-weight: 650; }
+    .probe-desc { font-size: 0.74rem; color: var(--muted); margin-top: 1px; }
+
+    /* Control Switches */
+    .controls-list {
+      display: grid;
+      gap: 7px;
+    }
+
+    .ctrl-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+    }
+
+    .ctrl-row label {
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      flex: 1;
+    }
+
+    .ctrl-hint {
+      font-size: 0.71rem;
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    .switch-btn {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      min-width: 74px;
+      text-align: center;
+      transition: all 0.15s ease;
+    }
+    .switch-btn.off {
+      background: var(--red-soft);
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #fca5a5;
+    }
+    .switch-btn.on {
+      background: var(--green-soft);
+      border-color: rgba(34, 197, 94, 0.55);
+      color: #86efac;
+    }
+
+    /* Packages */
+    .pkg-stack {
+      display: grid;
+      gap: 8px;
+    }
+
+    .pkg-card {
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .pkg-card:hover { border-color: var(--accent); }
+    .pkg-card.active {
+      border-color: rgba(34, 197, 94, 0.65);
+      background: linear-gradient(135deg, rgba(34, 197, 94, 0.12), rgba(12, 18, 28, 0.96));
+    }
+
+    .pkg-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.84rem;
+      font-weight: 700;
+      gap: 8px;
+    }
+
+    .pkg-sub {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    /* Right column: Visualizer + Tabs */
+    .right-col {
+      display: grid;
+      gap: 16px;
+    }
+
+    .resolver-steps {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin: 10px 0 12px;
+    }
+
+    @media (max-width: 720px) {
+      .resolver-steps { grid-template-columns: 1fr 1fr; }
+    }
+
+    .res-box {
+      background: #070b11;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 10px;
+      font-family: var(--mono);
+      font-size: 0.73rem;
+    }
+    .res-box .lbl {
+      font-size: 0.65rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .res-box.bad { border-color: rgba(239, 68, 68, 0.55); color: #fca5a5; }
+    .res-box.good { border-color: rgba(34, 197, 94, 0.55); color: #86efac; }
+
+    .diff-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    @media (max-width: 680px) {
+      .diff-grid { grid-template-columns: 1fr; }
+    }
+
+    .diff-pane {
+      background: #06090e;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .diff-pane.bad { border-color: rgba(239, 68, 68, 0.45); }
+    .diff-pane.good { border-color: rgba(34, 197, 94, 0.45); }
+
+    .diff-head {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 5px 10px;
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .diff-pane.bad .diff-head { background: rgba(239, 68, 68, 0.14); color: #fca5a5; }
+    .diff-pane.good .diff-head { background: rgba(34, 197, 94, 0.14); color: #86efac; }
+
+    .diff-code {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      padding: 9px 11px;
+      white-space: pre;
+      overflow-x: auto;
+      color: #dbeafe;
+    }
+
+    .hl-bad { background: rgba(239, 68, 68, 0.25); color: #fecaca; padding: 1px 3px; border-radius: 3px; }
+    .hl-good { background: rgba(34, 197, 94, 0.25); color: #bbf7d0; padding: 1px 3px; border-radius: 3px; }
+
+    /* Observability Console */
+    .obs-card {
+      background: #060a10;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .obs-tabs {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 12px;
+      background: #0f1622;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tab-group {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.4);
+      color: #e0f2fe;
+    }
+
+    .rt-grid {
+      display: grid;
+      gap: 10px;
+    }
+
+    .rt-section {
+      background: #0a1019;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .rt-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+
+    .rt-title {
+      font-weight: 700;
+      font-size: 0.8rem;
+      color: #fca5a5;
+      letter-spacing: 0.02em;
+    }
+
+    .rt-code {
+      background: #05080d;
+      border: 1px solid var(--border-soft);
+      border-radius: 7px;
+      padding: 8px 10px;
+      color: #bae6fd;
+      white-space: pre-wrap;
+      font-size: 0.74rem;
+      margin: 6px 0;
+    }
+
+    .rt-note-area {
+      width: 100%;
+      min-height: 92px;
+      background: #05080d;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      resize: vertical;
+    }
+    .rt-note-area:focus { outline: none; border-color: var(--accent); }
+
+    .rt-filters {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+
+    .rt-chip {
+      font-family: var(--mono);
+      font-size: 0.69rem;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #090e16;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .rt-chip.active {
+      border-color: rgba(239, 68, 68, 0.65);
+      background: rgba(239, 68, 68, 0.16);
+      color: #fecaca;
+    }
+
+    .obs-body {
+      font-family: var(--mono);
+      font-size: 0.77rem;
+      padding: 13px 15px;
+      height: 360px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      line-height: 1.5;
+    }
+
+    .log-cmd { color: #38bdf8; font-weight: 600; margin-top: 6px; }
+    .log-ok { color: #4ade80; }
+    .log-warn { color: #fbbf24; }
+    .log-err { color: #f87171; }
+    .log-info { color: #cbd5e1; }
+    .log-dim { color: #64748b; }
+
+    .cli-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 14px;
+      background: #0c121b;
+      border-top: 1px solid var(--border);
+    }
+
+    .prompt {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--green);
+      white-space: nowrap;
+    }
+    .prompt.exposed { color: var(--red); font-weight: 700; }
+
+    #cliInput {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+    }
+
+    /* Bottom Risk Register + ROI */
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 0.85fr;
+      gap: 16px;
+      margin-top: 16px;
+    }
+
+    @media (max-width: 960px) {
+      .bottom-grid { grid-template-columns: 1fr; }
+    }
+
+    table.reg-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-size: 0.81rem;
+    }
+
+    table.reg-table th,
+    table.reg-table td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border-soft);
+      vertical-align: top;
+    }
+
+    table.reg-table th {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      color: var(--muted);
+      letter-spacing: 0.05em;
+    }
+
+    .exec-box {
+      border-radius: 11px;
+      padding: 14px 16px;
+      margin-top: 10px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.09), rgba(129, 140, 248, 0.06));
+    }
+    .exec-box.danger {
+      border-color: rgba(239, 68, 68, 0.4);
+      background: linear-gradient(135deg, rgba(239, 68, 68, 0.1), rgba(245, 158, 11, 0.06));
+    }
+    .exec-box.safe {
+      border-color: rgba(34, 197, 94, 0.45);
+      background: linear-gradient(135deg, rgba(34, 197, 94, 0.1), rgba(56, 189, 248, 0.05));
+    }
+
+    .exec-box-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 6px;
+    }
+
+    .exec-list {
+      margin-left: 18px;
+      display: grid;
+      gap: 5px;
+      font-size: 0.85rem;
+      color: #dbeafe;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 12, 0.76);
+      display: none;
+      place-items: center;
+      z-index: 100;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: grid; }
+
+    .modal {
+      width: 100%;
+      max-width: 500px;
+      background: #101722;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      box-shadow: var(--shadow);
+    }
+
+    .modal.studio {
+      max-width: 920px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: hidden;
+    }
+
+    .studio-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+
+    .studio-body {
+      overflow-y: auto;
+      display: grid;
+      gap: 12px;
+      padding-right: 4px;
+    }
+
+    .studio-code {
+      font-family: var(--mono);
+      font-size: 0.77rem;
+      background: #060a10;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 15px;
+      white-space: pre;
+      overflow-x: auto;
+      color: #bbf7d0;
+      line-height: 1.5;
+    }
+
+    .studio-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    @media (max-width: 760px) {
+      .studio-grid { grid-template-columns: 1fr; }
+    }
+
+    .studio-box {
+      background: #090e16;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 13px;
+      font-size: 0.82rem;
+    }
+    .studio-box h4 {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 6px;
+      letter-spacing: 0.05em;
+    }
+    .studio-box ul {
+      margin-left: 16px;
+      display: grid;
+      gap: 4px;
+      color: #cbd5e1;
+    }
+    .modal h3 { font-size: 1.05rem; margin-bottom: 12px; }
+    .field { display: grid; gap: 6px; margin-bottom: 12px; }
+    .field label { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+    .field input,
+    .field textarea {
+      background: #070b11;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
+    .field input:focus,
+    .field textarea:focus { outline: none; border-color: var(--accent); }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .btn-sm {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .btn-sm.primary { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); }
+
+    /* Print / PDF Mode */
+    @media print {
+      body { background: #fff; color: #111827; }
+      .top-controls, .cli-bar, .probe-btn, .switch-btn, .pkg-card, .modal-backdrop { display: none !important; }
+      .topbar, .kpi, .pipeline-card, .card, .obs-card {
+        background: #fff !important;
+        color: #111827 !important;
+        border: 1px solid #cbd5e1 !important;
+        box-shadow: none !important;
+      }
+      .workbench, .bottom-grid { grid-template-columns: 1fr !important; }
+      .rt-grid {
+      display: grid;
+      gap: 10px;
+    }
+
+    .rt-section {
+      background: #0a1019;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .rt-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+
+    .rt-title {
+      font-weight: 700;
+      font-size: 0.8rem;
+      color: #fca5a5;
+      letter-spacing: 0.02em;
+    }
+
+    .rt-code {
+      background: #05080d;
+      border: 1px solid var(--border-soft);
+      border-radius: 7px;
+      padding: 8px 10px;
+      color: #bae6fd;
+      white-space: pre-wrap;
+      font-size: 0.74rem;
+      margin: 6px 0;
+    }
+
+    .rt-note-area {
+      width: 100%;
+      min-height: 92px;
+      background: #05080d;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      resize: vertical;
+    }
+    .rt-note-area:focus { outline: none; border-color: var(--accent); }
+
+    .rt-filters {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+
+    .rt-chip {
+      font-family: var(--mono);
+      font-size: 0.69rem;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #090e16;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .rt-chip.active {
+      border-color: rgba(239, 68, 68, 0.65);
+      background: rgba(239, 68, 68, 0.16);
+      color: #fecaca;
+    }
+
+    .obs-body { height: auto !important; max-height: none !important; color: #111827 !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">SEC</div>
+        <div>
+          <h1>
+            <span id="hdrClient">Client Security Demo</span>
+            <span class="sec-badge" id="hdrSandboxBadge">OFFLINE SANDBOX • CSP LOCKED</span>
+          </h1>
+          <div class="sub" id="hdrSub"></div>
+        </div>
+      </div>
+
+      <div class="top-controls">
+        <div class="seg" role="group" aria-label="Audience mode">
+          <button id="btnViewExec" data-action="set-view" data-arg="exec"></button>
+          <button id="btnViewTech" data-action="set-view" data-arg="tech"></button>
+        </div>
+        <button class="btn-top demo" id="btnAutoDemo" data-action="toggle-demo"></button>
+        <button class="btn-top" id="btnSpeed" data-action="toggle-speed">1x</button>
+        <button class="btn-top patch" id="btnPatchAll" data-action="patch-all"></button>
+        <button class="btn-top demo" data-action="open-red-tab">Red Playbook</button>
+        <button class="btn-top" data-action="open-studio" data-arg="full">&lt;/&gt; Code &amp; Docs</button>
+        <button class="btn-top" data-action="open-settings">⚙</button>
+        <button class="btn-top" data-action="export-json">JSON</button>
+        <button class="btn-top" data-action="print-pdf">PDF</button>
+      </div>
+    </header>
+
+    <section class="domain-checker">
+      <div class="checker-row">
+        <span class="section-title" id="checkerTitle" style="margin:0;"></span>
+        <input class="checker-input" id="checkDomainInput" type="text" maxlength="120" />
+        <button class="btn-top patch" id="btnCheckDomain" data-action="check-domain"></button>
+        <button class="btn-top" id="btnImportReport" data-action="trigger-import"></button>
+        <input id="reportFileInput" type="file" accept=".json,application/json" style="display:none;" />
+      </div>
+      <div class="checker-options">
+        <div class="mod-chips" id="scanModuleChips"></div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button class="btn-sm" id="btnScanTimeout" data-action="toggle-scan-timeout">Timeout: 6s</button>
+          <select class="report-select" id="savedReportSelect" style="display:none;"></select>
+        </div>
+      </div>
+      <div id="checkerResult"></div>
+    </section>
+
+    <section class="kpi-strip" id="kpiStrip"></section>
+
+    <section class="pipeline-card">
+      <div class="pipeline-head">
+        <div class="section-title" id="pipeTitle"></div>
+        <div style="font-family:var(--mono);font-size:0.74rem;color:var(--muted);" id="pipeLegend"></div>
+      </div>
+      <div class="pipeline-grid" id="pipelineGrid"></div>
+    </section>
+
+    <main class="workbench">
+      <section class="card" id="leftMenu"></section>
+
+      <section class="right-col">
+        <div class="card" id="visualizerCard"></div>
+
+        <div class="obs-card">
+          <div class="obs-tabs">
+            <div class="tab-group">
+              <button class="tab-btn active" id="tabConsole" data-action="set-tab" data-arg="console"></button>
+              <button class="tab-btn" id="tabHttp" data-action="set-tab" data-arg="http"></button>
+              <button class="tab-btn" id="tabSiem" data-action="set-tab" data-arg="siem"></button>
+              <button class="tab-btn" id="tabConfig" data-action="set-tab" data-arg="config"></button>
+              <button class="tab-btn" id="tabRed" data-action="set-tab" data-arg="red"></button>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-sm" data-action="copy-config" id="btnCopyConfig" style="display:none;">Copy</button>
+              <button class="btn-sm" data-action="reset-demo" id="btnReset"></button>
+              <button class="btn-sm" data-action="clear-console">clear</button>
+            </div>
+          </div>
+          <div class="obs-body" id="obsBody"></div>
+          <div class="cli-bar">
+            <span class="prompt" id="cliPrompt">auditor@sandbox:~$</span>
+            <input id="cliInput" type="text" autocomplete="off" />
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <section class="bottom-grid">
+      <div class="card">
+        <div class="section-title" id="registerTitle"></div>
+        <div id="registerWrap"></div>
+      </div>
+      <div class="card">
+        <div class="section-title" id="roiTitle"></div>
+        <div id="roiWrap"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Client Branding Modal -->
+  <div class="modal-backdrop" id="settingsModal" data-action="backdrop-close">
+    <div class="modal">
+      <h3 id="modalTitle"></h3>
+      <div class="field">
+        <label for="inputClient" id="lblClient"></label>
+        <input id="inputClient" type="text" maxlength="60" />
+      </div>
+      <div class="field">
+        <label for="inputDomain" id="lblDomain"></label>
+        <input id="inputDomain" type="text" maxlength="100" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn-sm" data-action="close-settings" id="btnCancelModal"></button>
+        <button class="btn-sm primary" data-action="save-settings" id="btnSaveModal"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Code & Remediation Studio Modal -->
+  <div class="modal-backdrop" id="studioModal" data-action="backdrop-close">
+    <div class="modal studio">
+      <div class="studio-head">
+        <div>
+          <h3 id="studioTitle" style="margin-bottom:2px;">Code &amp; Remediation Studio</h3>
+          <div id="studioSubtitle" style="font-size:0.8rem;color:var(--muted);"></div>
+        </div>
+        <div class="seg" id="studioStackTabs" role="group" aria-label="Target stack"></div>
+      </div>
+      <div class="studio-body" id="studioBody"></div>
+      <div class="modal-actions" style="justify-content:space-between;flex-wrap:wrap;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn-sm primary" data-action="studio-copy">Copy Code</button>
+          <button class="btn-sm" data-action="studio-download">Download File</button>
+          <button class="btn-sm" data-action="studio-newtab">↗ Open in New Tab</button>
+        </div>
+        <button class="btn-sm" data-action="close-studio">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- JSON Export Preview Modal -->
+  <div class="modal-backdrop" id="jsonModal" data-action="backdrop-close">
+    <div class="modal">
+      <h3 id="jsonModalTitle">Assessment Telemetry JSON</h3>
+      <div class="field">
+        <textarea id="jsonPreview" rows="12" readonly></textarea>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-sm" data-action="close-json" id="btnCloseJson">Close</button>
+        <button class="btn-sm primary" data-action="download-json" id="btnDownloadJson">Download .json</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    'use strict';
+
+    const params = new URLSearchParams(window.location.search);
+
+    function sanitizeDomain(raw) {
+      const cleaned = String(raw || '')
+        .trim()
+        .replace(/^https?:\/\//i, '')
+        .replace(/\/.*$/, '')
+        .replace(/[^a-zA-Z0-9.-]/g, '');
+      return cleaned || 'www.ngn2root.com';
+    }
+
+    function sanitizeLabel(raw, fallback) {
+      const cleaned = String(raw || '').replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 60);
+      return cleaned || fallback;
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    const PROBES = [
+      { id: 'headers', node: 0, mitre: 'T1592.002', cvss: 3.1, control: 'headersOff' },
+      { id: 'discovery', node: 0, mitre: 'T1595.003', cvss: 4.3, control: 'headersOff' },
+      { id: 'alias', node: 1, mitre: 'T1190 / CWE-22', cvss: 7.5, control: 'nginxSlash' },
+      { id: 'session', node: 2, mitre: 'T1552.001', cvss: 8.1, control: 'secretIso' },
+      { id: 'upload', node: 3, mitre: 'T1190 / CWE-434', cvss: 8.8, control: 'uploadLock' },
+      { id: 'host', node: 4, mitre: 'T1068 / T1053', cvss: 9.8, control: 'kernelPatch' }
+    ];
+
+    const CONTROLS = [
+      { id: 'nginxSlash', pkg: 't1' },
+      { id: 'headersOff', pkg: 't1' },
+      { id: 'secretIso', pkg: 't1' },
+      { id: 'uploadLock', pkg: 't2' },
+      { id: 'leastPriv', pkg: 't3' },
+      { id: 'kernelPatch', pkg: 't3' }
+    ];
+
+    const state = {
+      lang: 'en',
+      viewMode: params.get('view') === 'exec' ? 'exec' : 'tech',
+      clientName: sanitizeLabel(params.get('client'), 'Client Security Demo'),
+      domain: sanitizeDomain(params.get('domain')),
+      focusedNode: 1,
+      activeTab: 'console',
+      runningNode: null,
+      demoRunning: false,
+      demoPaused: false,
+      speed: 1,
+      controls: {
+        nginxSlash: false,
+        headersOff: false,
+        secretIso: false,
+        uploadLock: false,
+        leastPriv: false,
+        kernelPatch: false
+      },
+      probeStatus: {
+        headers: 'idle',
+        discovery: 'idle',
+        alias: 'idle',
+        session: 'idle',
+        upload: 'idle',
+        host: 'idle'
+      },
+      consoleLogs: [],
+      siemLogs: [],
+      lastHttp: null,
+      applicability: null,
+      checkingDomain: false,
+      scanModules: {
+        headers: true,
+        tls: true,
+        dns: true,
+        hygiene: true
+      },
+      scanTimeout: 6,
+      savedReports: [],
+      selectedReportId: '',
+      tailoredConfig: '',
+      studioTopic: 'full',
+      studioStack: 'nginx',
+      redPhase: 'all',
+      operatorNotes: {}
+    };
+
+    const TEXT = {
+      en: {
+        sub: (d) => `Interactive Risk & Patching Workbench for ${d} • Safe Local Sandbox`,
+        execBtn: 'Executive (CTO/CEO)',
+        techBtn: 'Technical (DevOps)',
+        demoStart: '▶ Auto-Demo',
+        demoPause: '⏸ Pause',
+        demoResume: '▶ Resume',
+        patchAll: '🛡 Apply All Patches',
+        reset: 'Reset',
+        pipeTitle: 'Architecture & Live Pipeline Status (click any node)',
+        pipeLegend: 'Amber = probing • Red = exposed • Green = protected',
+        probesHead: 'Interactive Audit Probes (run anytime)',
+        controlsHead: 'Live Hardening Controls (Defense-in-Depth)',
+        packagesHead: 'Update Packages (one-click apply)',
+        tabConsole: '1. Process Console',
+        tabHttp: '2. HTTP & Config',
+        tabSiem: '3. SIEM / Blue Team',
+        tabConfig: '4. Nginx Patch (.conf)',
+        tabRed: '5. Red Team Playbook',
+        scanChipLabels: {
+          headers: 'HTTP + Cookies + CORS',
+          tls: 'TLS & Cert Expiry',
+          dns: 'DNS (SPF/DMARC/CAA)',
+          hygiene: 'robots.txt & security.txt'
+        },
+        cliPlaceholder: 'Commands: help, status, probe all, patch all, reset, clear',
+        registerTitle: 'Assessment & Risk Register',
+        roiTitle: 'Business Value & Patching ROI',
+        modalTitle: 'Customize Client Presentation',
+        lblClient: 'Client / Engagement Name',
+        lblDomain: 'Demo Target Domain',
+        cancel: 'Cancel',
+        save: 'Save',
+        kpiRisk: 'Chain Risk (CVSS)',
+        kpiPosture: 'Perimeter Posture',
+        kpiControls: 'Active Controls',
+        kpiBlast: 'Blast Radius',
+        checkerTitle: 'Passive Domain Applicability Check:',
+        checkerPlaceholder: 'Enter an in-scope domain (e.g. www.scantec.pt)',
+        btnCheckDomain: '🔍 Check Domain',
+        btnChecking: '⏳ Checking...',
+        btnImportReport: '📂 Load report.json',
+        on: 'ON',
+        off: 'OFF',
+        nodes: [
+          { num: 'Node 1', name: 'Edge / Nginx', sub: 'Banners & routes' },
+          { num: 'Node 2', name: 'Alias & Secrets', sub: 'location /static' },
+          { num: 'Node 3', name: 'Auth & Session', sub: 'Signing key trust' },
+          { num: 'Node 4', name: 'Upload Runtime', sub: 'Script execution' },
+          { num: 'Node 5', name: 'Host OS & Kernel', sub: 'SUID / Cron / Kernel' }
+        ],
+        probeMeta: {
+          headers: { title: '1. Header & Version Audit', desc: 'Inspect Server, HSTS, CSP, X-Frame-Options' },
+          discovery: { title: '2. Route & /static Discovery', desc: 'Map exposed prefixes and config paths' },
+          alias: { title: '3. Nginx Alias Path-Resolution', desc: 'Test GET /static../.env off-by-slash' },
+          session: { title: '4. Session & Key Integrity Check', desc: 'Check if leaked key enables admin forgery' },
+          upload: { title: '5. Upload Execution Policy', desc: 'Check if /uploads/ executes uploaded scripts' },
+          host: { title: '6. Host Kernel, SUID & Cron Audit', desc: 'Assess privilege escalation exposure to root' }
+        },
+        ctrlMeta: {
+          nginxSlash: { title: 'Trailing Slash on location /static/', hint: 'Eliminates Nginx off-by-slash traversal' },
+          headersOff: { title: 'server_tokens off + Security Headers', hint: 'Hide Nginx version + enforce HSTS & CSP' },
+          secretIso: { title: 'Dotfile Deny & Secret Isolation', hint: 'Move secrets out of web root + rotate keys' },
+          uploadLock: { title: 'Deny Script Execution in /uploads/', hint: 'Static delivery only + strict MIME checks' },
+          leastPriv: { title: 'SUID & Cron Least-Privilege Audit', hint: 'Remove unsafe SUID bits and writable jobs' },
+          kernelPatch: { title: 'Nginx & Linux Kernel LTS Patching', hint: 'Remediate known CVEs & kernel LPE class' }
+        },
+        pkgs: [
+          { id: 't1', title: 'Tier 1: Emergency Hotfix (24h)', desc: 'Fixes Nginx alias slash, dotfiles, headers & .env isolation' },
+          { id: 't2', title: 'Tier 2: App & Upload Hardening (3–5d)', desc: 'Locks down upload execution & session integrity' },
+          { id: 't3', title: 'Tier 3: OS Patching & Monitoring SLA', desc: 'Ongoing kernel/Nginx LTS patching & monthly verification' }
+        ],
+        statuses: { idle: 'READY', exposed: 'EXPOSED', protected: 'PROTECTED' }
+      }
+    };
+
+    function t(key) { return TEXT[state.lang][key]; }
+
+    function nowTime() {
+      return new Date().toTimeString().slice(0, 8);
+    }
+
+    function pushConsole(msg, cls = 'log-info') {
+      state.consoleLogs.push({ ts: nowTime(), msg, cls });
+      if (state.consoleLogs.length > 150) state.consoleLogs.shift();
+    }
+
+    function pushSiem(level, rule, msg) {
+      state.siemLogs.push({ ts: nowTime(), level, rule, msg });
+      if (state.siemLogs.length > 120) state.siemLogs.shift();
+    }
+
+    function activeControlCount() {
+      return Object.values(state.controls).filter(Boolean).length;
+    }
+
+    function computeMetrics() {
+      const c = state.controls;
+      const count = activeControlCount();
+      const exposedProbes = PROBES.filter(p => state.probeStatus[p.id] === 'exposed');
+      let maxCvss = 0;
+      if (count === 6) {
+        maxCvss = 0.0;
+      } else if (exposedProbes.length) {
+        maxCvss = Math.max(...exposedProbes.map(p => p.cvss));
+      } else {
+        if (!c.kernelPatch || !c.leastPriv) maxCvss = Math.max(maxCvss, 9.8);
+        if (!c.uploadLock) maxCvss = Math.max(maxCvss, 8.8);
+        if (!c.nginxSlash || !c.secretIso) maxCvss = Math.max(maxCvss, 7.5);
+        if (!c.headersOff) maxCvss = Math.max(maxCvss, 4.3);
+      }
+
+      let riskBadge = { text: 'CRITICAL', cls: 'crit', kpiCls: 'crit' };
+      if (maxCvss === 0) riskBadge = { text: 'HARDENED', cls: 'safe', kpiCls: 'safe' };
+      else if (maxCvss < 5) riskBadge = { text: 'MEDIUM', cls: 'warn', kpiCls: 'med' };
+      else if (maxCvss < 8.5) riskBadge = { text: 'HIGH', cls: 'crit', kpiCls: 'high' };
+
+      let blast = 'External Edge';
+      if (count === 6) blast = 'Contained (0)';
+      else if (state.probeStatus.host === 'exposed') blast = 'ROOT (Full Host)';
+      else if (state.probeStatus.upload === 'exposed') blast = 'App Runtime (www-data)';
+      else if (state.probeStatus.alias === 'exposed' || state.probeStatus.session === 'exposed') blast = 'Secrets + Admin';
+
+      const posture = count === 6
+        ? 'Hardened'
+        : count >= 3
+          ? 'Partial'
+          : 'Exposed';
+
+      return { maxCvss: maxCvss.toFixed(1), count, riskBadge, blast, posture };
+    }
+
+    function evaluateProbe(probeId) {
+      const c = state.controls;
+      const d = state.domain;
+
+      if (probeId === 'headers') {
+        const safe = c.headersOff;
+        state.probeStatus.headers = safe ? 'protected' : 'exposed';
+        state.lastHttp = {
+          probe: probeId,
+          request: `HEAD / HTTP/1.1\nHost: ${d}\nUser-Agent: ScopeScan-Auditor/2.6`,
+          response: safe
+            ? `HTTP/1.1 200 OK\nServer: nginx\nStrict-Transport-Security: max-age=31536000\nContent-Security-Policy: default-src 'self'\nX-Frame-Options: DENY`
+            : `HTTP/1.1 200 OK\nServer: nginx/1.18.0 (Ubuntu)\nX-Powered-By: LegacyApp/2.1\n# Missing HSTS / CSP / X-Frame-Options`,
+          rule: safe ? 'server_tokens off; add_header ... always;' : 'server_tokens on; (default)'
+        };
+        if (safe) {
+          pushConsole(`[PASS] headers: Server version hidden, CSP & HSTS enforced.`, 'log-ok');
+          pushSiem('INFO', 'EDGE-HEADERS', `Hardened HTTP headers verified on ${d}`);
+        } else {
+          pushConsole(`[WARN] headers: Exposed banner "nginx/1.18.0" + missing security headers.`, 'log-warn');
+          pushSiem('LOW', 'T1592.002', `Recon fingerprint served: nginx/1.18.0 on ${d}`);
+        }
+      } else if (probeId === 'discovery') {
+        const safe = c.nginxSlash && c.secretIso;
+        state.probeStatus.discovery = safe ? 'protected' : 'exposed';
+        state.lastHttp = {
+          probe: probeId,
+          request: `GET /static HTTP/1.1\nHost: ${d}`,
+          response: safe
+            ? `HTTP/1.1 301 Moved Permanently\nLocation: /static/\n# /.env and /.git/ return 403 Forbidden`
+            : `HTTP/1.1 301 Moved Permanently\n# /static matched prefix without trailing slash\n# /admin/login -> 200 OK`,
+          rule: safe ? 'location ~ /\\. { deny all; } + location /static/' : 'location /static { alias /var/www/app/static/; }'
+        };
+        if (safe) {
+          pushConsole(`[PASS] discovery: Dotfiles blocked (403) and /static/ normalized.`, 'log-ok');
+          pushSiem('INFO', 'T1595.003', `Dotfile enumeration blocked with HTTP 403`);
+        } else {
+          pushConsole(`[FINDING] discovery: Found /static prefix candidate for off-by-slash check.`, 'log-warn');
+          pushSiem('MEDIUM', 'T1595.003', `Path discovery probe hit /static & /admin/login`);
+        }
+      } else if (probeId === 'alias') {
+        state.focusedNode = 1;
+        const safe = c.nginxSlash || c.secretIso;
+        state.probeStatus.alias = safe ? 'protected' : 'exposed';
+        state.lastHttp = {
+          probe: probeId,
+          request: `GET /static../.env HTTP/1.1\nHost: ${d}`,
+          response: safe
+            ? `HTTP/1.1 404 Not Found\nServer: nginx\nContent-Length: 146`
+            : `HTTP/1.1 200 OK\nContent-Type: text/plain\n\nAPP_ENV=production\nAPP_SECRET_KEY=demo_9f8c2a1b_SIMULATED\nDB_PASSWORD=DemoP@ss_ReplaceMe_2026!`,
+          rule: c.nginxSlash
+            ? 'location /static/ { alias /var/www/app/static/; }'
+            : 'location /static { alias /var/www/app/static/; }  # OFF-BY-SLASH'
+        };
+        if (safe) {
+          pushConsole(`[BLOCKED] alias: GET /static../.env -> 404 Not Found. Secret leak prevented.`, 'log-ok');
+          pushSiem('INFO', 'WAF-CWE22', `Blocked path traversal attempt /static../.env (HTTP 404)`);
+        } else {
+          pushConsole(`[CRITICAL] alias: GET /static../.env -> 200 OK! Simulated .env leaked.`, 'log-err');
+          pushSiem('CRITICAL', 'T1190 / CWE-22', `ALERT: Out-of-root file read /var/www/app/.env via /static../.env`);
+        }
+      } else if (probeId === 'session') {
+        state.focusedNode = 2;
+        const safe = (c.nginxSlash || c.secretIso) && c.secretIso;
+        state.probeStatus.session = safe ? 'protected' : 'exposed';
+        state.lastHttp = {
+          probe: probeId,
+          request: `GET /admin/status HTTP/1.1\nHost: ${d}\nCookie: session=simulated_check`,
+          response: safe
+            ? `HTTP/1.1 401 Unauthorized\nX-Auth-Status: Signature invalid (rotated isolated secret)`
+            : `HTTP/1.1 200 OK\nX-Auth-Status: Accepted (signing key exposed in .env)`,
+          rule: safe ? 'Rotated secret in KMS/env + short TTL + MFA' : 'Static APP_SECRET_KEY in readable .env'
+        };
+        if (safe) {
+          pushConsole(`[BLOCKED] session: Signing key isolated & rotated; forged cookies rejected (401).`, 'log-ok');
+          pushSiem('INFO', 'AUTH-GUARD', `Rejected unsigned/stale admin session token (HTTP 401)`);
+        } else {
+          pushConsole(`[HIGH] session: Exposed APP_SECRET_KEY allows admin session validation bypass.`, 'log-err');
+          pushSiem('HIGH', 'T1552.001', `ALERT: Admin session validated using exposed application secret`);
+        }
+      } else if (probeId === 'upload') {
+        state.focusedNode = 3;
+        const safe = c.uploadLock;
+        state.probeStatus.upload = safe ? 'protected' : 'exposed';
+        state.lastHttp = {
+          probe: probeId,
+          request: `GET /uploads/healthcheck.php HTTP/1.1\nHost: ${d}`,
+          response: safe
+            ? `HTTP/1.1 403 Forbidden\nX-Upload-Policy: Static MIME only; script handler disabled`
+            : `HTTP/1.1 200 OK\nX-Runtime-User: www-data (script handler active in /uploads/)`,
+          rule: safe
+            ? 'location ^~ /uploads/ { location ~ \\.php$ { deny all; } }'
+            : 'location ~ \\.php$ { fastcgi_pass unix:/run/php-fpm.sock; }'
+        };
+        if (safe) {
+          pushConsole(`[BLOCKED] upload: Script execution disabled in /uploads/ (403 Forbidden).`, 'log-ok');
+          pushSiem('INFO', 'UPLOAD-LOCK', `Blocked script handler invocation under /uploads/`);
+        } else {
+          pushConsole(`[HIGH] upload: /uploads/ permits dynamic script execution under www-data.`, 'log-err');
+          pushSiem('CRITICAL', 'T1190 / CWE-434', `ALERT: Dynamic handler invoked from writable /uploads/ path`);
+        }
+      } else if (probeId === 'host') {
+        state.focusedNode = 4;
+        const safe = c.kernelPatch && c.leastPriv;
+        state.probeStatus.host = safe ? 'protected' : 'exposed';
+        state.lastHttp = {
+          probe: probeId,
+          request: `LOCAL-AUDIT host://${d} (kernel + SUID + cron posture)`,
+          response: safe
+            ? `Kernel: 6.8.12-lts (patched)\nSUID audit: clean\nCron perms: root-only 0700`
+            : `Kernel: 5.15.0-25-generic (unpatched CVE class)\nSUID: /usr/bin/find (risky)\nCron: writable script detected`,
+          rule: safe ? 'Unattended security upgrades + least-privilege hardening' : 'Legacy kernel + permissive SUID/cron'
+        };
+        if (safe) {
+          pushConsole(`[BLOCKED] host: Kernel LTS patched & SUID/Cron locked down. Root escalation blocked.`, 'log-ok');
+          pushSiem('INFO', 'HOST-HARDENING', `Kernel LTS & least-privilege baseline verified`);
+        } else {
+          pushConsole(`[CRITICAL] host: Unpatched kernel / unsafe SUID & Cron allow escalation to ROOT.`, 'log-err');
+          pushSiem('CRITICAL', 'T1068 / T1053', `ALERT: Host privilege-escalation vector confirmed in audit simulation`);
+        }
+      }
+    }
+
+    function runProbe(probeId) {
+      const probe = PROBES.find(p => p.id === probeId);
+      if (!probe) return;
+      state.runningNode = probe.node;
+      state.focusedNode = probe.node;
+      renderPipeline();
+      evaluateProbe(probeId);
+      setTimeout(() => {
+        state.runningNode = null;
+        renderAll();
+      }, 220);
+    }
+
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+    async function runAutoDemo() {
+      if (state.demoRunning) {
+        state.demoPaused = !state.demoPaused;
+        renderTopBar();
+        return;
+      }
+      state.demoRunning = true;
+      state.demoPaused = false;
+      resetDemo(true);
+      pushConsole('=== [AUTO-DEMO] Starting full risk assessment simulation ===', 'log-warn');
+      renderAll();
+
+      for (const p of PROBES) {
+        while (state.demoPaused && state.demoRunning) {
+          await sleep(150);
+        }
+        if (!state.demoRunning) break;
+        state.runningNode = p.node;
+        state.focusedNode = p.node;
+        renderPipeline();
+        renderVisualizer();
+        await sleep(Math.round(700 / state.speed));
+        if (!state.demoRunning) break;
+        evaluateProbe(p.id);
+        state.runningNode = null;
+        renderAll();
+        await sleep(Math.round(350 / state.speed));
+      }
+
+      if (state.demoRunning) {
+        pushConsole('=== [SUMMARY] Full cascade observed. Click "Apply All Patches" to verify remediation. ===', 'log-err');
+      }
+      state.demoRunning = false;
+      state.demoPaused = false;
+      state.runningNode = null;
+      renderAll();
+    }
+
+    async function applyAllPatchesAndVerify() {
+      state.demoRunning = false;
+      state.demoPaused = false;
+      Object.keys(state.controls).forEach(k => state.controls[k] = true);
+      pushConsole('=== [HARDENING] Applying all 6 security controls & re-running probes ===', 'log-ok');
+      renderAll();
+
+      for (const p of PROBES) {
+        state.runningNode = p.node;
+        state.focusedNode = p.node;
+        renderPipeline();
+        await sleep(Math.round(320 / state.speed));
+        evaluateProbe(p.id);
+        state.runningNode = null;
+        renderAll();
+      }
+      pushConsole('=== [VERIFIED] All 6 checks PROTECTED. Chain risk dropped to CVSS 0.0 ===', 'log-ok');
+    }
+
+    function resetDemo(silent = false) {
+      state.demoRunning = false;
+      state.demoPaused = false;
+      state.runningNode = null;
+      Object.keys(state.controls).forEach(k => state.controls[k] = false);
+      Object.keys(state.probeStatus).forEach(k => state.probeStatus[k] = 'idle');
+      state.lastHttp = null;
+      if (!silent) {
+        state.consoleLogs = [];
+        state.siemLogs = [];
+        pushConsole('Sandbox reset to baseline unpatched posture.', 'log-dim');
+      }
+      renderAll();
+    }
+
+    function toggleControl(ctrlId) {
+      if (!(ctrlId in state.controls)) return;
+      state.controls[ctrlId] = !state.controls[ctrlId];
+      const val = state.controls[ctrlId];
+      pushConsole(`[CONTROL] ${ctrlId} -> ${val ? 'ENABLED' : 'DISABLED'}`, val ? 'log-ok' : 'log-warn');
+      PROBES.filter(p => p.control === ctrlId || state.probeStatus[p.id] !== 'idle').forEach(p => {
+        if (state.probeStatus[p.id] !== 'idle' || p.control === ctrlId) {
+          evaluateProbe(p.id);
+        }
+      });
+      renderAll();
+    }
+
+    function applyPackage(pkgId) {
+      const group = CONTROLS.filter(c => c.pkg === pkgId);
+      const allOn = group.every(c => state.controls[c.id]);
+      const next = !allOn;
+      group.forEach(c => { state.controls[c.id] = next; });
+      pushConsole(`[PACKAGE ${pkgId.toUpperCase()}] ${next ? 'Applied' : 'Removed'}`, next ? 'log-ok' : 'log-warn');
+      PROBES.forEach(p => evaluateProbe(p.id));
+      renderAll();
+    }
+
+    function buildTelemetryExport() {
+      const m = computeMetrics();
+      return {
+        tool: 'Nginx2Root Client Security Workbench',
+        mode: 'offline-safe-simulation',
+        client: state.clientName,
+        target_domain: state.domain,
+        metrics: {
+          cvss: Number(m.maxCvss),
+          posture: m.posture,
+          active_controls: `${m.count}/6`,
+          blast_radius: m.blast
+        },
+        controls: state.controls,
+        probe_results: state.probeStatus,
+        siem_events: state.siemLogs.slice(-20)
+      };
+    }
+
+    function renderTopBar() {
+      document.getElementById('hdrClient').textContent = state.clientName;
+      document.getElementById('hdrSub').textContent = I18N_SUB();
+      document.getElementById('btnViewExec').textContent = t('execBtn');
+      document.getElementById('btnViewTech').textContent = t('techBtn');
+      document.getElementById('btnViewExec').className = state.viewMode === 'exec' ? 'active' : '';
+      document.getElementById('btnViewTech').className = state.viewMode === 'tech' ? 'active' : '';
+      document.getElementById('btnAutoDemo').textContent = state.demoRunning
+        ? (state.demoPaused ? t('demoResume') : t('demoPause'))
+        : t('demoStart');
+      document.getElementById('btnSpeed').textContent = `${state.speed}x`;
+      document.getElementById('btnPatchAll').textContent = t('patchAll');
+      document.getElementById('btnReset').textContent = t('reset');
+      document.getElementById('tabConsole').textContent = t('tabConsole');
+      document.getElementById('tabHttp').textContent = t('tabHttp');
+      document.getElementById('tabSiem').textContent = t('tabSiem');
+      document.getElementById('tabConfig').textContent = t('tabConfig');
+      document.getElementById('tabRed').textContent = t('tabRed');
+      document.getElementById('tabConsole').className = `tab-btn ${state.activeTab === 'console' ? 'active' : ''}`;
+      document.getElementById('tabHttp').className = `tab-btn ${state.activeTab === 'http' ? 'active' : ''}`;
+      document.getElementById('tabSiem').className = `tab-btn ${state.activeTab === 'siem' ? 'active' : ''}`;
+      document.getElementById('tabConfig').className = `tab-btn ${state.activeTab === 'config' ? 'active' : ''}`;
+      document.getElementById('tabRed').className = `tab-btn ${state.activeTab === 'red' ? 'active' : ''}`;
+      document.getElementById('btnCopyConfig').style.display = state.activeTab === 'config' ? 'inline-block' : 'none';
+      document.getElementById('btnScanTimeout').textContent = `Timeout: ${state.scanTimeout}s`;
+      const chipLabels = t('scanChipLabels');
+      document.getElementById('scanModuleChips').innerHTML = Object.keys(state.scanModules)
+        .map(key => {
+          const on = state.scanModules[key];
+          return `<button class="mod-chip ${on ? 'on' : ''}" data-action="toggle-scan-mod" data-arg="${key}">${on ? '✓ ' : ''}${escapeHtml(chipLabels[key])}</button>`;
+        })
+        .join('');
+      const repSel = document.getElementById('savedReportSelect');
+      if (state.savedReports.length) {
+        repSel.style.display = 'inline-block';
+        const placeholder = '— Load saved ScopeScan report —';
+        repSel.innerHTML = `<option value="">${escapeHtml(placeholder)}</option>` + state.savedReports
+          .map(r => `<option value="${escapeHtml(r.run_id)}"${state.selectedReportId === r.run_id ? ' selected' : ''}>${escapeHtml(r.target)} (${escapeHtml(r.profile || 'scan')}, ${r.findings_count} findings)</option>`)
+          .join('');
+      } else {
+        repSel.style.display = 'none';
+      }
+      document.getElementById('cliInput').placeholder = t('cliPlaceholder');
+      document.getElementById('checkerTitle').textContent = t('checkerTitle');
+      const chkIn = document.getElementById('checkDomainInput');
+      chkIn.placeholder = t('checkerPlaceholder');
+      if (!chkIn.value) chkIn.value = state.domain;
+      document.getElementById('btnCheckDomain').textContent = state.checkingDomain ? t('btnChecking') : t('btnCheckDomain');
+      document.getElementById('btnImportReport').textContent = t('btnImportReport');
+
+      const promptEl = document.getElementById('cliPrompt');
+      const hasExposed = Object.values(state.probeStatus).includes('exposed');
+      promptEl.textContent = `auditor@${state.domain}:~$`;
+      promptEl.className = hasExposed ? 'prompt exposed' : 'prompt';
+    }
+
+    function I18N_SUB() {
+      return TEXT[state.lang].sub(state.domain);
+    }
+
+    function renderKPIs() {
+      const m = computeMetrics();
+      const pct = Math.round((m.count / 6) * 100);
+      const postureCls = m.count === 6 ? 'safe' : m.count >= 3 ? 'med' : 'crit';
+      const blastCls = m.count === 6 ? 'safe' : state.probeStatus.host === 'exposed' ? 'crit' : 'high';
+
+      document.getElementById('kpiStrip').innerHTML = `
+        <div class="kpi ${m.riskBadge.kpiCls}">
+          <div class="kpi-label">${escapeHtml(t('kpiRisk'))}</div>
+          <div class="kpi-val">${m.maxCvss} <span class="pill ${m.riskBadge.cls}">${escapeHtml(m.riskBadge.text)}</span></div>
+          <div class="kpi-sub">Target post-patch score: 0.0</div>
+        </div>
+        <div class="kpi ${postureCls}">
+          <div class="kpi-label">${escapeHtml(t('kpiPosture'))}</div>
+          <div class="kpi-val">${escapeHtml(m.posture)}</div>
+          <div class="kpi-sub">${escapeHtml(state.domain)}</div>
+        </div>
+        <div class="kpi ${pct === 100 ? 'safe' : pct >= 50 ? 'med' : 'high'}">
+          <div class="kpi-label">${escapeHtml(t('kpiControls'))}</div>
+          <div class="kpi-val">${m.count}/6 <span class="pill ${pct === 100 ? 'safe' : 'warn'}">${pct}%</span></div>
+          <div class="mini-bar"><div class="mini-bar-fill" style="width:${pct}%"></div></div>
+        </div>
+        <div class="kpi ${blastCls}">
+          <div class="kpi-label">${escapeHtml(t('kpiBlast'))}</div>
+          <div class="kpi-val" style="font-size:1.05rem;">${escapeHtml(m.blast)}</div>
+          <div class="kpi-sub">Contained via layered controls</div>
+        </div>
+      `;
+    }
+
+    function nodeStatus(nodeIdx) {
+      const nodeProbes = PROBES.filter(p => p.node === nodeIdx);
+      if (state.runningNode === nodeIdx) return 'running';
+      if (nodeProbes.some(p => state.probeStatus[p.id] === 'exposed')) return 'exposed';
+      if (nodeProbes.every(p => state.probeStatus[p.id] === 'protected')) return 'protected';
+      return 'idle';
+    }
+
+    function renderPipeline() {
+      document.getElementById('pipeTitle').textContent = t('pipeTitle');
+      document.getElementById('pipeLegend').textContent = t('pipeLegend');
+      const nodes = t('nodes');
+      const stLabels = t('statuses');
+
+      document.getElementById('pipelineGrid').innerHTML = nodes.map((n, idx) => {
+        const st = nodeStatus(idx);
+        const pillCls = st === 'exposed' ? 'crit' : st === 'protected' ? 'safe' : st === 'running' ? 'warn' : 'info';
+        const pillTxt = st === 'running' ? 'RUNNING' : stLabels[st];
+        const cls = ['pipe-node'];
+        if (state.focusedNode === idx) cls.push('focused');
+        if (st !== 'idle') cls.push(st);
+        return `
+          <button class="${cls.join(' ')}" data-action="focus-node" data-arg="${idx}">
+            <div class="pipe-top">
+              <span>${escapeHtml(n.num)}</span>
+              <span class="pill ${pillCls}">${escapeHtml(pillTxt)}</span>
+            </div>
+            <div class="pipe-name">${escapeHtml(n.name)}</div>
+            <div class="pipe-sub">${escapeHtml(n.sub)}</div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderLeftMenu() {
+      const pm = t('probeMeta');
+      const cm = t('ctrlMeta');
+      const pkgs = t('pkgs');
+      const stLabels = t('statuses');
+
+      const probesHtml = PROBES.map(p => {
+        const st = state.probeStatus[p.id];
+        const badgeCls = st === 'exposed' ? 'crit' : st === 'protected' ? 'safe' : 'info';
+        const activeCls = state.focusedNode === p.node ? 'active' : '';
+        return `
+          <div class="probe-item">
+            <button class="probe-btn ${activeCls}" data-action="run-probe" data-arg="${p.id}">
+              <div>
+                <div class="probe-title">${escapeHtml(pm[p.id].title)}</div>
+                <div class="probe-desc">${escapeHtml(pm[p.id].desc)}</div>
+              </div>
+              <span class="pill ${badgeCls}">${escapeHtml(stLabels[st])}</span>
+            </button>
+            <button class="probe-code-btn" data-action="open-studio" data-arg="${p.id}" title="Generate remediation code &amp; docs">&lt;/&gt;</button>
+          </div>
+        `;
+      }).join('');
+
+      const controlsHtml = CONTROLS.map(c => {
+        const on = state.controls[c.id];
+        return `
+          <div class="ctrl-row">
+            <label>
+              <span>${escapeHtml(cm[c.id].title)}</span>
+              <span class="ctrl-hint">${escapeHtml(cm[c.id].hint)}</span>
+            </label>
+            <button class="switch-btn ${on ? 'on' : 'off'}" data-action="toggle-control" data-arg="${c.id}">
+              ${escapeHtml(on ? t('on') : t('off'))}
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      const pkgsHtml = pkgs.map(pkg => {
+        const group = CONTROLS.filter(c => c.pkg === pkg.id);
+        const active = group.every(c => state.controls[c.id]);
+        return `
+          <button class="pkg-card ${active ? 'active' : ''}" data-action="apply-package" data-arg="${pkg.id}">
+            <div class="pkg-top">
+              <span>${escapeHtml(pkg.title)}</span>
+              <span class="pill ${active ? 'safe' : 'info'}">${active ? 'APPLIED' : 'SELECT'}</span>
+            </div>
+            <div class="pkg-sub">${escapeHtml(pkg.desc)}</div>
+          </button>
+        `;
+      }).join('');
+
+      document.getElementById('leftMenu').innerHTML = `
+        <div class="menu-group">
+          <div class="menu-group-head">
+            <span class="section-title">${escapeHtml(t('probesHead'))}</span>
+          </div>
+          <div class="probe-list">${probesHtml}</div>
+        </div>
+        <div class="menu-group">
+          <div class="menu-group-head">
+            <span class="section-title">${escapeHtml(t('controlsHead'))}</span>
+          </div>
+          <div class="controls-list">${controlsHtml}</div>
+        </div>
+        <div class="menu-group">
+          <div class="menu-group-head">
+            <span class="section-title">${escapeHtml(t('packagesHead'))}</span>
+          </div>
+          <div class="pkg-stack">${pkgsHtml}</div>
+        </div>
+      `;
+    }
+
+    function renderVisualizer() {
+      const isExec = state.viewMode === 'exec';
+      const fixedSlash = state.controls.nginxSlash || state.controls.secretIso;
+      const d = escapeHtml(state.domain);
+
+      const box1 = `/static../.env`;
+      const box2 = state.controls.nginxSlash ? `location /static/` : `location /static`;
+      const box3 = fixedSlash ? `404 Not Found` : `/var/www/app/.env`;
+      const box4 = fixedSlash ? `BLOCKED (Safe)` : `SECRET LEAK`;
+
+      document.getElementById('visualizerCard').innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div class="section-title" style="margin:0;">
+            Nginx Path-Resolution Visualizer (Before / After)
+          </div>
+          <button class="btn-sm primary" data-action="run-probe" data-arg="alias">
+            Test /static../.env
+          </button>
+        </div>
+
+        <div class="resolver-steps">
+          <div class="res-box">
+            <div class="lbl">1. URI (${d})</div>
+            <div>${escapeHtml(box1)}</div>
+          </div>
+          <div class="res-box ${state.controls.nginxSlash ? 'good' : 'bad'}">
+            <div class="lbl">2. Matched Rule</div>
+            <div>${escapeHtml(box2)}</div>
+          </div>
+          <div class="res-box ${fixedSlash ? 'good' : 'bad'}">
+            <div class="lbl">3. Resolved Path</div>
+            <div>${escapeHtml(box3)}</div>
+          </div>
+          <div class="res-box ${fixedSlash ? 'good' : 'bad'}">
+            <div class="lbl">4. Verdict</div>
+            <div>${escapeHtml(box4)}</div>
+          </div>
+        </div>
+
+        ${isExec ? `
+          <div class="exec-box ${fixedSlash ? 'safe' : 'danger'}" style="margin-top:4px;">
+            <div class="exec-box-title">Why One Config Fix Needs Layered Patching</div>
+            <ul class="exec-list">
+              <li>A missing trailing <code>/</code> in Nginx exposes <code>.env</code> and application secrets.</li>
+              <li>Remediation packages harden config, uploads, secrets, and Linux kernel together.</li>
+            </ul>
+          </div>
+        ` : `
+          <div class="diff-grid">
+            <div class="diff-pane bad">
+              <div class="diff-head"><span>BEFORE (VULNERABLE)</span><span>✗</span></div>
+              <div class="diff-code">location <span class="hl-bad">/static</span> {
+    alias /var/www/app/static/;
+}</div>
+            </div>
+            <div class="diff-pane good">
+              <div class="diff-head"><span>AFTER (HARDENED)</span><span>✓</span></div>
+              <div class="diff-code">location <span class="hl-good">/static/</span> {
+    alias /var/www/app/static/;
+}
+location ~ /\\. { deny all; }</div>
+            </div>
+          </div>
+        `}
+      `;
+    }
+
+    function getOperatorNote(domain) {
+      if (domain in state.operatorNotes) return state.operatorNotes[domain];
+      try {
+        const stored = window.localStorage.getItem(`scopescan_rt_notes_${domain}`);
+        if (stored !== null) {
+          state.operatorNotes[domain] = stored;
+          return stored;
+        }
+      } catch (_err) {
+        // Storage unavailable in restricted context
+      }
+      return '';
+    }
+
+    function saveOperatorNote(domain, text) {
+      state.operatorNotes[domain] = text;
+      try {
+        window.localStorage.setItem(`scopescan_rt_notes_${domain}`, text);
+      } catch (_err) {
+        // Storage unavailable
+      }
+    }
+
+    function buildAdaptiveRedPlaybook() {
+      const d = state.domain;
+      const app = state.applicability || {};
+      const server = app.server || 'nginx (assumed)';
+      const isOpenResty = /openresty/i.test(server);
+      const isCdn = Boolean(app.cdn_detected);
+      const missingHdrs = app.missing_headers || [];
+      const addrs = (app.addresses || []).join(', ') || 'resolve in scope';
+      const scheme = app.https_ok === false ? 'http' : 'https';
+
+      const stackNote = isOpenResty
+        ? 'OpenResty detected (Nginx core + LuaJIT): audit Nginx location/alias trailing slashes, Lua content_by_lua blocks, and shared dict isolation.'
+        : isCdn
+          ? `Managed CDN/WAF (${app.cdn_detected}) detected: verify direct origin exposure via DNS history/TLS SANs and test whether origin accepts direct bypass connections.`
+          : /nginx|tengine/i.test(server)
+            ? 'Nginx-family edge detected: prioritize off-by-slash alias checks, dotfile blocks, and upstream FastCGI/proxy path normalization.'
+            : `Detected Server='${server}': verify reverse-proxy chain, header stripping, and upstream framework routing rules.`;
+
+      return [
+        {
+          id: 'recon',
+          phase: 'recon',
+          badge: 'PTES-1 • T1592 / T1595',
+          title: `1. Authorized Recon & ScopeScan Launch (${d})`,
+          note: `${stackNote} Resolved IP(s): ${addrs}.`,
+          snippet: `# Authorized ScopeScan runs tailored for ${d}\nscope-scan ${d} --team red --profile standard --transport direct --scope scope.txt\n# Over Tor/oniux namespace (compare WAF/origin behavior):\nscope-scan ${d} --team purple --profile quick --transport oniux --scope scope.txt\n# Quick passive header & TLS inspection:\ncurl -sI ${scheme}://${d} && openssl s_client -connect ${d}:443 -servername ${d} </dev/null 2>/dev/null | openssl x509 -noout -dates -subject`,
+          check: 'Verify exact target is in scope.txt, capture baseline headers, TLS expiry, and open TCP surface.'
+        },
+        {
+          id: 'edge',
+          phase: 'edge',
+          badge: 'WSTG-CONF-05 • T1190 / CWE-22',
+          title: '2. Edge Config, Alias & Dotfile Verification',
+          note: missingHdrs.length
+            ? `Live passive check flagged ${missingHdrs.length} missing security header(s): ${missingHdrs.join(', ')}. Validate alias & dotfile controls on authorized endpoints.`
+            : 'Verify location/alias trailing-slash alignment, autoindex posture, and dotfile denial rules in staging/authorized scope.',
+          snippet: `# Non-destructive authorized verification (expect 404/403 when hardened)\ncurl -sI --path-as-is ${scheme}://${d}/static../.env\ncurl -sI ${scheme}://${d}/.env\ncurl -sI ${scheme}://${d}/.git/HEAD\ncurl -s ${scheme}://${d}/robots.txt | head -n 30`,
+          check: 'Hardened target must return HTTP 403/404 with zero sensitive config leakage and no directory listing.'
+        },
+        {
+          id: 'app',
+          phase: 'app',
+          badge: 'WSTG-SESS-02 • T1552 / CWE-434',
+          title: '3. Auth, Session Cookie & Upload Boundary Review',
+          note: 'Assess cookie attributes (Secure, HttpOnly, SameSite), CORS trust boundaries, secret storage outside web root, and static-only upload handling.',
+          snippet: `# Inspect Set-Cookie & CORS headers passively\ncurl -sI -H "Origin: https://audit.invalid" ${scheme}://${d} | grep -iE 'set-cookie|access-control|strict-transport|content-security'\n# Verify upload directories reject dynamic script execution (expect 403/404)\ncurl -sI ${scheme}://${d}/uploads/healthcheck.php`,
+          check: 'Session cookies require Secure+HttpOnly+SameSite; /uploads/ must enforce nosniff and deny script handlers.'
+        },
+        {
+          id: 'host',
+          phase: 'host',
+          badge: 'CIS Linux • T1068 / T1053',
+          title: '4. Authorized Host Privilege & Patch Audit (Internal / Staging)',
+          note: 'During authorized white-box / internal review, audit kernel LTS patch level, SUID inventory, cron permissions, and service sandboxing.',
+          snippet: `# Authorized host hygiene & privilege boundary audit\nuname -a && nginx -V 2>&1 | head -n 2\nfind / -perm -4000 -type f 2>/dev/null | sort\nls -la /etc/cron.d /etc/crontab /var/www/app 2>/dev/null\nsystemd-analyze security nginx.service 2>/dev/null | tail -n 15`,
+          check: 'Confirm LTS kernel patching, minimal SUID footprint, root-only 0700 cron scripts, and non-root service user.'
+        }
+      ];
+    }
+
+    function renderRedPlaybook() {
+      const items = buildAdaptiveRedPlaybook();
+      const filtered = state.redPhase === 'all' ? items : items.filter(i => i.phase === state.redPhase);
+      const phases = [
+        { id: 'all', label: 'All Phases' },
+        { id: 'recon', label: '1. Recon' },
+        { id: 'edge', label: '2. Edge/Nginx' },
+        { id: 'app', label: '3. Auth/App' },
+        { id: 'host', label: '4. Host Audit' }
+      ];
+      const filtersHtml = phases.map(p => `
+        <button class="rt-chip ${state.redPhase === p.id ? 'active' : ''}" data-action="red-phase" data-arg="${p.id}">${escapeHtml(p.label)}</button>
+      `).join('');
+
+      const cardsHtml = filtered.map(item => `
+        <div class="rt-section">
+          <div class="rt-head">
+            <span class="rt-title">${escapeHtml(item.title)}</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <span class="pill crit">${escapeHtml(item.badge)}</span>
+              <button class="btn-sm" data-action="copy-rt-snippet" data-arg="${item.id}">Copy</button>
+            </div>
+          </div>
+          <div style="font-size:0.75rem;color:#cbd5e1;">${escapeHtml(item.note)}</div>
+          <div class="rt-code">${escapeHtml(item.snippet)}</div>
+          <div style="font-size:0.72rem;color:#86efac;"><strong>Validation Target:</strong> ${escapeHtml(item.check)}</div>
+        </div>
+      `).join('');
+
+      const noteText = getOperatorNote(state.domain);
+      return `
+        <div class="rt-grid">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="rt-filters" style="margin:0;">${filtersHtml}</div>
+            <span style="font-size:0.7rem;color:var(--muted);">Authorized Scope Playbook • Target: ${escapeHtml(state.domain)}</span>
+          </div>
+          ${cardsHtml}
+          <div class="rt-section">
+            <div class="rt-head">
+              <span class="rt-title" style="color:#bae6fd;">Operator Field Notes (${escapeHtml(state.domain)})</span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn-sm" data-action="insert-rt-summary">+ Insert Live Telemetry</button>
+                <button class="btn-sm primary" data-action="export-rt-notes">Export Notes (.md)</button>
+              </div>
+            </div>
+            <textarea class="rt-note-area" id="rtNotesArea" placeholder="Record authorized engagement observations, evidence references, and validation outcomes for ${escapeHtml(state.domain)}...">${escapeHtml(noteText)}</textarea>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderObservability() {
+      const body = document.getElementById('obsBody');
+      if (state.activeTab === 'console') {
+        if (!state.consoleLogs.length) {
+          body.innerHTML = `<div class="log-dim">Console ready. Click any probe on the left or "Auto-Demo".</div>`;
+        } else {
+          body.innerHTML = state.consoleLogs
+            .map(item => `<div class="${item.cls}">[${escapeHtml(item.ts)}] ${escapeHtml(item.msg)}</div>`)
+            .join('');
+        }
+      } else if (state.activeTab === 'http') {
+        if (!state.lastHttp) {
+          body.innerHTML = `<div class="log-dim">Run any probe on the left to inspect the simulated HTTP request, response, and config rule.</div>`;
+        } else {
+          const h = state.lastHttp;
+          body.innerHTML = [
+            `<div class="log-cmd">--- SIMULATED REQUEST (${escapeHtml(h.probe)}) ---</div>`,
+            `<div class="log-info">${escapeHtml(h.request)}</div>`,
+            `<div class="log-cmd">--- SIMULATED RESPONSE ---</div>`,
+            `<div class="${h.response.includes('200 OK') && !h.response.includes('Strict-Transport') ? 'log-warn' : 'log-ok'}">${escapeHtml(h.response)}</div>`,
+            `<div class="log-cmd">--- ACTIVE RULE / POSTURE ---</div>`,
+            `<div class="log-info">${escapeHtml(h.rule)}</div>`
+          ].join('');
+        }
+      } else if (state.activeTab === 'config') {
+        const fallback = `# Tailored Nginx Hardening Patch for ${state.domain}\nserver_tokens off;\nlocation /static/ {\n    alias /var/www/app/static/;\n    autoindex off;\n}\nlocation ~ /\\.(?!well-known) { deny all; return 404; }\nlocation ^~ /uploads/ { location ~* \\.(php|phtml|py|sh)$ { deny all; } }\nadd_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;\nadd_header Content-Security-Policy "default-src 'self'; frame-ancestors 'none'" always;\nadd_header X-Frame-Options "DENY" always;\nadd_header X-Content-Type-Options "nosniff" always;\n`;
+        const cfg = state.tailoredConfig || fallback;
+        body.innerHTML = `<div class="log-ok">${escapeHtml(cfg)}</div>`;
+      } else if (state.activeTab === 'red') {
+        body.innerHTML = renderRedPlaybook();
+        return;
+      } else {
+        if (!state.siemLogs.length) {
+          body.innerHTML = `<div class="log-dim">Blue Team / SIEM telemetry will appear here as probes execute.</div>`;
+        } else {
+          body.innerHTML = state.siemLogs
+            .map(s => {
+              const cls = s.level === 'CRITICAL' || s.level === 'HIGH' ? 'log-err' : s.level === 'MEDIUM' || s.level === 'LOW' ? 'log-warn' : 'log-ok';
+              return `<div class="${cls}">[${escapeHtml(s.ts)}] [${escapeHtml(s.level)}] [${escapeHtml(s.rule)}] ${escapeHtml(s.msg)}</div>`;
+            })
+            .join('');
+        }
+      }
+      body.scrollTop = body.scrollHeight;
+    }
+
+    function renderBottom() {
+      document.getElementById('registerTitle').textContent = t('registerTitle');
+      document.getElementById('roiTitle').textContent = t('roiTitle');
+      const pm = t('probeMeta');
+      const cm = t('ctrlMeta');
+      const stLabels = t('statuses');
+      const rows = PROBES.map(p => {
+        const st = state.probeStatus[p.id];
+        const cls = st === 'exposed' ? 'crit' : st === 'protected' ? 'safe' : 'info';
+        return `
+          <tr>
+            <td><strong>${escapeHtml(pm[p.id].title)}</strong><div style="font-size:0.73rem;color:var(--muted);">${escapeHtml(p.mitre)}</div></td>
+            <td><span class="pill ${cls}">${escapeHtml(stLabels[st])}</span></td>
+            <td style="font-family:var(--mono);">${p.cvss.toFixed(1)}</td>
+            <td style="font-size:0.78rem;color:var(--muted);">${escapeHtml(cm[p.control].title)}</td>
+            <td><button class="btn-sm primary" data-action="open-studio" data-arg="${p.id}">&lt;/&gt; Code</button></td>
+          </tr>
+        `;
+      }).join('');
+
+      document.getElementById('registerWrap').innerHTML = `
+        <table class="reg-table">
+          <thead>
+            <tr>
+              <th>Check</th>
+              <th>Status</th>
+              <th>CVSS</th>
+              <th>Required Control</th>
+              <th>Fix</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+
+      const count = activeControlCount();
+      const allPatched = count === 6;
+      document.getElementById('roiWrap').innerHTML = allPatched
+        ? `
+          <div class="exec-box safe">
+            <div class="exec-box-title" style="color:#86efac;">Hardened Production Baseline Verified (6/6)</div>
+            <ul class="exec-list">
+              <li>Secret exposure and Nginx alias traversal fully eliminated.</li>
+              <li>Upload script execution disabled.</li>
+              <li>Linux kernel LTS and least-privilege baseline enforced.</li>
+            </ul>
+          </div>
+        `
+        : `
+          <div class="exec-box danger">
+            <div class="exec-box-title" style="color:#fca5a5;">${6 - count} of 6 Controls Missing</div>
+            <ul class="exec-list">
+              <li>Without patching, a single misconfiguration cascades to ROOT takeover.</li>
+              <li>Deploying Tier 1 (24h) immediately stops .env credential leaks.</li>
+              <li>Full SLA plan drops CVSS to 0.0 with continuous regression checks.</li>
+            </ul>
+          </div>
+        `;
+    }
+
+    function renderApplicability() {
+      const wrap = document.getElementById('checkerResult');
+      const a = state.applicability;
+      if (!a) {
+        wrap.innerHTML = '';
+        return;
+      }
+      if (a.error) {
+        const addBtn = a.out_of_scope && a.target
+          ? `<button class="btn-top patch" data-action="authorize-domain" data-arg="${escapeHtml(a.target)}">✓ Authorize ${escapeHtml(a.target)} in scope.txt &amp; Check</button>`
+          : '';
+        wrap.innerHTML = `<div class="checker-result"><div class="score-banner high"><span><strong>${escapeHtml(a.error)}</strong></span>${addBtn}</div></div>`;
+        return;
+      }
+      const verdictText = {
+        high: 'HIGH APPLICABILITY — patching strongly recommended',
+        medium: 'MEDIUM APPLICABILITY — config audit recommended',
+        low: 'LOW APPLICABILITY — baseline looks solid',
+        unreachable: 'TARGET UNREACHABLE ON 80/443'
+      }[a.verdict] || a.verdict;
+      const pillCls = a.verdict === 'high' ? 'crit' : a.verdict === 'medium' ? 'warn' : a.verdict === 'low' ? 'safe' : 'info';
+
+      const signalsHtml = (a.signals || []).map(sig => `
+        <div class="signal-item ${sig.matched ? 'hit' : ''}">
+          <div class="signal-item-head">
+            <span>${escapeHtml(sig.name)}</span>
+            <span class="pill ${sig.matched ? 'warn' : 'safe'}">${sig.matched ? '+' + sig.points + '%' : 'OK'}</span>
+          </div>
+          <div style="color:var(--muted);">${escapeHtml(sig.detail)}</div>
+        </div>
+      `).join('');
+
+      wrap.innerHTML = `
+        <div class="checker-result">
+          <div class="score-banner ${escapeHtml(a.verdict)}">
+            <div>
+              <strong style="font-family:var(--mono);font-size:1.05rem;">${escapeHtml(a.target)} — ${a.applicability_score}%</strong>
+              <span class="pill ${pillCls}" style="margin-left:8px;">${escapeHtml(verdictText)}</span>
+              <div style="font-size:0.76rem;color:var(--muted);margin-top:3px;">
+                Server: <code>${escapeHtml(a.server)}</code> • IP: <code>${escapeHtml((a.addresses || []).join(', ') || 'n/a')}</code> • Source: <code>${escapeHtml(a.source || 'passive-http')}</code>
+              </div>
+            </div>
+            <div style="font-size:0.74rem;color:var(--muted);max-width:420px;">${escapeHtml(a.note || '')}</div>
+          </div>
+          <div class="signal-grid">${signalsHtml}</div>
+        </div>
+      `;
+    }
+
+    function applyApplicabilityToWorkbench(result) {
+      state.applicability = result;
+      if (result.target) {
+        state.domain = sanitizeDomain(result.target);
+        document.getElementById('checkDomainInput').value = state.domain;
+      }
+      if (result.hardening_snippet) {
+        state.tailoredConfig = result.hardening_snippet;
+      }
+      if (result.details && result.details.headers) {
+        const hdrs = result.details.headers.response_headers || {};
+        const hdrLines = Object.entries(hdrs).map(([k, v]) => `${k}: ${v}`).join('\n');
+        const tlsInfo = result.details.tls;
+        const tlsSummary = tlsInfo && tlsInfo.reachable
+          ? `TLS: ${tlsInfo.protocol} | ${tlsInfo.cipher} | ${tlsInfo.days_left}d left`
+          : 'TLS: n/a';
+        state.lastHttp = {
+          probe: `live-passive (${(result.modules_run || []).join(', ')})`,
+          request: `HEAD / HTTP/1.1\nHost: ${result.target}\nModules: ${(result.modules_run || []).join(', ')}`,
+          response: `HTTPS status: ${result.details.headers.https_status} | HTTP status: ${result.details.headers.http_status}\n${hdrLines}`,
+          rule: `${tlsSummary}\nServer: ${result.server} | Nginx-family: ${result.is_nginx}`
+        };
+      }
+      if (result.reachable) {
+        const missing = result.missing_headers || [];
+        state.controls.headersOff = !result.server.includes('/') && missing.length === 0;
+        state.probeStatus.headers = state.controls.headersOff ? 'protected' : 'exposed';
+        pushConsole(
+          `[APPLICABILITY] ${result.target}: ${result.applicability_score}% (${result.verdict}) | Server=${result.server} | modules=${(result.modules_run || ['report']).join(',')}`,
+          result.verdict === 'high' ? 'log-err' : result.verdict === 'medium' ? 'log-warn' : 'log-ok'
+        );
+        pushSiem(
+          result.verdict === 'high' ? 'HIGH' : 'INFO',
+          'PASSIVE-FIT',
+          `Domain ${result.target} applicability=${result.applicability_score}% (Server: ${result.server})`
+        );
+      }
+      renderAll();
+    }
+
+    async function runDomainCheck() {
+      const raw = document.getElementById('checkDomainInput').value.trim();
+      if (!raw) return;
+      state.checkingDomain = true;
+      renderTopBar();
+
+      if (window.location.protocol === 'file:') {
+        state.checkingDomain = false;
+        state.applicability = {
+          error: 'For live passive checks, run: python3 poc_nginx2root/server.py and open http://127.0.0.1:8088 (or load a ScopeScan report.json).'
+        };
+        renderAll();
+        return;
+      }
+
+      try {
+        const selectedMods = Object.keys(state.scanModules).filter(k => state.scanModules[k]);
+        const resp = await fetch('/api/check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            domain: raw,
+            modules: selectedMods.length ? selectedMods : ['headers'],
+            timeout: state.scanTimeout
+          })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          state.applicability = {
+            error: data.error || `HTTP ${resp.status}`,
+            out_of_scope: Boolean(data.out_of_scope),
+            target: data.target || ''
+          };
+          pushConsole(`[CHECK ERROR] ${data.error || resp.status}`, 'log-warn');
+        } else {
+          data.source = 'live-passive-http';
+          applyApplicabilityToWorkbench(data);
+        }
+      } catch (err) {
+        state.applicability = {
+          error: 'Local passive check API unavailable. Start python3 poc_nginx2root/server.py or load report.json.'
+        };
+      } finally {
+        state.checkingDomain = false;
+        renderAll();
+      }
+    }
+
+    async function authorizeAndCheckDomain(domain) {
+      if (!domain) return;
+      state.checkingDomain = true;
+      renderTopBar();
+      try {
+        const resp = await fetch('/api/scope/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ domain, confirmed: true })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          state.applicability = { error: data.error || `HTTP ${resp.status}` };
+          state.checkingDomain = false;
+          renderAll();
+          return;
+        }
+        pushConsole(`[SCOPE] Added authorized domain '${data.target}' to scope.txt`, 'log-ok');
+        document.getElementById('checkDomainInput').value = data.target;
+      } catch (err) {
+        state.applicability = { error: `Failed to update scope.txt: ${err.message}` };
+        state.checkingDomain = false;
+        renderAll();
+        return;
+      }
+      await runDomainCheck();
+    }
+
+    function importScopeScanReport(file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const doc = JSON.parse(String(reader.result || '{}'));
+          const meta = doc.metadata || {};
+          const target = sanitizeDomain(meta.target || state.domain);
+          const results = Array.isArray(doc.results) ? doc.results : [];
+          const findings = Array.isArray(doc.findings) ? doc.findings : [];
+          const httpRes = results.find(r => r && r.name === 'http');
+          const nmapRes = results.find(r => r && r.name === 'nmap');
+
+          let server = '(unknown)';
+          let reachable = false;
+          const headers = {};
+          if (httpRes && httpRes.data && Array.isArray(httpRes.data.probes)) {
+            const okProbe = httpRes.data.probes.find(p => p && p.status);
+            if (okProbe) {
+              reachable = true;
+              Object.entries(okProbe.headers || {}).forEach(([k, v]) => { headers[k.toLowerCase()] = String(v); });
+              server = headers.server || '(hidden)';
+            }
+          }
+          const isNginx = /nginx|openresty|tengine/i.test(server);
+          const missingHeaders = findings
+            .filter(f => f && String(f.category || '') === 'security-header')
+            .map(f => String(f.title || '').replace(/^Missing security header:\s*/i, ''));
+          const openPorts = [];
+          if (nmapRes && nmapRes.data && Array.isArray(nmapRes.data.hosts)) {
+            nmapRes.data.hosts.forEach(h => (h.open_ports || []).forEach(p => openPorts.push(p.port)));
+          }
+
+          let score = 0;
+          const signals = [];
+          if (isNginx) {
+            score += 35;
+            signals.push({ name: 'Nginx Detected (Report)', matched: true, points: 35, detail: `Server: ${server}` });
+          } else {
+            signals.push({ name: 'Web Server Banner', matched: false, points: 0, detail: `Server: ${server}` });
+          }
+          if (missingHeaders.length) {
+            const pts = Math.min(25, missingHeaders.length * 5);
+            score += pts;
+            signals.push({ name: 'Missing Security Headers', matched: true, points: pts, detail: missingHeaders.join(', ') });
+          }
+          if (openPorts.length) {
+            const pts = Math.min(25, openPorts.length >= 5 ? 25 : 15);
+            score += pts;
+            signals.push({ name: 'Open TCP Surface (Nmap)', matched: true, points: pts, detail: `${openPorts.length} open port(s): ${openPorts.slice(0, 10).join(', ')}` });
+          }
+          const highCrit = findings.filter(f => ['critical', 'high', 'medium'].includes(String(f.severity || '').toLowerCase()));
+          if (highCrit.length) {
+            score += 15;
+            signals.push({ name: 'Prioritized Findings', matched: true, points: 15, detail: `${highCrit.length} critical/high/medium finding(s) in report` });
+          }
+          score = Math.min(100, score);
+          const hdrLines = Object.entries(headers).map(([k, v]) => `${k}: ${v}`).join('\n');
+          state.lastHttp = {
+            probe: 'scopescan-report.json',
+            request: `Imported ScopeScan report for ${target}`,
+            response: hdrLines || `Server: ${server}\nOpen TCP ports: ${openPorts.join(', ') || 'none'}`,
+            rule: `Findings: ${findings.length} | Missing headers: ${missingHeaders.length} | Nginx-family: ${isNginx}`
+          };
+          const headerDirectiveMap = {
+            'strict-transport-security': 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;',
+            'content-security-policy': "add_header Content-Security-Policy \"default-src 'self'; frame-ancestors 'none'\" always;",
+            'x-frame-options': 'add_header X-Frame-Options "DENY" always;',
+            'x-content-type-options': 'add_header X-Content-Type-Options "nosniff" always;',
+            'referrer-policy': 'add_header Referrer-Policy "strict-origin-when-cross-origin" always;',
+            'permissions-policy': 'add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;'
+          };
+          const hdrDirectives = (missingHeaders.length ? missingHeaders : Object.keys(headerDirectiveMap))
+            .map(h => headerDirectiveMap[h.toLowerCase()])
+            .filter(Boolean)
+            .join('\n');
+          const tailoredSnippet = `# Tailored Hardening Patch for ${target} (from ScopeScan report)\nserver_tokens off;\nlocation /static/ {\n    alias /var/www/app/static/;\n    autoindex off;\n}\nlocation ~ /\\.(?!well-known) { deny all; return 404; }\nlocation ^~ /uploads/ { location ~* \\.(php|phtml|py|sh|pl|cgi)$ { deny all; return 403; } }\n${hdrDirectives}\n`;
+          applyApplicabilityToWorkbench({
+            target,
+            addresses: meta.approved_addresses || [],
+            reachable: reachable || openPorts.length > 0,
+            applicability_score: score,
+            verdict: score >= 65 ? 'high' : score >= 35 ? 'medium' : 'low',
+            server,
+            is_nginx: isNginx,
+            missing_headers: missingHeaders,
+            signals,
+            hardening_snippet: tailoredSnippet,
+            source: 'scopescan-report.json',
+            note: `Imported from ScopeScan report (${findings.length} total findings, ${openPorts.length} open ports).`
+          });
+        } catch (err) {
+          state.applicability = { error: `Invalid ScopeScan report.json: ${err.message}` };
+          renderAll();
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function renderAll() {
+      renderTopBar();
+      renderApplicability();
+      renderKPIs();
+      renderPipeline();
+      renderLeftMenu();
+      renderVisualizer();
+      renderObservability();
+      renderBottom();
+    }
+
+    function openSettings() {
+      document.getElementById('modalTitle').textContent = t('modalTitle');
+      document.getElementById('lblClient').textContent = t('lblClient');
+      document.getElementById('lblDomain').textContent = t('lblDomain');
+      document.getElementById('btnCancelModal').textContent = t('cancel');
+      document.getElementById('btnSaveModal').textContent = t('save');
+      document.getElementById('inputClient').value = state.clientName;
+      document.getElementById('inputDomain').value = state.domain;
+      document.getElementById('settingsModal').classList.add('open');
+    }
+
+    function closeSettings() {
+      document.getElementById('settingsModal').classList.remove('open');
+    }
+
+    function saveSettings() {
+      state.clientName = sanitizeLabel(document.getElementById('inputClient').value, state.clientName);
+      state.domain = sanitizeDomain(document.getElementById('inputDomain').value);
+      closeSettings();
+      renderAll();
+    }
+
+    const STUDIO_STACKS = [
+      { id: 'nginx', label: 'Nginx / OpenResty', ext: 'conf' },
+      { id: 'python', label: 'Python (FastAPI)', ext: 'py' },
+      { id: 'node', label: 'Node.js (Express)', ext: 'js' },
+      { id: 'php', label: 'PHP', ext: 'php' },
+      { id: 'linux', label: 'Linux / Bash', ext: 'sh' }
+    ];
+
+    function defaultStackForTopic(topic) {
+      if (topic === 'host') return 'linux';
+      if (topic === 'session' || topic === 'upload') return 'python';
+      return 'nginx';
+    }
+
+    function generateCodePackage(topic, stack) {
+      const d = state.domain;
+      const appData = state.applicability || {};
+      const serverBanner = appData.server || 'nginx';
+      const missingHdrs = (appData.missing_headers && appData.missing_headers.length)
+        ? appData.missing_headers
+        : ['strict-transport-security', 'content-security-policy', 'x-frame-options', 'x-content-type-options', 'referrer-policy', 'permissions-policy'];
+      const isOpenResty = /openresty/i.test(serverBanner);
+      const edgeName = isOpenResty ? 'OpenResty / Nginx' : 'Nginx';
+
+      const metaMap = {
+        headers: { title: 'HTTP Security Headers & Banner Hardening', mitre: 'T1592.002 / OWASP A05', impact: 'Prevents clickjacking, MIME sniffing, downgrade attacks, and automated version fingerprinting.' },
+        discovery: { title: 'Route Normalization & Dotfile Isolation', mitre: 'T1595.003 / CWE-538', impact: 'Blocks accidental exposure of .env, .git, and backup artifacts at the web edge.' },
+        alias: { title: 'Nginx Off-by-Slash Alias Traversal Fix', mitre: 'T1190 / CWE-22', impact: 'Eliminates directory traversal out of static alias roots into parent application secrets.' },
+        session: { title: 'Session Signing Key Isolation & Cookie Hardening', mitre: 'T1552.001 / CWE-798', impact: 'Stops session forgery and credential theft via secret rotation, Secure/HttpOnly cookies, and short TTLs.' },
+        upload: { title: 'Upload Sandbox & Script Execution Lock', mitre: 'T1190 / CWE-434', impact: 'Prevents uploaded user files from executing as server-side scripts under www-data.' },
+        host: { title: 'Host Kernel LTS, SUID & Cron Hardening', mitre: 'T1068 / T1053', impact: 'Contains web-layer incidents and prevents privilege escalation to root (uid=0).' },
+        full: { title: 'Complete Multi-Layer Hardening Patch Kit', mitre: 'Defense-in-Depth (All 6 Controls)', impact: 'Reduces chain risk from CVSS 9.8 CRITICAL to 0.0 HARDENED across edge, app, and OS layers.' }
+      };
+      const meta = metaMap[topic] || metaMap.full;
+
+      let code = '';
+      let explanation = [];
+      let verifyCmd = '';
+      let rollback = '';
+
+      if (stack === 'nginx') {
+        if (topic === 'headers') {
+          const headerLinesMap = {
+            'strict-transport-security': 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;',
+            'content-security-policy': "add_header Content-Security-Policy \"default-src 'self'; frame-ancestors 'none'\" always;",
+            'x-frame-options': 'add_header X-Frame-Options "DENY" always;',
+            'x-content-type-options': 'add_header X-Content-Type-Options "nosniff" always;',
+            'referrer-policy': 'add_header Referrer-Policy "strict-origin-when-cross-origin" always;',
+            'permissions-policy': 'add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;'
+          };
+          const selectedHeaderLines = missingHdrs
+            .map(h => headerLinesMap[String(h).toLowerCase()])
+            .filter(Boolean)
+            .join('\n') || Object.values(headerLinesMap).join('\n');
+          code = `# ${edgeName} Security Headers Patch for ${d}\nserver_tokens off;\nmore_clear_headers 'X-Powered-By'; # requires headers-more module (included in OpenResty)\n\n${selectedHeaderLines}`;
+          explanation = [
+            `Disables exact ${edgeName} version disclosure via server_tokens off.`,
+            `Adds ${missingHdrs.length} defensive headers (${missingHdrs.join(', ')}) on every response (including errors via 'always').`,
+            'Prevents iframe clickjacking, MIME confusion, and TLS downgrade.'
+          ];
+          verifyCmd = `nginx -t && systemctl reload nginx\ncurl -sI https://${d} | grep -iE 'server:|strict-transport|content-security|x-frame|x-content-type'`;
+          rollback = 'Restore previous /etc/nginx/conf.d/security.conf backup and run: nginx -t && systemctl reload nginx';
+        } else if (topic === 'alias' || topic === 'discovery') {
+          code = `# ${edgeName} Off-by-Slash & Dotfile Isolation Patch for ${d}\n# ALWAYS match trailing slashes between location and alias\nlocation /static/ {\n    alias /var/www/app/static/;\n    autoindex off;\n    try_files $uri =404;\n}\n\n# Block hidden dotfiles (/.env, /.git) except ACME/security.txt\nlocation ~ /\\.(?!well-known) {\n    deny all;\n    return 404;\n}`;
+          explanation = [
+            'Adds the mandatory trailing slash to location /static/ so /static../.env cannot traverse into /var/www/app/.',
+            'Disables directory listing (autoindex off) and enforces try_files $uri =404.',
+            'Explicitly denies all dotfile paths while preserving /.well-known/ for TLS ACME and security.txt.'
+          ];
+          verifyCmd = `nginx -t && systemctl reload nginx\ncurl -sI --path-as-is https://${d}/static../.env  # Expect HTTP 404\ncurl -sI https://${d}/.env                      # Expect HTTP 404`;
+          rollback = 'Revert the location block in /etc/nginx/sites-enabled/ and reload Nginx.';
+        } else if (topic === 'upload') {
+          code = `# ${edgeName} Upload Directory Execution Lock for ${d}\nlocation ^~ /uploads/ {\n    alias /var/www/app/uploads/;\n    autoindex off;\n    add_header X-Content-Type-Options "nosniff" always;\n    add_header Content-Disposition "attachment" always;\n    location ~* \\.(php|phtml|phar|py|pl|cgi|sh|jsp|asp)$ {\n        deny all;\n        return 403;\n    }\n}`;
+          explanation = [
+            'Uses ^~ prefix priority so regex PHP/FastCGI handlers cannot override /uploads/.',
+            'Explicitly blocks execution of script extensions inside uploaded content.',
+            'Forces nosniff and attachment headers to prevent stored XSS.'
+          ];
+          verifyCmd = `nginx -t && systemctl reload nginx\ncurl -sI https://${d}/uploads/test.php  # Expect HTTP 403`;
+          rollback = 'Remove the /uploads/ location override and reload Nginx.';
+        } else {
+          code = state.tailoredConfig || `# Complete ${edgeName} Hardening Baseline for ${d}\nserver_tokens off;\n\nlocation /static/ {\n    alias /var/www/app/static/;\n    autoindex off;\n}\n\nlocation ~ /\\.(?!well-known) {\n    deny all;\n    return 404;\n}\n\nlocation ^~ /uploads/ {\n    add_header X-Content-Type-Options "nosniff" always;\n    location ~* \\.(php|phtml|py|sh|pl|cgi)$ { deny all; return 403; }\n}\n\nadd_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;\nadd_header Content-Security-Policy "default-src 'self'; frame-ancestors 'none'" always;\nadd_header X-Frame-Options "DENY" always;\nadd_header X-Content-Type-Options "nosniff" always;\nadd_header Referrer-Policy "strict-origin-when-cross-origin" always;\nadd_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;`;
+          explanation = [
+            `Tailored for ${d} (detected server: ${serverBanner}).`,
+            'Combines off-by-slash alias fix, dotfile blocking, upload execution lock, and all 6 defensive headers.',
+            'Ready to include inside your server {} block after staging validation.'
+          ];
+          verifyCmd = `nginx -t && systemctl reload nginx\ncurl -sI https://${d}`;
+          rollback = 'Remove the included hardening snippet and run: nginx -t && systemctl reload nginx';
+        }
+      } else if (stack === 'python') {
+        if (topic === 'upload') {
+          code = `# Python (FastAPI) Safe Upload Validator for ${d}\nfrom pathlib import Path\nimport secrets\nfrom fastapi import HTTPException, UploadFile\n\nALLOWED_MIME = {"image/png": ".png", "image/jpeg": ".jpg", "application/pdf": ".pdf"}\nMAGIC_BYTES = {b"\\x89PNG\\r\\n\\x1a\\n": "image/png", b"\\xff\\xd8\\xff": "image/jpeg", b"%PDF-": "application/pdf"}\nUPLOAD_ROOT = Path("/var/lib/app/uploads").resolve()  # Outside web root\n\nasync def save_safe_upload(file: UploadFile, max_bytes: int = 5 * 1024 * 1024) -> Path:\n    data = await file.read(max_bytes + 1)\n    if len(data) > max_bytes:\n        raise HTTPException(status_code=413, detail="File exceeds 5 MiB limit")\n    detected = next((mime for sig, mime in MAGIC_BYTES.items() if data.startswith(sig)), None)\n    if detected not in ALLOWED_MIME:\n        raise HTTPException(status_code=400, detail="Unsupported file signature")\n    safe_name = f"{secrets.token_hex(16)}{ALLOWED_MIME[detected]}"\n    dest = (UPLOAD_ROOT / safe_name).resolve()\n    if UPLOAD_ROOT not in dest.parents:\n        raise HTTPException(status_code=400, detail="Invalid path")\n    dest.write_bytes(data)\n    return dest`;
+          explanation = [
+            'Validates real file magic bytes instead of trusting client filename or Content-Type.',
+            'Generates random hex filenames so attackers cannot predict or traverse target paths.',
+            'Stores uploads outside the executable web root with strict size limits.'
+          ];
+          verifyCmd = 'pytest tests/test_uploads.py -v';
+          rollback = 'Revert the upload route handler via git revert and redeploy.';
+        } else {
+          code = `# Python (FastAPI) Security Headers & Session Hardening Middleware for ${d}\nimport os\nimport secrets\nfrom fastapi import FastAPI, Request, Response\n\napp = FastAPI()\nSECRET_KEY = os.environ["APP_SECRET_KEY"]  # Fail fast if missing; never load from web-root .env\n\n@app.middleware("http")\nasync def enforce_security_headers(request: Request, call_next):\n    response: Response = await call_next(request)\n    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"\n    response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'"\n    response.headers["X-Frame-Options"] = "DENY"\n    response.headers["X-Content-Type-Options"] = "nosniff"\n    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"\n    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"\n    return response\n\ndef set_hardened_session_cookie(response: Response, token: str) -> None:\n    response.set_cookie(\n        key="session_id", value=token, max_age=3600,\n        httponly=True, secure=True, samesite="lax"\n    )`;
+          explanation = [
+            'Loads APP_SECRET_KEY strictly from OS environment / secret manager rather than a web-accessible .env file.',
+            'Injects all 6 security headers consistently across every API and HTML response.',
+            'Sets HttpOnly, Secure, and SameSite=Lax flags on session cookies with a 1-hour expiry.'
+          ];
+          verifyCmd = `pytest -q && curl -sI https://${d} | grep -iE 'content-security-policy|set-cookie'`;
+          rollback = 'Remove middleware registration or toggle via feature flag in deployment config.';
+        }
+      } else if (stack === 'node') {
+        if (topic === 'upload') {
+          code = `// Node.js (Express) Safe Upload Handler for ${d}\nimport crypto from 'node:crypto';\nimport fs from 'node:fs/promises';\nimport path from 'node:path';\n\nconst UPLOAD_DIR = path.resolve('/var/lib/app/uploads');\nconst SIGNATURES = [\n  { ext: '.png', magic: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },\n  { ext: '.jpg', magic: Buffer.from([0xff, 0xd8, 0xff]) },\n  { ext: '.pdf', magic: Buffer.from('%PDF-') }\n];\n\nexport async function saveSafeUpload(buffer) {\n  if (!buffer || buffer.length > 5 * 1024 * 1024) throw new Error('File too large');\n  const match = SIGNATURES.find(s => buffer.subarray(0, s.magic.length).equals(s.magic));\n  if (!match) throw new Error('Disallowed file signature');\n  const filename = crypto.randomBytes(16).toString('hex') + match.ext;\n  const target = path.resolve(UPLOAD_DIR, filename);\n  if (!target.startsWith(UPLOAD_DIR + path.sep)) throw new Error('Path traversal blocked');\n  await fs.writeFile(target, buffer, { mode: 0o640 });\n  return filename;\n}`;
+          explanation = [
+            'Checks binary magic bytes before writing any uploaded file to disk.',
+            'Uses cryptographically random filenames and enforces strict path-prefix containment.',
+            'Writes files with 0640 permissions (non-executable) outside public static roots.'
+          ];
+          verifyCmd = 'npm test -- uploads';
+          rollback = 'Revert upload middleware commit and redeploy service.';
+        } else {
+          code = `// Node.js (Express) Security Headers & Session Hardening for ${d}\nimport express from 'express';\n\nconst app = express();\napp.disable('x-powered-by');\n\napp.use((req, res, next) => {\n  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');\n  res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'");\n  res.setHeader('X-Frame-Options', 'DENY');\n  res.setHeader('X-Content-Type-Options', 'nosniff');\n  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');\n  res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');\n  next();\n});\n\nexport function setSessionCookie(res, token) {\n  res.cookie('session_id', token, {\n    httpOnly: true, secure: true, sameSite: 'lax', maxAge: 3600 * 1000\n  });\n}`;
+          explanation = [
+            'Disables Express X-Powered-By header disclosure.',
+            'Applies all 6 baseline defensive HTTP response headers.',
+            'Enforces HttpOnly, Secure, and SameSite=Lax on session cookies.'
+          ];
+          verifyCmd = `curl -sI https://${d} | grep -iE 'x-powered-by|x-frame-options|strict-transport'`;
+          rollback = 'Disable the security header middleware or adjust CSP directives in staging.';
+        }
+      } else if (stack === 'php') {
+        code = `<?php\n// PHP Hardening Helper for ${d}\nheader_remove('X-Powered-By');\nheader('Strict-Transport-Security: max-age=31536000; includeSubDomains');\nheader("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'");\nheader('X-Frame-Options: DENY');\nheader('X-Content-Type-Options: nosniff');\nheader('Referrer-Policy: strict-origin-when-cross-origin');\n\nsession_set_cookie_params([\n    'lifetime' => 3600,\n    'path'     => '/',\n    'secure'   => true,\n    'httponly' => true,\n    'samesite' => 'Lax',\n]);\n\nfunction save_safe_upload(array $file, string $uploadDir = '/var/lib/app/uploads'): string {\n    $finfo = new finfo(FILEINFO_MIME_TYPE);\n    $mime = $finfo->file($file['tmp_name']);\n    $allowed = ['image/png' => '.png', 'image/jpeg' => '.jpg', 'application/pdf' => '.pdf'];\n    if (!isset($allowed[$mime]) || $file['size'] > 5 * 1024 * 1024) {\n        throw new RuntimeException('Rejected upload');\n    }\n    $target = rtrim($uploadDir, '/') . '/' . bin2hex(random_bytes(16)) . $allowed[$mime];\n    move_uploaded_file($file['tmp_name'], $target);\n    chmod($target, 0640);\n    return basename($target);\n}`;
+        explanation = [
+          'Removes PHP X-Powered-By banner and sets all core defensive headers.',
+          'Hardens PHP session cookies with Secure, HttpOnly, and SameSite=Lax.',
+          'Validates uploaded MIME via finfo (server-side content inspection) and randomizes stored filenames.'
+        ];
+        verifyCmd = `php -l hardening.php && curl -sI https://${d}`;
+        rollback = 'Revert php.ini / bootstrap include and reload php-fpm.';
+      } else {
+        code = `#!/usr/bin/env bash\n# Linux Host Hardening & Patching Playbook for ${d}\nset -euo pipefail\n\n# 1. Apply OS, Nginx/OpenResty & Linux Kernel LTS security updates\nif command -v apt-get >/dev/null; then\n  sudo apt-get update && sudo apt-get upgrade -y\nelif command -v dnf >/dev/null; then\n  sudo dnf upgrade --security -y\nfi\n\n# 2. Audit SUID binaries & remove non-essential SUID bits (e.g. find/vim if present)\nsudo find / -perm -4000 -type f 2>/dev/null | sort\n# Example: sudo chmod u-s /usr/bin/find\n\n# 3. Lock down cron scripts & secret files outside web root\nsudo chmod 700 /etc/cron.d /etc/cron.daily /etc/cron.weekly\nsudo chown -R root:root /usr/local/bin/backup.sh 2>/dev/null || true\nsudo chmod 700 /usr/local/bin/backup.sh 2>/dev/null || true\n\n# 4. Recommended DNS records for ${d}\n# TXT  @       "v=spf1 -all"\n# TXT  _dmarc  "v=DMARC1; p=quarantine; rua=mailto:security@${d}"\n# CAA  @       0 issue "letsencrypt.org"`;
+        explanation = [
+          'Automates security-only OS, Nginx/OpenResty, and Linux kernel LTS patching.',
+          'Audits SUID binaries and enforces root-only 0700 permissions on scheduled cron scripts.',
+          'Includes baseline SPF, DMARC, and CAA DNS records tailored to the target domain.'
+        ];
+        verifyCmd = 'uname -r && nginx -v && sudo find / -perm -4000 -type f 2>/dev/null';
+        rollback = 'Use distro package rollback (dnf history undo / apt pin) or restore VM snapshot before kernel reboot.';
+      }
+
+      const stackInfo = STUDIO_STACKS.find(s => s.id === stack) || STUDIO_STACKS[0];
+      return {
+        topic,
+        stack,
+        stackLabel: stackInfo.label,
+        filename: `${d.replace(/[^a-zA-Z0-9.-]/g, '_')}-${topic}-fix.${stackInfo.ext}`,
+        title: meta.title,
+        mitre: meta.mitre,
+        impact: meta.impact,
+        code,
+        explanation,
+        verifyCmd,
+        rollback
+      };
+    }
+
+    function renderStudioModal() {
+      const pkg = generateCodePackage(state.studioTopic, state.studioStack);
+      document.getElementById('studioTitle').textContent = `${pkg.title}`;
+      document.getElementById('studioSubtitle').textContent = `Target: ${state.domain} • ${pkg.mitre} • Stack: ${pkg.stackLabel}`;
+      document.getElementById('studioStackTabs').innerHTML = STUDIO_STACKS.map(s => `
+        <button class="${state.studioStack === s.id ? 'active' : ''}" data-action="studio-stack" data-arg="${s.id}">${escapeHtml(s.label)}</button>
+      `).join('');
+
+      const bullets = pkg.explanation.map(line => `<li>${escapeHtml(line)}</li>`).join('');
+      document.getElementById('studioBody').innerHTML = `
+        <div class="exec-box" style="margin:0;">
+          <div class="exec-box-title">Why This Remediation Matters</div>
+          <div style="font-size:0.86rem;color:#dbeafe;">${escapeHtml(pkg.impact)}</div>
+        </div>
+        <div>
+          <div class="section-title" style="margin-bottom:6px;">Generated Code / Configuration (${escapeHtml(pkg.filename)})</div>
+          <div class="studio-code">${escapeHtml(pkg.code)}</div>
+        </div>
+        <div class="studio-grid">
+          <div class="studio-box">
+            <h4>What This Code Does</h4>
+            <ul>${bullets}</ul>
+          </div>
+          <div class="studio-box">
+            <h4>Verification &amp; Safe Rollback</h4>
+            <div class="studio-code" style="margin-bottom:8px;padding:8px 10px;color:#bae6fd;">${escapeHtml(pkg.verifyCmd)}</div>
+            <div style="color:var(--muted);font-size:0.78rem;"><strong>Rollback:</strong> ${escapeHtml(pkg.rollback)}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function openStudio(topic) {
+      state.studioTopic = topic || 'full';
+      state.studioStack = defaultStackForTopic(state.studioTopic);
+      renderStudioModal();
+      document.getElementById('studioModal').classList.add('open');
+    }
+
+    function openStudioInNewTab() {
+      const pkg = generateCodePackage(state.studioTopic, state.studioStack);
+      const docHtml = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${escapeHtml(pkg.title)} — ${escapeHtml(state.domain)}</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#070b11;color:#eef4fb;max-width:960px;margin:32px auto;padding:0 20px;line-height:1.55;}pre{background:#0d131d;border:1px solid #243247;border-radius:10px;padding:16px;overflow-x:auto;color:#bbf7d0;font-size:13px;}h1{font-size:1.45rem;margin-bottom:4px;}.meta{color:#8fa3bc;font-size:0.9rem;margin-bottom:18px;}.card{background:#101722;border:1px solid #243247;border-radius:12px;padding:16px;margin:14px 0;}ul{margin-left:20px;}</style></head><body><h1>${escapeHtml(pkg.title)}</h1><div class="meta">Target: <strong>${escapeHtml(state.domain)}</strong> &bull; ${escapeHtml(pkg.mitre)} &bull; Stack: ${escapeHtml(pkg.stackLabel)}</div><div class="card"><strong>Business &amp; Security Impact:</strong><p>${escapeHtml(pkg.impact)}</p></div><div class="card"><strong>Generated Code (${escapeHtml(pkg.filename)}):</strong><pre>${escapeHtml(pkg.code)}</pre></div><div class="card"><strong>Explanation:</strong><ul>${pkg.explanation.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div><div class="card"><strong>Verification Command:</strong><pre style="color:#bae6fd;">${escapeHtml(pkg.verifyCmd)}</pre><p><strong>Rollback:</strong> ${escapeHtml(pkg.rollback)}</p></div></body></html>`;
+      const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+
+    function openJsonModal() {
+      const payload = JSON.stringify(buildTelemetryExport(), null, 2);
+      document.getElementById('jsonPreview').value = payload;
+      document.getElementById('jsonModal').classList.add('open');
+    }
+
+    function downloadJson() {
+      const payload = JSON.stringify(buildTelemetryExport(), null, 2);
+      const blob = new Blob([payload], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${state.domain.replace(/[^a-zA-Z0-9.-]/g, '_')}-poc-report.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    document.addEventListener('click', (event) => {
+      const target = event.target.closest('[data-action]');
+      if (!target) return;
+      const action = target.dataset.action;
+      const arg = target.dataset.arg || '';
+      if (action === 'backdrop-close' && event.target !== target) return;
+
+      if (action === 'set-view') {
+        state.viewMode = arg === 'exec' ? 'exec' : 'tech';
+        renderAll();
+      } else if (action === 'toggle-demo') {
+        runAutoDemo();
+      } else if (action === 'toggle-speed') {
+        state.speed = state.speed === 1 ? 2 : 1;
+        renderTopBar();
+      } else if (action === 'patch-all') {
+        applyAllPatchesAndVerify();
+      } else if (action === 'open-settings') {
+        openSettings();
+      } else if (action === 'close-settings' || (action === 'backdrop-close' && target.id === 'settingsModal')) {
+        closeSettings();
+      } else if (action === 'save-settings') {
+        saveSettings();
+      } else if (action === 'export-json') {
+        openJsonModal();
+      } else if (action === 'close-json' || (action === 'backdrop-close' && target.id === 'jsonModal')) {
+        document.getElementById('jsonModal').classList.remove('open');
+      } else if (action === 'open-studio') {
+        openStudio(arg || 'full');
+      } else if (action === 'close-studio' || (action === 'backdrop-close' && target.id === 'studioModal')) {
+        document.getElementById('studioModal').classList.remove('open');
+      } else if (action === 'studio-stack') {
+        state.studioStack = arg || 'nginx';
+        renderStudioModal();
+      } else if (action === 'studio-copy') {
+        const pkg = generateCodePackage(state.studioTopic, state.studioStack);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(pkg.code).then(() => {
+            pushConsole(`[STUDIO] Copied ${pkg.filename} to clipboard.`, 'log-ok');
+            renderObservability();
+          }).catch(() => {});
+        }
+      } else if (action === 'studio-download') {
+        const pkg = generateCodePackage(state.studioTopic, state.studioStack);
+        const blob = new Blob([pkg.code + '\n'], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = pkg.filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else if (action === 'studio-newtab') {
+        openStudioInNewTab();
+      } else if (action === 'open-red-tab') {
+        state.activeTab = 'red';
+        renderTopBar();
+        renderObservability();
+      } else if (action === 'red-phase') {
+        state.redPhase = arg || 'all';
+        renderObservability();
+      } else if (action === 'copy-rt-snippet') {
+        const found = buildAdaptiveRedPlaybook().find(item => item.id === arg);
+        if (found && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(found.snippet).then(() => {
+            pushConsole(`[RED PLAYBOOK] Copied snippet: ${found.title}`, 'log-ok');
+          }).catch(() => {});
+        }
+      } else if (action === 'insert-rt-summary') {
+        const app = state.applicability || {};
+        const m = computeMetrics();
+        const stamp = new Date().toISOString().slice(0, 19) + 'Z';
+        const summaryBlock = [
+          `## Assessment Snapshot (${stamp}) — ${state.domain}`,
+          `- Server: ${app.server || 'not checked yet'} | IP(s): ${(app.addresses || []).join(', ') || 'n/a'}`,
+          `- Applicability: ${app.applicability_score !== undefined ? app.applicability_score + '% (' + app.verdict + ')' : 'n/a'}`,
+          `- Workbench Risk: CVSS ${m.maxCvss} | Active Controls: ${m.count}/6`,
+          `- Missing Headers: ${(app.missing_headers || []).join(', ') || 'none recorded'}`,
+          ''
+        ].join('\n');
+        const current = getOperatorNote(state.domain);
+        const updated = current ? `${current.trimEnd()}\n\n${summaryBlock}` : summaryBlock;
+        saveOperatorNote(state.domain, updated);
+        renderObservability();
+      } else if (action === 'export-rt-notes') {
+        const notes = getOperatorNote(state.domain) || '(No custom notes recorded yet)';
+        const playbook = buildAdaptiveRedPlaybook();
+        const md = [
+          `# Authorized Red/Purple Team Engagement Notes — ${state.domain}`,
+          `Client: ${state.clientName}`,
+          `Generated: ${new Date().toISOString()}`,
+          '',
+          '## Operator Field Notes',
+          notes,
+          '',
+          '## Adaptive Playbook Snippets',
+          ...playbook.flatMap(item => [`### ${item.title} (${item.badge})`, item.note, '```bash', item.snippet, '```', ''])
+        ].join('\n');
+        const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${state.domain.replace(/[^a-zA-Z0-9.-]/g, '_')}-red-playbook-notes.md`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else if (action === 'download-json') {
+        downloadJson();
+      } else if (action === 'print-pdf') {
+        window.print();
+      } else if (action === 'focus-node') {
+        state.focusedNode = Number(arg) || 0;
+        renderAll();
+      } else if (action === 'run-probe') {
+        runProbe(arg);
+      } else if (action === 'toggle-control') {
+        toggleControl(arg);
+      } else if (action === 'apply-package') {
+        applyPackage(arg);
+      } else if (action === 'set-tab') {
+        state.activeTab = arg;
+        renderTopBar();
+        renderObservability();
+      } else if (action === 'reset-demo') {
+        resetDemo(false);
+      } else if (action === 'clear-console') {
+        state.consoleLogs = [];
+        renderObservability();
+      } else if (action === 'check-domain') {
+        runDomainCheck();
+      } else if (action === 'authorize-domain') {
+        authorizeAndCheckDomain(arg);
+      } else if (action === 'toggle-scan-mod') {
+        if (arg in state.scanModules) {
+          const activeCount = Object.values(state.scanModules).filter(Boolean).length;
+          if (!state.scanModules[arg] || activeCount > 1) {
+            state.scanModules[arg] = !state.scanModules[arg];
+            renderTopBar();
+          }
+        }
+      } else if (action === 'toggle-scan-timeout') {
+        state.scanTimeout = state.scanTimeout === 6 ? 12 : 6;
+        renderTopBar();
+      } else if (action === 'copy-config') {
+        const txt = state.tailoredConfig || document.getElementById('obsBody').textContent || '';
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(() => {
+            pushConsole('[CONFIG] Tailored Nginx hardening snippet copied to clipboard.', 'log-ok');
+          }).catch(() => {});
+        }
+      } else if (action === 'trigger-import') {
+        document.getElementById('reportFileInput').click();
+      }
+    });
+
+    document.getElementById('checkDomainInput').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') runDomainCheck();
+    });
+
+    document.getElementById('reportFileInput').addEventListener('change', (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (file) importScopeScanReport(file);
+      event.target.value = '';
+    });
+
+    async function loadSavedReportsList() {
+      if (window.location.protocol === 'file:') return;
+      try {
+        const resp = await fetch('/api/reports');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        state.savedReports = Array.isArray(data.reports) ? data.reports : [];
+        renderTopBar();
+      } catch (_err) {
+        // Offline or static server mode
+      }
+    }
+
+    document.getElementById('savedReportSelect').addEventListener('change', async (event) => {
+      const runId = event.target.value;
+      state.selectedReportId = runId;
+      if (!runId) return;
+      try {
+        const resp = await fetch(`/api/reports/${encodeURIComponent(runId)}`);
+        if (!resp.ok) return;
+        const doc = await resp.json();
+        const blob = new Blob([JSON.stringify(doc)], { type: 'application/json' });
+        importScopeScanReport(blob);
+      } catch (_err) {
+        // Ignore fetch errors
+      }
+    });
+
+    document.addEventListener('input', (event) => {
+      if (event.target && event.target.id === 'rtNotesArea') {
+        saveOperatorNote(state.domain, event.target.value);
+      }
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        closeSettings();
+        document.getElementById('jsonModal').classList.remove('open');
+        document.getElementById('studioModal').classList.remove('open');
+      }
+    });
+
+    loadSavedReportsList();
+
+    document.getElementById('cliInput').addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      const raw = event.target.value.trim();
+      event.target.value = '';
+      if (!raw) return;
+      pushConsole(`$ ${raw}`, 'log-cmd');
+      const cmd = raw.toLowerCase();
+      if (cmd === 'help') {
+        pushConsole('Commands: help, status, probe all, patch all, reset, clear', 'log-info');
+      } else if (cmd === 'status') {
+        const m = computeMetrics();
+        pushConsole(`CVSS=${m.maxCvss} | Posture=${m.posture} | Controls=${m.count}/6 | Blast=${m.blast}`, 'log-info');
+      } else if (cmd === 'probe all') {
+        PROBES.forEach(p => evaluateProbe(p.id));
+      } else if (cmd === 'patch all') {
+        applyAllPatchesAndVerify();
+        return;
+      } else if (cmd === 'reset') {
+        resetDemo(false);
+        return;
+      } else if (cmd === 'clear') {
+        state.consoleLogs = [];
+      } else {
+        pushConsole(`sandbox-sh: unknown command "${raw}". Type "help".`, 'log-dim');
+      }
+      state.activeTab = 'console';
+      renderAll();
+    });
+
+    pushConsole('Security Posture Workbench initialized (Offline CSP-Locked Sandbox).', 'log-ok');
+    pushConsole('Tip: Run "Auto-Demo" to show the full cascade, then click "Apply All Patches".', 'log-info');
+    renderAll();
+  </script>
+</body>
+</html>
