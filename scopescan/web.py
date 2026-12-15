@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, unquote
 from . import __version__
 from .badge import render_grade_badge
 from .config import AppConfig
+from .cve_db import ensure_seeded, sync_cisa_kev
 from .engine import ALL_MODULES, export_sarif, run_passive_audit
 from .net import Scope, ScopeError, add_domain_to_scope, normalize_domain
 from .ownership import run_verified_config_audit, verify_domain_ownership
@@ -85,6 +86,7 @@ class ScopeScanWSGIApp:
     def __init__(self, config: AppConfig, storage: Storage | None = None) -> None:
         self.config = config
         self.storage = storage or Storage(config.db_path)
+        ensure_seeded(self.storage)
         self._html_bytes = self._load_html(config.ui_html_path)
         self._outbound_sem = threading.BoundedSemaphore(_MAX_CONCURRENT_OUTBOUND_SCANS)
 
@@ -364,6 +366,41 @@ class ScopeScanWSGIApp:
                 req_id=req_id,
             )
 
+        if path == "/api/cves":
+            q_val = (query.get("q") or [""])[0]
+            prod_val = (query.get("product") or [""])[0]
+            sev_val = (query.get("severity") or [""])[0]
+            kev_raw = (query.get("kev") or [""])[0].strip().lower()
+            kev_only = kev_raw in {"1", "true", "yes"}
+            raw_limit = (query.get("limit") or ["40"])[0]
+            try:
+                limit = int(raw_limit)
+            except ValueError:
+                limit = 40
+            cves = self.storage.query_cves(
+                q=q_val,
+                product_key=prod_val,
+                kev_only=kev_only,
+                severity=sev_val,
+                limit=limit,
+            )
+            return self._json(
+                start_response,
+                "200 OK",
+                {"cves": cves, "meta": self.storage.get_cve_sync_meta()},
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path == "/api/cves/meta":
+            return self._json(
+                start_response,
+                "200 OK",
+                self.storage.get_cve_sync_meta(),
+                head_only=head_only,
+                req_id=req_id,
+            )
+
         if path == "/api/reports":
             return self._json(
                 start_response,
@@ -396,6 +433,26 @@ class ScopeScanWSGIApp:
             return self._json(start_response, "400 Bad Request", {"error": err}, req_id=req_id)
 
         client_ip = self._client_ip(environ)
+
+        if path == "/api/cves/sync":
+            ok, rl_msg = self.storage.check_rate_limit(
+                client_ip,
+                "cve-sync:cisa-kev",
+                limit_per_min=5,
+                target_cooldown_sec=60,
+            )
+            if not ok:
+                return self._json(start_response, "429 Too Many Requests", {"error": rl_msg}, req_id=req_id)
+            try:
+                sync_res = sync_cisa_kev(self.storage, timeout=15.0)
+            except Exception as exc:  # noqa: BLE001 — upstream network/schema error returned cleanly as 502
+                return self._json(
+                    start_response,
+                    "502 Bad Gateway",
+                    {"error": f"CISA KEV sync failed: {type(exc).__name__}: {exc}"},
+                    req_id=req_id,
+                )
+            return self._json(start_response, "200 OK", sync_res, req_id=req_id)
 
         if path in {"/api/scan", "/api/check"}:
             return self._handle_scan(body, client_ip, start_response, req_id=req_id)
@@ -586,7 +643,13 @@ class ScopeScanWSGIApp:
                 req_id=req_id,
             )
         try:
-            result = run_passive_audit(target, scope=scope, modules=selected, timeout=timeout_val)
+            result = run_passive_audit(
+                target,
+                scope=scope,
+                modules=selected,
+                timeout=timeout_val,
+                storage=self.storage,
+            )
         except ScopeError as exc:
             return self._json(
                 start_response,

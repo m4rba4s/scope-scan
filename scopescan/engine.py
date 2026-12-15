@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from . import __version__
+from .cve_db import match_target_cves
 from .net import (
     Scope,
     dig_records,
@@ -25,7 +26,9 @@ from .net import (
     resolve_and_validate,
     root_domain,
 )
+from .purple import generate_purple_pack
 from .remediation import generate_remediation_kit
+from .storage import Storage
 
 ALL_MODULES = ("headers", "tls", "dns", "hygiene")
 
@@ -257,6 +260,7 @@ def run_passive_audit(
     scope: Scope | None = None,
     modules: list[str] | None = None,
     timeout: float = 6.0,
+    storage: Storage | None = None,
 ) -> dict[str, Any]:
     """Execute a 100% real, SSRF-safe, parallel passive perimeter audit."""
     started = time.perf_counter()
@@ -973,6 +977,21 @@ def run_passive_audit(
         dns_info=dns_info,
     )
 
+    headers_map = (module_details.get("headers") or {}).get("response_headers") or {}
+    cve_intel = match_target_cves(
+        storage,
+        server_header=server_header,
+        powered_by=powered_by,
+        headers=headers_map,
+        tls_info=tls_info,
+    )
+    purple_pack = generate_purple_pack(
+        target=target,
+        server_header=server_header,
+        checks=checks,
+        cve_matches=cve_intel["matches"],
+    )
+
     duration_ms = int((time.perf_counter() - started) * 1000)
     passed_count = sum(1 for c in checks if c["status"] == "pass")
     failed_count = sum(1 for c in checks if c["status"] in {"fail", "warn"})
@@ -1007,6 +1026,8 @@ def run_passive_audit(
         },
         "checks": checks,
         "details": module_details,
+        "cve_intel": cve_intel,
+        "purple_pack": purple_pack,
         "remediation": remediation,
         "hardening_snippet": remediation["nginx"],
         "scanned_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
@@ -1061,6 +1082,48 @@ def export_sarif(scan: dict[str, Any]) -> dict[str, Any]:
                 "severity": sev,
                 "scoreDelta": chk.get("delta"),
                 "reference": chk.get("reference"),
+            },
+        })
+
+    # Include high-confidence CVE version matches in SARIF for GitHub Code Scanning
+    cve_matches = (scan.get("cve_intel") or {}).get("matches") or []
+    for cve in cve_matches:
+        if cve.get("match_type") != "version-match":
+            continue
+        cve_id = str(cve.get("cve_id") or "")
+        if not cve_id:
+            continue
+        sev = str(cve.get("severity") or "high").lower()
+        if cve_id not in seen_rules:
+            seen_rules.add(cve_id)
+            rules.append({
+                "id": cve_id,
+                "name": str(cve.get("title") or cve_id),
+                "shortDescription": {"text": str(cve.get("title") or cve_id)},
+                "help": {
+                    "text": (
+                        f"Fixed: {cve.get('fixed_version') or 'See NVD'} | "
+                        f"Advisory: https://nvd.nist.gov/vuln/detail/{cve_id}"
+                    )
+                },
+                "defaultConfiguration": {"level": level_map.get(sev, "warning")},
+            })
+        results.append({
+            "ruleId": cve_id,
+            "level": level_map.get(sev, "warning"),
+            "message": {"text": f"{cve_id}: {cve.get('title')} — {cve.get('match_note')}"},
+            "locations": [
+                {
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": f"https://{target}/"},
+                    }
+                }
+            ],
+            "properties": {
+                "category": "cve-advisory",
+                "severity": sev,
+                "cvss": cve.get("cvss"),
+                "is_kev": bool(cve.get("is_kev")),
             },
         })
 

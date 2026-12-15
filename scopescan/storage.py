@@ -94,6 +94,38 @@ class Storage:
                     target_key TEXT PRIMARY KEY,
                     last_ts REAL NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS cve_catalog (
+                    cve_id TEXT PRIMARY KEY,
+                    vendor TEXT NOT NULL DEFAULT '',
+                    product TEXT NOT NULL DEFAULT '',
+                    product_key TEXT NOT NULL DEFAULT '',
+                    title TEXT NOT NULL,
+                    severity TEXT NOT NULL DEFAULT 'high',
+                    cvss REAL NOT NULL DEFAULT 0.0,
+                    cwe TEXT NOT NULL DEFAULT '',
+                    mitre_technique TEXT NOT NULL DEFAULT 'T1190',
+                    fixed_version TEXT NOT NULL DEFAULT '',
+                    affected_lt TEXT NOT NULL DEFAULT '',
+                    is_kev INTEGER NOT NULL DEFAULT 0,
+                    ransomware_use TEXT NOT NULL DEFAULT 'Unknown',
+                    due_date TEXT NOT NULL DEFAULT '',
+                    description TEXT NOT NULL DEFAULT '',
+                    required_action TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT 'curated',
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_cve_product_key ON cve_catalog(product_key);
+                CREATE INDEX IF NOT EXISTS idx_cve_kev_cvss ON cve_catalog(is_kev DESC, cvss DESC);
+
+                CREATE TABLE IF NOT EXISTS cve_sync_meta (
+                    feed_name TEXT PRIMARY KEY,
+                    catalog_version TEXT NOT NULL DEFAULT '',
+                    date_released TEXT NOT NULL DEFAULT '',
+                    record_count INTEGER NOT NULL DEFAULT 0,
+                    synced_at TEXT NOT NULL DEFAULT '',
+                    last_error TEXT NOT NULL DEFAULT ''
+                );
                 """
             )
             # Safe schema migration for existing DBs created before created_ts column
@@ -287,7 +319,259 @@ class Storage:
         verified = int(
             conn.execute("SELECT COUNT(*) FROM domain_verifications WHERE verified_at IS NOT NULL").fetchone()[0]
         )
-        return {"total_scans": total, "unique_domains": unique_domains, "verified_domains": verified}
+        cve_count = int(conn.execute("SELECT COUNT(*) FROM cve_catalog").fetchone()[0])
+        kev_count = int(conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE is_kev = 1").fetchone()[0])
+        return {
+            "total_scans": total,
+            "unique_domains": unique_domains,
+            "verified_domains": verified,
+            "cve_count": cve_count,
+            "kev_count": kev_count,
+        }
+
+    def upsert_cves(self, records: list[dict[str, Any]], *, preserve_curated_bounds: bool = True) -> int:
+        """Atomically insert or update CVE/KEV records inside a single transaction."""
+        if not records:
+            return 0
+        now_iso = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        with self._write_lock:
+            conn = self._get_conn()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for rec in records:
+                    cve_id = str(rec.get("cve_id") or "").strip().upper()
+                    if not cve_id:
+                        continue
+                    vendor = str(rec.get("vendor") or "").strip()
+                    product = str(rec.get("product") or "").strip()
+                    product_key = str(rec.get("product_key") or "").strip().lower()
+                    title = str(rec.get("title") or cve_id).strip()
+                    severity = str(rec.get("severity") or "high").strip().lower()
+                    cvss = float(rec.get("cvss") or 0.0)
+                    cwe = str(rec.get("cwe") or "").strip()
+                    mitre = str(rec.get("mitre_technique") or "T1190").strip()
+                    fixed_version = str(rec.get("fixed_version") or "").strip()
+                    affected_lt = str(rec.get("affected_lt") or "").strip()
+                    is_kev = 1 if rec.get("is_kev") else 0
+                    ransomware = str(rec.get("ransomware_use") or "Unknown").strip()
+                    due_date = str(rec.get("due_date") or "").strip()
+                    description = str(rec.get("description") or "").strip()
+                    required_action = str(rec.get("required_action") or "").strip()
+                    source = str(rec.get("source") or "curated").strip()
+                    updated_at = str(rec.get("updated_at") or now_iso).strip()
+
+                    if preserve_curated_bounds:
+                        conn.execute(
+                            """
+                            INSERT INTO cve_catalog (
+                                cve_id, vendor, product, product_key, title, severity, cvss, cwe,
+                                mitre_technique, fixed_version, affected_lt, is_kev, ransomware_use,
+                                due_date, description, required_action, source, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(cve_id) DO UPDATE SET
+                                vendor = CASE WHEN excluded.vendor != '' THEN excluded.vendor ELSE cve_catalog.vendor END,
+                                product = CASE WHEN excluded.product != '' THEN excluded.product ELSE cve_catalog.product END,
+                                product_key = CASE WHEN cve_catalog.product_key != '' THEN cve_catalog.product_key ELSE excluded.product_key END,
+                                title = CASE WHEN excluded.title != '' THEN excluded.title ELSE cve_catalog.title END,
+                                severity = CASE WHEN cve_catalog.cvss > 0 THEN cve_catalog.severity ELSE excluded.severity END,
+                                cvss = CASE WHEN cve_catalog.cvss > 0 THEN cve_catalog.cvss ELSE excluded.cvss END,
+                                cwe = CASE WHEN cve_catalog.cwe != '' THEN cve_catalog.cwe ELSE excluded.cwe END,
+                                mitre_technique = CASE WHEN cve_catalog.mitre_technique != '' THEN cve_catalog.mitre_technique ELSE excluded.mitre_technique END,
+                                fixed_version = CASE WHEN cve_catalog.fixed_version != '' THEN cve_catalog.fixed_version ELSE excluded.fixed_version END,
+                                affected_lt = CASE WHEN cve_catalog.affected_lt != '' THEN cve_catalog.affected_lt ELSE excluded.affected_lt END,
+                                is_kev = MAX(cve_catalog.is_kev, excluded.is_kev),
+                                ransomware_use = CASE WHEN excluded.ransomware_use != '' THEN excluded.ransomware_use ELSE cve_catalog.ransomware_use END,
+                                due_date = CASE WHEN excluded.due_date != '' THEN excluded.due_date ELSE cve_catalog.due_date END,
+                                description = CASE WHEN excluded.description != '' THEN excluded.description ELSE cve_catalog.description END,
+                                required_action = CASE WHEN excluded.required_action != '' THEN excluded.required_action ELSE cve_catalog.required_action END,
+                                source = CASE WHEN cve_catalog.source = 'curated' AND excluded.source = 'cisa-kev' THEN 'curated+cisa-kev' ELSE excluded.source END,
+                                updated_at = excluded.updated_at
+                            """,
+                            (
+                                cve_id,
+                                vendor,
+                                product,
+                                product_key,
+                                title,
+                                severity,
+                                cvss,
+                                cwe,
+                                mitre,
+                                fixed_version,
+                                affected_lt,
+                                is_kev,
+                                ransomware,
+                                due_date,
+                                description,
+                                required_action,
+                                source,
+                                updated_at,
+                            ),
+                        )
+                    else:
+                        conn.execute(
+                            """
+                            INSERT OR REPLACE INTO cve_catalog (
+                                cve_id, vendor, product, product_key, title, severity, cvss, cwe,
+                                mitre_technique, fixed_version, affected_lt, is_kev, ransomware_use,
+                                due_date, description, required_action, source, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                cve_id,
+                                vendor,
+                                product,
+                                product_key,
+                                title,
+                                severity,
+                                cvss,
+                                cwe,
+                                mitre,
+                                fixed_version,
+                                affected_lt,
+                                is_kev,
+                                ransomware,
+                                due_date,
+                                description,
+                                required_action,
+                                source,
+                                updated_at,
+                            ),
+                        )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        return len(records)
+
+    def save_cve_sync_meta(
+        self,
+        feed_name: str,
+        *,
+        catalog_version: str,
+        date_released: str,
+        record_count: int,
+        last_error: str = "",
+    ) -> dict[str, Any]:
+        synced_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        with self._write_lock:
+            conn = self._get_conn()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO cve_sync_meta
+                    (feed_name, catalog_version, date_released, record_count, synced_at, last_error)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (feed_name, catalog_version, date_released, record_count, synced_at, last_error),
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        return {
+            "feed_name": feed_name,
+            "catalog_version": catalog_version,
+            "date_released": date_released,
+            "record_count": record_count,
+            "synced_at": synced_at,
+            "last_error": last_error,
+        }
+
+    def get_cve_sync_meta(self) -> dict[str, Any]:
+        conn = self._get_conn()
+        total = int(conn.execute("SELECT COUNT(*) FROM cve_catalog").fetchone()[0])
+        kev = int(conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE is_kev = 1").fetchone()[0])
+        curated = int(
+            conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE source LIKE 'curated%'").fetchone()[0]
+        )
+        rows = conn.execute(
+            "SELECT feed_name, catalog_version, date_released, record_count, synced_at, last_error FROM cve_sync_meta ORDER BY feed_name"
+        ).fetchall()
+        feeds = [
+            {
+                "feed_name": str(r["feed_name"]),
+                "catalog_version": str(r["catalog_version"]),
+                "date_released": str(r["date_released"]),
+                "record_count": int(r["record_count"]),
+                "synced_at": str(r["synced_at"]),
+                "last_error": str(r["last_error"]),
+            }
+            for r in rows
+        ]
+        return {"total_cves": total, "kev_count": kev, "curated_count": curated, "feeds": feeds}
+
+    @staticmethod
+    def _row_to_cve(r: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "cve_id": str(r["cve_id"]),
+            "vendor": str(r["vendor"]),
+            "product": str(r["product"]),
+            "product_key": str(r["product_key"]),
+            "title": str(r["title"]),
+            "severity": str(r["severity"]),
+            "cvss": float(r["cvss"]),
+            "cwe": str(r["cwe"]),
+            "mitre_technique": str(r["mitre_technique"]),
+            "fixed_version": str(r["fixed_version"]),
+            "affected_lt": str(r["affected_lt"]),
+            "is_kev": bool(r["is_kev"]),
+            "ransomware_use": str(r["ransomware_use"]),
+            "due_date": str(r["due_date"]),
+            "description": str(r["description"]),
+            "required_action": str(r["required_action"]),
+            "source": str(r["source"]),
+            "updated_at": str(r["updated_at"]),
+        }
+
+    def query_cves(
+        self,
+        *,
+        q: str = "",
+        product_key: str = "",
+        kev_only: bool = False,
+        severity: str = "",
+        limit: int = 40,
+    ) -> list[dict[str, Any]]:
+        bounded = max(1, min(limit, 100))
+        clauses: list[str] = []
+        params: list[Any] = []
+        if q.strip():
+            like = f"%{q.strip()}%"
+            clauses.append(
+                "(cve_id LIKE ? OR vendor LIKE ? OR product LIKE ? OR product_key LIKE ? OR title LIKE ? OR description LIKE ? OR cwe LIKE ?)"
+            )
+            params.extend([like, like, like, like, like, like, like])
+        if product_key.strip():
+            clauses.append("product_key = ?")
+            params.append(product_key.strip().lower())
+        if kev_only:
+            clauses.append("is_kev = 1")
+        if severity.strip():
+            clauses.append("severity = ?")
+            params.append(severity.strip().lower())
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = (
+            f"SELECT * FROM cve_catalog {where_sql} "  # nosec B608
+            "ORDER BY is_kev DESC, cvss DESC, cve_id DESC LIMIT ?"
+        )
+        params.append(bounded)
+        rows = self._get_conn().execute(sql, params).fetchall()
+        return [self._row_to_cve(r) for r in rows]
+
+    def get_cves_by_product_keys(self, product_keys: list[str], limit: int = 30) -> list[dict[str, Any]]:
+        clean_keys = sorted({k.strip().lower() for k in product_keys if k.strip()})
+        if not clean_keys:
+            return []
+        bounded = max(1, min(limit, 100))
+        placeholders = ",".join("?" for _ in clean_keys)
+        sql = (
+            f"SELECT * FROM cve_catalog WHERE product_key IN ({placeholders}) "  # nosec B608
+            "ORDER BY is_kev DESC, cvss DESC, cve_id DESC LIMIT ?"
+        )
+        rows = self._get_conn().execute(sql, [*clean_keys, bounded]).fetchall()
+        return [self._row_to_cve(r) for r in rows]
 
     def issue_verification_token(self, domain: str) -> dict[str, Any]:
         now_dt = datetime.now(UTC)

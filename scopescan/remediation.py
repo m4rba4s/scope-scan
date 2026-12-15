@@ -233,11 +233,138 @@ def generate_remediation_kit(
         dns_lines.append("; Optional MTA-STS (RFC 8461) — enforce TLS for inbound SMTP")
         dns_lines.append(f'_mta-sts.{root}.  300  IN  TXT  "v=STSv1; id=20260101T000000"')
 
+    # 7. Node.js / Express Hardening Middleware
+    express_lines = [
+        f"// Node.js (Express) OWASP OSHP Security Middleware for {target}",
+        "import express from 'express';",
+        "",
+        "const app = express();",
+        "app.disable('x-powered-by');",
+        "",
+        "app.use((req, res, next) => {",
+    ]
+    for key in requested:
+        pair = HEADER_VALUES.get(key)
+        if pair:
+            express_lines.append(f"  res.setHeader('{pair[0]}', \"{pair[1]}\");")
+    express_lines.extend([
+        "  next();",
+        "});",
+        "",
+        "export function setHardenedSessionCookie(res, token) {",
+        "  res.cookie('__Host-session', token, {",
+        "    path: '/', httpOnly: true, secure: true, sameSite: 'lax', maxAge: 3600 * 1000",
+        "  });",
+        "}",
+    ])
+
+    # 8. Go net/http Hardening & Mozilla Intermediate TLS Config
+    go_lines = [
+        f"// Go net/http OWASP OSHP Header Middleware & Mozilla Intermediate TLS for {target}",
+        "package security",
+        "",
+        "import (",
+        '\t"crypto/tls"',
+        '\t"net/http"',
+        ")",
+        "",
+        "func SecureTLSConfig() *tls.Config {",
+        "\treturn &tls.Config{",
+        "\t\tMinVersion: tls.VersionTLS12,",
+        "\t\tCipherSuites: []uint16{",
+        "\t\t\ttls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,",
+        "\t\t\ttls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,",
+        "\t\t\ttls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,",
+        "\t\t\ttls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,",
+        "\t\t\ttls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,",
+        "\t\t\ttls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,",
+        "\t\t},",
+        "\t}",
+        "}",
+        "",
+        "func SecurityHeaders(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+    ]
+    for key in requested:
+        pair = HEADER_VALUES.get(key)
+        if pair:
+            go_lines.append(f'\t\tw.Header().Set("{pair[0]}", "{pair[1]}")')
+    go_lines.extend([
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+    ])
+
+    # 9. Host Isolation (systemd drop-in + Docker Compose hardening)
+    systemd_docker_lines = [
+        f"# Least-Privilege Host & Container Hardening Profile for {target}",
+        "# /etc/systemd/system/nginx.service.d/hardening.conf",
+        "[Service]",
+        "NoNewPrivileges=yes",
+        "PrivateTmp=yes",
+        "ProtectSystem=strict",
+        "ProtectHome=yes",
+        "ProtectKernelTunables=yes",
+        "ProtectControlGroups=yes",
+        "RestrictSUIDSGID=yes",
+        "CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE",
+        "",
+        "# Equivalent Docker Compose service lockdown:",
+        "read_only: true",
+        "security_opt:",
+        "  - no-new-privileges:true",
+        "cap_drop:",
+        "  - ALL",
+        "tmpfs:",
+        "  - /tmp",
+    ]
+
+    # 10. GitHub Actions SARIF 2.1.0 CI Security Gate
+    ci_github_lines = [
+        f"# .github/workflows/scopescan-purple-gate.yml — Automated Perimeter Gate for {target}",
+        "name: ScopeScan Perimeter Gate",
+        "on:",
+        "  schedule:",
+        '    - cron: "0 6 * * *"',
+        "  workflow_dispatch:",
+        "",
+        "permissions:",
+        "  contents: read",
+        "  security-events: write",
+        "",
+        "jobs:",
+        "  perimeter-audit:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - name: Trigger live ScopeScan Engine audit & export SARIF",
+        "        env:",
+        "          SCOPESCAN_URL: ${{ vars.SCOPESCAN_URL }}",
+        f"          TARGET_DOMAIN: {target}",
+        "        run: |",
+        '          resp=$(curl -fsSL -X POST "$SCOPESCAN_URL/api/scan" -H "Content-Type: application/json" -d "{\\"domain\\":\\"$TARGET_DOMAIN\\",\\"force\\":true}")',
+        '          scan_id=$(echo "$resp" | jq -r .scan_id)',
+        '          score=$(echo "$resp" | jq -r .security_score)',
+        '          grade=$(echo "$resp" | jq -r .grade)',
+        '          echo "ScopeScan Result: Grade=$grade Score=$score/100"',
+        '          curl -fsSL "$SCOPESCAN_URL/api/scans/$scan_id/sarif" -o scopescan.sarif',
+        '          test "$score" -ge 80',
+        "",
+        "      - name: Upload SARIF 2.1.0 to GitHub Code Scanning",
+        "        if: always()",
+        "        uses: github/codeql-action/upload-sarif@v3",
+        "        with:",
+        "          sarif_file: scopescan.sarif",
+    ]
+
     return {
         "nginx": "\n".join(nginx_lines) + "\n",
         "caddy": "\n".join(caddy_lines) + "\n",
         "apache": "\n".join(apache_lines) + "\n",
         "cloudflare": "\n".join(cf_lines) + "\n",
         "app": "\n".join(app_lines) + "\n",
+        "express": "\n".join(express_lines) + "\n",
+        "go": "\n".join(go_lines) + "\n",
         "dns": "\n".join(dns_lines) + "\n",
+        "systemd_docker": "\n".join(systemd_docker_lines) + "\n",
+        "ci_github": "\n".join(ci_github_lines) + "\n",
     }

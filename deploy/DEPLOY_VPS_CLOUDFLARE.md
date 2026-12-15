@@ -43,7 +43,13 @@ curl -s https://scopescan.yourdomain.com/api/health | jq .
 curl -sI https://scopescan.yourdomain.com/ | grep -iE 'strict-transport|x-frame|cross-origin'
 ```
 
-## 6. Automated SQLite Backups
+## 6. Automated CISA KEV Feed Sync & SQLite Backups
+Keep the CVE/KEV intelligence catalog fresh daily from the official CISA KEV JSON feed via cron:
+```bash
+# Run manually once or add to root/deploy crontab (`0 4 * * *`):
+docker exec scopescan-engine python3 server.py --sync-cves
+```
+
 SQLite runs in WAL mode inside the `scopescan_data` volume. Back it up safely via the online backup API:
 ```bash
 docker exec scopescan-engine python3 -c \

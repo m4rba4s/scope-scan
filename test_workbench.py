@@ -12,7 +12,17 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from scopescan import badge, engine, net, ownership, remediation, storage, web
+from scopescan import (
+    badge,
+    cve_db,
+    engine,
+    net,
+    ownership,
+    purple,
+    remediation,
+    storage,
+    web,
+)
 from scopescan.config import AppConfig
 
 REPO_DIR = Path(__file__).resolve().parent
@@ -70,10 +80,13 @@ class FrontendIntegrityTests(unittest.TestCase):
         for marker in (
             "viewAudit",
             "viewVerify",
+            "viewPurple",
             "viewPlaybook",
             "viewGuide",
             "viewSim",
             "SIMULATION MODE",
+            "loadCveCatalog",
+            "syncCisaKev",
             "buildAdaptiveRedPlaybook",
             "buildJuniorRedGuide",
             "JUNIOR_GLOSSARY",
@@ -293,16 +306,124 @@ class SecurityAndEngineTests(unittest.TestCase):
         self.assertIn("tls-weak-cipher", check_ids)
         self.assertIn("dns-policy-weak", check_ids)
         self.assertIn("hdr-coop-corp-missing", check_ids)
-        # Multi-stack remediation checks
-        for stack_key in ("nginx", "caddy", "apache", "cloudflare", "app", "dns"):
+        # Multi-stack remediation checks (10 stacks)
+        for stack_key in (
+            "nginx",
+            "caddy",
+            "apache",
+            "cloudflare",
+            "app",
+            "express",
+            "go",
+            "dns",
+            "systemd_docker",
+            "ci_github",
+        ):
             self.assertIn(stack_key, weak["remediation"])
         self.assertIn("ssl_prefer_server_ciphers off;", weak["remediation"]["nginx"])
         self.assertIn("max-age=63072000; includeSubDomains; preload", weak["remediation"]["nginx"])
         self.assertIn("Cross-Origin-Opener-Policy", weak["remediation"]["caddy"])
+        self.assertIn("crypto/tls", weak["remediation"]["go"])
+        # Adaptive CVE matching & Purple Team detections
+        self.assertGreaterEqual(weak["cve_intel"]["counts"]["total"], 1)
+        for pkey in ("sigma", "suricata", "cloudflare_waf", "modsecurity", "log_hunting", "attack_matrix"):
+            self.assertIn(pkey, weak["purple_pack"])
+        self.assertIn("sid:9000101", weak["purple_pack"]["suricata"])
         # SARIF 2.1.0 validation
         sarif = engine.export_sarif(weak)
         self.assertEqual(sarif["version"], "2.1.0")
         self.assertGreater(len(sarif["runs"][0]["results"]), 5)
+
+    def test_cve_semver_matching_zero_false_positives_and_kev_sync(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo = storage.Storage(Path(tmpdir) / "cve.db")
+            cve_db.ensure_seeded(repo)
+
+            # Outdated nginx 1.18.0 MUST match nginx < 1.25.3, < 1.21.0, < 1.23.2, < 1.27.1
+            old_match = cve_db.match_target_cves(
+                repo,
+                server_header="nginx/1.18.0",
+                powered_by="",
+                headers={},
+                tls_info={"reachable": True, "protocol": "TLSv1.3", "weak_cipher": False},
+            )
+            old_ids = {m["cve_id"] for m in old_match["matches"]}
+            self.assertIn("CVE-2023-44487", old_ids)
+            self.assertIn("CVE-2021-23017", old_ids)
+            self.assertEqual(old_match["matches"][0]["match_type"], "version-match")
+
+            # Patched nginx 1.27.3 MUST NOT trigger outdated nginx CVEs
+            new_match = cve_db.match_target_cves(
+                repo,
+                server_header="nginx/1.27.3",
+                powered_by="",
+                headers={},
+                tls_info={"reachable": True, "protocol": "TLSv1.3", "weak_cipher": False},
+            )
+            self.assertEqual(new_match["counts"]["total"], 0)
+
+            # Hidden version `Server: nginx` emits stack-potential advisories
+            hidden_match = cve_db.match_target_cves(
+                repo,
+                server_header="nginx",
+                powered_by="",
+                headers={},
+                tls_info={"reachable": True, "protocol": "TLSv1.3", "weak_cipher": False},
+            )
+            self.assertGreater(hidden_match["counts"]["advisory"], 0)
+            self.assertEqual(hidden_match["matches"][0]["match_type"], "stack-potential")
+
+            # Mock live CISA KEV sync and verify curated bounds are preserved after merge
+            fake_kev = {
+                "catalogVersion": "2026.12.15",
+                "dateReleased": "2026-12-15T00:00:00Z",
+                "vulnerabilities": [
+                    {
+                        "cveID": "CVE-2023-44487",
+                        "vendorProject": "F5 / NGINX",
+                        "product": "NGINX HTTP/2",
+                        "vulnerabilityName": "HTTP/2 Rapid Reset Attack",
+                        "shortDescription": "Updated from CISA KEV.",
+                        "requiredAction": "Apply vendor mitigation.",
+                        "dueDate": "2023-10-31",
+                        "knownRansomwareCampaignUse": "Unknown",
+                        "cwes": ["CWE-400"],
+                    },
+                    {
+                        "cveID": "CVE-2025-99999",
+                        "vendorProject": "Apache",
+                        "product": "Apache HTTP Server",
+                        "vulnerabilityName": "Example Synced KEV Entry",
+                        "shortDescription": "Synced live from CISA KEV.",
+                        "requiredAction": "Upgrade Apache.",
+                        "dueDate": "2026-01-01",
+                        "knownRansomwareCampaignUse": "Known",
+                        "cwes": ["CWE-22"],
+                    },
+                ],
+            }
+            with patch.object(cve_db, "_fetch_https_json", return_value=fake_kev):
+                sync_res = cve_db.sync_cisa_kev(repo)
+            self.assertEqual(sync_res["status"], "ok")
+            self.assertEqual(sync_res["synced_count"], 2)
+            kept = repo.query_cves(q="CVE-2023-44487")[0]
+            self.assertEqual(kept["affected_lt"], "1.25.3")
+            self.assertEqual(kept["cvss"], 7.5)
+            self.assertTrue(kept["is_kev"])
+            added_kev = repo.query_cves(q="CVE-2025-99999", kev_only=True)
+            self.assertEqual(len(added_kev), 1)
+            self.assertEqual(added_kev[0]["product_key"], "apache")
+
+    def test_purple_pack_standalone(self) -> None:
+        pack = purple.generate_purple_pack(
+            target="portal.example",
+            server_header="openresty",
+            checks=[{"id": "hdr-csp-missing", "status": "fail", "title": "Missing CSP"}],
+            cve_matches=[],
+        )
+        self.assertIn("portal.example", pack["sigma"])
+        self.assertIn("SecRule", pack["modsecurity"])
+        self.assertTrue(pack["attack_matrix"])
 
     def test_svg_badge_rendering(self) -> None:
         svg = badge.render_grade_badge("A+", 98)
@@ -448,9 +569,25 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(json.loads(raw_hist)["history"]), 1)
 
+        # CVE Catalog API & Live Sync endpoint
+        st_cve, _, raw_cve = _wsgi_call(self.app, "GET", "/api/cves", query="product=nginx&kev=1")
+        self.assertEqual(st_cve, 200)
+        cve_data = json.loads(raw_cve)
+        self.assertGreaterEqual(cve_data["meta"]["total_cves"], 13)
+        self.assertTrue(any(c["cve_id"] == "CVE-2023-44487" for c in cve_data["cves"]))
+
+        with patch.object(
+            web,
+            "sync_cisa_kev",
+            return_value={"status": "ok", "catalog_version": "2026.12", "synced_count": 10, "total_cves": 20, "kev_count": 10},
+        ):
+            st_sync, _, raw_sync = _wsgi_call(self.app, "POST", "/api/cves/sync", body=b"{}")
+        self.assertEqual(st_sync, 200)
+        self.assertEqual(json.loads(raw_sync)["synced_count"], 10)
+
         status, _, raw_health = _wsgi_call(self.app, "GET", "/api/health")
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(raw_health)["stats"]["total_scans"], 1)
+        self.assertGreaterEqual(json.loads(raw_health)["stats"]["cve_count"], 13)
 
     def test_verified_ownership_flow_and_active_config_audit(self) -> None:
         # Unverified audit MUST be blocked with 403

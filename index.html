@@ -124,6 +124,29 @@
       border-color: var(--amber);
       color: #fde68a;
     }
+    .nav-btn.purple-tab.active {
+      background: rgba(129, 140, 248, 0.2);
+      border-color: var(--indigo);
+      color: #e0e7ff;
+    }
+
+    .cve-grid { display: grid; gap: 9px; margin-top: 10px; }
+    .cve-card {
+      background: #090e18;
+      border: 1px solid var(--border-soft);
+      border-left: 3px solid var(--indigo);
+      border-radius: 10px;
+      padding: 11px 13px;
+    }
+    .cve-card.kev { border-left-color: var(--red); background: rgba(239, 68, 68, 0.05); }
+    .cve-card.ver { border-left-color: var(--amber); background: rgba(245, 158, 11, 0.05); }
+    .cve-link {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .cve-link:hover { text-decoration: underline; }
 
     /* Buttons & Inputs */
     .btn {
@@ -542,9 +565,10 @@
       <nav class="nav-tabs" aria-label="Primary sections">
         <button class="nav-btn active" id="navAudit" data-action="set-view" data-arg="audit">1. Live Audit</button>
         <button class="nav-btn" id="navVerify" data-action="set-view" data-arg="verify">2. Verified Deep Audit</button>
-        <button class="nav-btn" id="navPlaybook" data-action="set-view" data-arg="playbook">3. Red Playbook</button>
-        <button class="nav-btn" id="navGuide" data-action="set-view" data-arg="guide">4. Junior Red Guide</button>
-        <button class="nav-btn sim-tab" id="navSim" data-action="set-view" data-arg="sim">5. Simulator [DEMO]</button>
+        <button class="nav-btn purple-tab" id="navPurple" data-action="set-view" data-arg="purple">3. Purple &amp; CVE Hub</button>
+        <button class="nav-btn" id="navPlaybook" data-action="set-view" data-arg="playbook">4. Red Playbook</button>
+        <button class="nav-btn" id="navGuide" data-action="set-view" data-arg="guide">5. Junior Red Guide</button>
+        <button class="nav-btn sim-tab" id="navSim" data-action="set-view" data-arg="sim">6. Simulator [DEMO]</button>
         <button class="btn sm" data-action="print-pdf">PDF</button>
       </nav>
     </header>
@@ -613,17 +637,39 @@
       </div>
     </section>
 
-    <!-- VIEW 3: ADAPTIVE RED & PURPLE PLAYBOOK -->
+    <!-- VIEW 3: ENTERPRISE PURPLE TEAM & UPDATABLE CVE/KEV HUB -->
+    <section class="view-section" id="viewPurple">
+      <div class="card">
+        <div class="section-title">
+          <span>Updatable CVE &amp; CISA KEV Intelligence Catalog</span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span class="badge muted" id="cveMetaBadge">Loading catalog...</span>
+            <button class="btn primary sm" id="btnSyncCves" data-action="sync-cves">Sync CISA KEV Feed</button>
+          </div>
+        </div>
+        <div class="scan-bar" style="margin-top:0;">
+          <input class="text-input" id="cveSearchInput" type="text" placeholder="Search CVE ID, product (nginx, apache, php, openssl), CWE, or keyword..." maxlength="120" />
+          <button class="btn sm" data-action="search-cves">Search Catalog</button>
+        </div>
+        <div class="mod-chips" id="cveFilterChips"></div>
+        <div id="cveSyncBanner"></div>
+        <div class="cve-grid" id="cveCatalogList"></div>
+      </div>
+
+      <div class="card" style="margin-top:16px;" id="purpleStudioWrap"></div>
+    </section>
+
+    <!-- VIEW 4: ADAPTIVE RED & PURPLE PLAYBOOK -->
     <section class="view-section" id="viewPlaybook">
       <div class="card" id="playbookWrap"></div>
     </section>
 
-    <!-- VIEW 4: JUNIOR RED TEAM FIELD GUIDE -->
+    <!-- VIEW 5: JUNIOR RED TEAM FIELD GUIDE -->
     <section class="view-section" id="viewGuide">
       <div class="card" id="guideWrap"></div>
     </section>
 
-    <!-- VIEW 5: CLIENT DEMO SIMULATOR (EXPLICITLY ISOLATED SIMULATION) -->
+    <!-- VIEW 6: CLIENT DEMO SIMULATOR (EXPLICITLY ISOLATED SIMULATION) -->
     <section class="view-section" id="viewSim">
       <div class="sim-banner">
         <div>
@@ -698,7 +744,7 @@
     const state = {
       activeView: 'audit',
       serverMode: 'saas',
-      stats: { total_scans: 0, unique_domains: 0, verified_domains: 0 },
+      stats: { total_scans: 0, unique_domains: 0, verified_domains: 0, cve_count: 0, kev_count: 0 },
       domain: 'example.com',
       modules: { headers: true, tls: true, dns: true, hygiene: true },
       scanning: false,
@@ -712,6 +758,14 @@
       verifyInfo: null,
       verifiedAudit: null,
       verifyingBusy: false,
+      cveProduct: '',
+      cveKevOnly: false,
+      cveQuery: '',
+      cveCatalog: [],
+      cveMeta: null,
+      cveSyncing: false,
+      cveSyncMsg: null,
+      purpleRuleTab: 'sigma',
       redPhase: 'all',
       operatorNotes: {},
       guideCompleted: {},
@@ -739,8 +793,21 @@
       { id: 'caddy', label: 'Caddy', ext: 'Caddyfile' },
       { id: 'apache', label: 'Apache httpd', ext: 'conf' },
       { id: 'cloudflare', label: 'Cloudflare', ext: 'js' },
-      { id: 'app', label: 'App (FastAPI)', ext: 'py' },
-      { id: 'dns', label: 'DNS Zone', ext: 'zone' }
+      { id: 'app', label: 'FastAPI', ext: 'py' },
+      { id: 'express', label: 'Express.js', ext: 'js' },
+      { id: 'go', label: 'Go net/http', ext: 'go' },
+      { id: 'dns', label: 'DNS Zone', ext: 'zone' },
+      { id: 'systemd_docker', label: 'Systemd / Docker', ext: 'conf' },
+      { id: 'ci_github', label: 'GitHub CI Gate', ext: 'yml' }
+    ];
+
+    const PURPLE_RULE_TABS = [
+      { id: 'sigma', label: 'Sigma YAML', ext: 'yml' },
+      { id: 'suricata', label: 'Suricata IDS', ext: 'rules' },
+      { id: 'cloudflare_waf', label: 'Cloudflare WAF', ext: 'txt' },
+      { id: 'modsecurity', label: 'ModSecurity', ext: 'conf' },
+      { id: 'log_hunting', label: 'SOC Log Hunting', ext: 'sh' },
+      { id: 'ci_github', label: 'GitHub SARIF CI', ext: 'yml' }
     ];
 
     function gradeClass(grade) {
@@ -758,13 +825,14 @@
     }
 
     function setView(view) {
-      const valid = ['audit', 'verify', 'playbook', 'guide', 'sim'];
+      const valid = ['audit', 'verify', 'purple', 'playbook', 'guide', 'sim'];
       state.activeView = valid.includes(view) ? view : 'audit';
       valid.forEach(v => {
         document.getElementById(`view${v[0].toUpperCase()}${v.slice(1)}`).classList.toggle('active', v === state.activeView);
       });
       document.getElementById('navAudit').classList.toggle('active', state.activeView === 'audit');
       document.getElementById('navVerify').classList.toggle('active', state.activeView === 'verify');
+      document.getElementById('navPurple').classList.toggle('active', state.activeView === 'purple');
       document.getElementById('navPlaybook').classList.toggle('active', state.activeView === 'playbook');
       document.getElementById('navGuide').classList.toggle('active', state.activeView === 'guide');
       document.getElementById('navSim').classList.toggle('active', state.activeView === 'sim');
@@ -772,6 +840,9 @@
         const inp = document.getElementById('verifyDomainInput');
         if (!inp.value && state.domain) inp.value = state.domain;
         renderVerifyView();
+      } else if (state.activeView === 'purple') {
+        renderPurpleView();
+        if (!state.cveCatalog.length) loadCveCatalog();
       } else if (state.activeView === 'playbook') {
         renderPlaybookView();
       } else if (state.activeView === 'guide') {
@@ -786,7 +857,7 @@
       modeBadge.textContent = state.serverMode === 'local' ? 'LOCAL SCOPE MODE' : 'PUBLIC SAAS • LIVE ENGINE';
       modeBadge.className = state.serverMode === 'local' ? 'badge amber' : 'badge green';
       document.getElementById('hdrStatsBadge').textContent =
-        `${state.stats.total_scans || 0} scans • ${state.stats.unique_domains || 0} domains`;
+        `${state.stats.total_scans || 0} scans • ${state.stats.cve_count || 0} CVEs`;
 
       document.getElementById('moduleChips').innerHTML = Object.keys(state.modules).map(key => {
         const on = state.modules[key];
@@ -893,6 +964,56 @@
         `
         : '';
 
+      const cveIntel = s.cve_intel || {};
+      const cveMatches = Array.isArray(cveIntel.matches) ? cveIntel.matches : [];
+      const cveFps = Array.isArray(cveIntel.fingerprints) ? cveIntel.fingerprints : [];
+      const cveCounts = cveIntel.counts || { total: 0, kev: 0, version_match: 0, advisory: 0 };
+
+      const cveCardHtml = cveFps.length
+        ? `
+          <div class="card" style="margin-top:16px;">
+            <div class="section-title">
+              <span>Adaptive CVE &amp; CISA KEV Threat Intelligence (${cveCounts.total} matched &bull; ${cveCounts.kev} CISA KEV)</span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                ${cveFps.map(fp => `<span class="badge">${escapeHtml(fp.product_key)}${fp.version ? '/' + escapeHtml(fp.version) : ' (banner)'}</span>`).join('')}
+                <button class="btn sm" data-action="open-purple-tab">Open Purple &amp; CVE Hub &rarr;</button>
+              </div>
+            </div>
+            ${cveMatches.length
+              ? `<div class="cve-grid">
+                  ${cveMatches.slice(0, 6).map(m => {
+                    const cls = m.is_kev ? 'kev' : m.match_type === 'version-match' ? 'ver' : '';
+                    const matchBadge = m.match_type === 'version-match'
+                      ? '<span class="badge amber">VERSION MATCH</span>'
+                      : '<span class="badge muted">STACK ADVISORY</span>';
+                    return `
+                      <div class="cve-card ${cls}">
+                        <div class="rt-head" style="margin-bottom:4px;">
+                          <div>
+                            <strong>${escapeHtml(m.cve_id)}</strong> &mdash; ${escapeHtml(m.title)}
+                          </div>
+                          <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                            ${m.is_kev ? '<span class="badge red">CISA KEV</span>' : ''}
+                            ${matchBadge}
+                            ${m.cvss ? `<span class="badge ${m.cvss >= 9 ? 'red' : m.cvss >= 7 ? 'amber' : 'muted'}">CVSS ${Number(m.cvss).toFixed(1)}</span>` : ''}
+                          </div>
+                        </div>
+                        <div style="font-size:0.78rem;color:#cbd5e1;">${escapeHtml(m.match_note)}</div>
+                        <div style="font-family:var(--mono);font-size:0.72rem;color:var(--muted);margin-top:4px;">
+                          Fixed: <code>${escapeHtml(m.fixed_version || 'Vendor advisory')}</code> &bull;
+                          ${m.cwe ? escapeHtml(m.cwe) + ' &bull; ' : ''}${escapeHtml(m.mitre_technique || 'T1190')} &bull;
+                          <a class="cve-link" href="${escapeHtml(m.nvd_url || ('https://nvd.nist.gov/vuln/detail/' + m.cve_id))}" target="_blank" rel="noopener noreferrer">NVD Advisory &nearr;</a>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>`
+              : `<div style="font-size:0.82rem;color:var(--muted);">Detected stack version already meets or exceeds known upstream CVE fix baselines in the current catalog.</div>`
+            }
+          </div>
+        `
+        : '';
+
       wrap.innerHTML = `
         <div class="result-hero">
           <div class="grade-card">
@@ -946,6 +1067,8 @@
             ${badgeSnippetHtml}
           </div>
         </div>
+
+        ${cveCardHtml}
 
         <div class="grid-2">
           <div class="card">
@@ -1116,6 +1239,168 @@ Content: ${escapeHtml(v.token)}</div>
           </div>
         </div>
       `;
+    }
+
+    // Enterprise Purple Team & CVE Hub
+    function getActivePurplePack() {
+      const s = state.currentScan || {};
+      if (s.purple_pack) return s.purple_pack;
+      const d = state.domain || 'example.com';
+      return {
+        sigma: `title: Web Edge Traversal & Dotfile Probe (${d})\nstatus: stable\nlogsource:\n  category: webserver\ndetection:\n  selection:\n    cs-uri-stem|contains:\n      - '../'\n      - '/.env'\n      - '/.git/'\n  condition: selection\nlevel: high\ntags:\n  - attack.t1190\n`,
+        suricata: `# Run Live Audit in Tab 1 for target-tailored rules (${d})\nalert http any any -> $HOME_NET any (msg:"SCOPESCAN Path Traversal Probe (${d})"; flow:established,to_server; http.uri.raw; content:"../"; content:".env"; distance:0; sid:9000101; rev:1;)\n`,
+        cloudflare_waf: `# Cloudflare WAF Rule for ${d}\n(http.request.uri.path contains "../" or starts_with(http.request.uri.path, "/.env") or starts_with(http.request.uri.path, "/.git")) and not starts_with(http.request.uri.path, "/.well-known/")\n`,
+        modsecurity: `SecRule REQUEST_URI_RAW "@rx (?:\\.\\./|/\\.(?:env|git))" "id:990101,phase:1,deny,status:404,log,msg:'Blocked traversal or dotfile probe'"\n`,
+        log_hunting: `grep -E '(\\.\\./|/\\.env|/\\.git/)' /var/log/nginx/access.log 2>/dev/null | tail -n 30\n`,
+        attack_matrix: []
+      };
+    }
+
+    function renderPurpleView() {
+      const meta = state.cveMeta || {};
+      const kevFeed = (meta.feeds || []).find(f => f.feed_name === 'cisa-kev');
+      const syncStamp = kevFeed && kevFeed.synced_at ? ` • KEV synced ${kevFeed.synced_at.slice(0, 10)} (v${kevFeed.catalog_version || '?'})` : ' • CISA KEV not synced yet (click Sync)';
+      document.getElementById('cveMetaBadge').textContent = `${meta.total_cves ?? state.stats.cve_count ?? 0} CVEs (${meta.kev_count ?? state.stats.kev_count ?? 0} KEV)${syncStamp}`;
+
+      const btnSync = document.getElementById('btnSyncCves');
+      btnSync.disabled = state.cveSyncing;
+      btnSync.textContent = state.cveSyncing ? 'Syncing CISA KEV...' : 'Sync CISA KEV Feed';
+
+      const products = [
+        { id: '', label: 'All Products' },
+        { id: 'nginx', label: 'nginx' },
+        { id: 'openresty', label: 'openresty' },
+        { id: 'apache', label: 'apache' },
+        { id: 'php', label: 'php' },
+        { id: 'openssl', label: 'openssl' }
+      ];
+      document.getElementById('cveFilterChips').innerHTML = products.map(p =>
+        `<button class="chip ${state.cveProduct === p.id ? 'on' : ''}" data-action="cve-product" data-arg="${p.id}">${escapeHtml(p.label)}</button>`
+      ).join('') + `<button class="chip ${state.cveKevOnly ? 'on' : ''}" data-action="cve-toggle-kev">${state.cveKevOnly ? '✓ ' : ''}CISA KEV Only</button>`;
+
+      const syncBanner = document.getElementById('cveSyncBanner');
+      if (state.cveSyncMsg) {
+        syncBanner.innerHTML = `<div class="alert ${state.cveSyncMsg.ok ? 'ok' : 'err'}"><span>${escapeHtml(state.cveSyncMsg.text)}</span></div>`;
+      } else {
+        syncBanner.innerHTML = '';
+      }
+
+      const listWrap = document.getElementById('cveCatalogList');
+      if (!state.cveCatalog.length) {
+        listWrap.innerHTML = '<div style="font-size:0.82rem;color:var(--muted);padding:8px 0;">No CVEs matched your filter. Clear filters or click Sync CISA KEV Feed.</div>';
+      } else {
+        listWrap.innerHTML = state.cveCatalog.map(c => `
+          <div class="cve-card ${c.is_kev ? 'kev' : ''}">
+            <div class="rt-head" style="margin-bottom:4px;">
+              <div>
+                <strong>${escapeHtml(c.cve_id)}</strong> &mdash; ${escapeHtml(c.title)}
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                <span class="badge">${escapeHtml(c.product_key || c.product || 'general')}</span>
+                ${c.is_kev ? '<span class="badge red">CISA KEV</span>' : ''}
+                ${c.ransomware_use === 'Known' ? '<span class="badge amber">Ransomware</span>' : ''}
+                ${c.cvss ? `<span class="badge muted">CVSS ${Number(c.cvss).toFixed(1)}</span>` : ''}
+                <a class="cve-link" href="https://nvd.nist.gov/vuln/detail/${escapeHtml(c.cve_id)}" target="_blank" rel="noopener noreferrer">NVD &nearr;</a>
+              </div>
+            </div>
+            <div style="font-size:0.78rem;color:#cbd5e1;">${escapeHtml(c.description || '')}</div>
+            <div style="font-family:var(--mono);font-size:0.71rem;color:var(--muted);margin-top:4px;">
+              ${c.fixed_version ? `Fixed: <code>${escapeHtml(c.fixed_version)}</code> &bull; ` : ''}
+              ${c.required_action ? `Action: ${escapeHtml(c.required_action)}` : ''}
+            </div>
+          </div>
+        `).join('');
+      }
+
+      // Purple Team Detection & Snippets Studio
+      const s = state.currentScan || {};
+      const target = s.target || state.domain;
+      const pack = getActivePurplePack();
+      const ciCode = (s.remediation && s.remediation.ci_github) || `# Run Live Audit in Tab 1 to generate tailored GitHub SARIF CI gate for ${target}\n`;
+      const activeSnippet = state.purpleRuleTab === 'ci_github' ? ciCode : (pack[state.purpleRuleTab] || '');
+      const matrix = Array.isArray(pack.attack_matrix) ? pack.attack_matrix : [];
+
+      document.getElementById('purpleStudioWrap').innerHTML = `
+        <div class="section-title">
+          <span>Purple Team Detection Rules, WAF Snippets &amp; CI Gate (${escapeHtml(target)})</span>
+          <div style="display:flex;gap:6px;">
+            <button class="btn sm primary" data-action="copy-purple-snippet">Copy Rule</button>
+            <button class="btn sm" data-action="download-purple-snippet">Download Rule</button>
+          </div>
+        </div>
+        <div class="mod-chips" style="margin-top:0;margin-bottom:10px;">
+          ${PURPLE_RULE_TABS.map(t => `<button class="chip ${state.purpleRuleTab === t.id ? 'on' : ''}" data-action="set-purple-rule" data-arg="${t.id}">${escapeHtml(t.label)}</button>`).join('')}
+        </div>
+        <div class="code-box">${escapeHtml(activeSnippet)}</div>
+
+        <div class="section-title" style="margin-top:18px;">
+          <span>MITRE ATT&amp;CK Purple Coverage Matrix (${matrix.length} mapped row(s))</span>
+          <span class="badge green">Blue &harr; Red Traceability</span>
+        </div>
+        ${matrix.length
+          ? `<div style="overflow-x:auto;">
+              <table class="tbl">
+                <thead><tr><th>Tactic</th><th>Technique / CVE</th><th>Signal</th><th>Validation</th><th>Blue Detection</th><th>Hardening Control</th></tr></thead>
+                <tbody>
+                  ${matrix.map(r => `
+                    <tr>
+                      <td><strong>${escapeHtml(r.tactic)}</strong></td>
+                      <td style="font-family:var(--mono);font-size:0.74rem;">${escapeHtml(r.technique)}</td>
+                      <td>${escapeHtml(r.signal)}</td>
+                      <td style="font-family:var(--mono);font-size:0.72rem;color:#bae6fd;">${escapeHtml(r.validation)}</td>
+                      <td style="font-size:0.76rem;color:#fde68a;">${escapeHtml(r.detection)}</td>
+                      <td style="font-size:0.76rem;color:#86efac;">${escapeHtml(r.control)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>`
+          : `<div style="font-size:0.82rem;color:var(--muted);">Run a Live Audit in Tab 1 to auto-populate the target-specific MITRE ATT&amp;CK Purple coverage matrix.</div>`
+        }
+      `;
+    }
+
+    async function loadCveCatalog() {
+      try {
+        const q = encodeURIComponent(state.cveQuery || '');
+        const p = encodeURIComponent(state.cveProduct || '');
+        const kev = state.cveKevOnly ? '1' : '0';
+        const resp = await fetch(`/api/cves?q=${q}&product=${p}&kev=${kev}&limit=30`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        state.cveCatalog = Array.isArray(data.cves) ? data.cves : [];
+        state.cveMeta = data.meta || state.cveMeta;
+        if (state.activeView === 'purple') renderPurpleView();
+      } catch (_err) { /* ignore */ }
+    }
+
+    async function syncCisaKev() {
+      state.cveSyncing = true;
+      state.cveSyncMsg = null;
+      renderPurpleView();
+      try {
+        const resp = await fetch('/api/cves/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          state.cveSyncMsg = { ok: false, text: data.error || `Sync failed (HTTP ${resp.status})` };
+        } else {
+          state.cveSyncMsg = {
+            ok: true,
+            text: `Synced ${data.synced_count} CISA KEV entries (catalog v${data.catalog_version}). Total catalog: ${data.total_cves} CVEs (${data.kev_count} KEV).`
+          };
+          await loadCveCatalog();
+          loadHealth();
+        }
+      } catch (_err) {
+        state.cveSyncMsg = { ok: false, text: 'Failed to contact /api/cves/sync' };
+      } finally {
+        state.cveSyncing = false;
+        renderPurpleView();
+      }
     }
 
     // Playbook & Notes
@@ -1801,6 +2086,38 @@ Content: ${escapeHtml(v.token)}</div>
       } else if (action === 'go-verify') {
         document.getElementById('verifyDomainInput').value = arg || state.domain;
         setView('verify');
+      } else if (action === 'open-purple-tab') {
+        setView('purple');
+      } else if (action === 'search-cves') {
+        state.cveQuery = document.getElementById('cveSearchInput').value.trim();
+        loadCveCatalog();
+      } else if (action === 'cve-product') {
+        state.cveProduct = arg || '';
+        loadCveCatalog();
+      } else if (action === 'cve-toggle-kev') {
+        state.cveKevOnly = !state.cveKevOnly;
+        loadCveCatalog();
+      } else if (action === 'sync-cves') {
+        syncCisaKev();
+      } else if (action === 'set-purple-rule') {
+        state.purpleRuleTab = arg || 'sigma';
+        renderPurpleView();
+      } else if (action === 'copy-purple-snippet') {
+        const s = state.currentScan || {};
+        const pack = getActivePurplePack();
+        const code = state.purpleRuleTab === 'ci_github'
+          ? ((s.remediation && s.remediation.ci_github) || '')
+          : (pack[state.purpleRuleTab] || '');
+        copyText(code, state.purpleRuleTab);
+      } else if (action === 'download-purple-snippet') {
+        const s = state.currentScan || {};
+        const dom = s.target || state.domain;
+        const tabMeta = PURPLE_RULE_TABS.find(x => x.id === state.purpleRuleTab) || PURPLE_RULE_TABS[0];
+        const pack = getActivePurplePack();
+        const code = state.purpleRuleTab === 'ci_github'
+          ? ((s.remediation && s.remediation.ci_github) || '')
+          : (pack[state.purpleRuleTab] || '');
+        downloadTextFile(`${dom}-${tabMeta.id}.${tabMeta.ext}`, code);
       } else if (action === 'verify-init') {
         initVerification();
       } else if (action === 'verify-check') {
@@ -1878,6 +2195,13 @@ Content: ${escapeHtml(v.token)}</div>
 
     document.getElementById('domainInput').addEventListener('keydown', (event) => {
       if (event.key === 'Enter') runLiveScan(false);
+    });
+
+    document.getElementById('cveSearchInput').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        state.cveQuery = event.target.value.trim();
+        loadCveCatalog();
+      }
     });
 
     // Boot
