@@ -1,4 +1,4 @@
-# ScopeScan Engine v2.2 — Enterprise Purple Team & CVE Intelligence Portal
+# ScopeScan Engine v2.3 — Enterprise Purple Team & CVE Intelligence Portal
 
 [![Verify](https://github.com/m4rba4s/scope-scan/actions/workflows/ci.yml/badge.svg)](https://github.com/m4rba4s/scope-scan/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
@@ -6,19 +6,20 @@
 ![SSRF Protected](https://img.shields.io/badge/SSRF-pinned%20IP%20guard-brightgreen)
 ![CSP Locked](https://img.shields.io/badge/CSP-default--src%20'none'-brightgreen)
 
-A production-ready, hostable **Purple Team Perimeter Grader, Updatable CVE/CISA KEV Intelligence Portal, Verified-Owner Config Auditor, and 10-Stack Hardening Studio** — built on Python 3.11+ standard library + SQLite WAL + Gunicorn/Caddy for VPS + Cloudflare deployment.
+A production-ready, hostable **Purple Team Perimeter Grader, Pragmatic CVE/CISA KEV Intelligence Portal with Clickable Runbook Dossiers, Verified-Owner Config Auditor, and 10-Stack Hardening Studio** — built on Python 3.11+ standard library + SQLite WAL + Gunicorn/Caddy for VPS + Cloudflare deployment.
 
 ## Architecture & Real Capabilities
 
 1. **100% Real Parallel Passive Audit (`1. Live Audit`):**
    - **SSRF & DNS-Rebinding Immune:** Resolves targets once, validates every IP is strictly globally routable (blocking RFC1918, loopback, CGNAT, NAT64, and `169.254.169.254`), and pins outbound HTTP/TLS sockets directly to the validated IP while preserving `Host` + TLS SNI.
    - **Transparent A+–F Grading (0–100):** Aligned with **OWASP OSHP 2025/2026**, **MDN HTTP Observatory**, **Mozilla Server Side TLS (Intermediate)**, and **RFC 7208 / 7489 / 8461 / 8659 / 9116**.
-   - **Adaptive CVE & CISA KEV Matching:** Correlates detected server/stack versions (`version-match`) and banner families (`stack-potential`) against the local updatable SQLite CVE catalog without false-positive claims.
+   - **Pragmatic Adaptive CVE & CISA KEV Matching:** Fingerprints stack, OS/distro hints (`Ubuntu`, `Debian`, `RHEL`, `Windows`), passive session cookies, and lightweight HTML markers, then scores matching CVEs (`0–100%` Fit) while accounting for distro security backports, optional modules (`ngx_http_mp4_module`, `mod_proxy`, `mod_http2`), exact affected versions, OS constraints, and upstream CDN mitigation.
+   - **Interactive Clickable CVE Dossiers (`GET /api/cves/<cve_id>/dossier`):** Click any CVE in Tab 1 or Tab 3 to inspect root-cause mechanics, step-by-step non-destructive verification commands, step-by-step remediation + rollback snippets, and tailored Sigma / Suricata / WAF / SOC log-hunting detections (with Markdown runbook export).
    - **10-Stack Tailored Hardening Patch Kit:** Auto-generates production patches for **Nginx / OpenResty**, **Caddy**, **Apache httpd**, **Cloudflare**, **FastAPI**, **Express.js**, **Go net/http**, **DNS Zone**, **Systemd / Docker**, and **GitHub CI SARIF Gate**.
    - **SaaS Features:** Shareable permalinks (`/r/<scan_id>`), Domain Score History, dynamic SVG badges (`/badge/<domain>.svg`), and **SARIF 2.1.0** export (including `version-match` CVEs).
 
 2. **Verified-Owner Deep Config Audit (`2. Verified Deep Audit`):**
-   - Cryptographic proof of ownership via DNS TXT (`_scopescan.<domain>`) or HTTPS file (`/.well-known/scopescan-verify.txt`).
+   - In public `--mode saas`, requires cryptographic proof of ownership via DNS TXT (`_scopescan.<domain>`) or HTTPS file (`/.well-known/scopescan-verify.txt`); in `--mode local`, also supports explicitly authorized `scope.txt` targets.
    - Unlocks **real, Soft-404-calibrated non-destructive probes** (`--path-as-is` raw URI delivery) for Nginx off-by-slash (`/static../.env`, `/assets../.env`), exposed dotfiles (`/.env`, `/.git/HEAD`), directory indexing, and `/server-status`.
 
 3. **Enterprise Purple Team & Updatable CVE Hub (`3. Purple & CVE Hub`):**

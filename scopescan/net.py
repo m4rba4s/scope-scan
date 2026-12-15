@@ -35,7 +35,7 @@ _MAX_RESPONSE_HEADERS = 128
 _MAX_HEADER_VALUE_LEN = 4096
 _MAX_COOKIES = 32
 
-USER_AGENT = "ScopeScan-Engine/2.2 (+https://github.com/m4rba4s/scope-scan)"
+USER_AGENT = "ScopeScan-Engine/2.3 (+https://github.com/m4rba4s/scope-scan)"
 
 
 class ScopeError(ValueError):

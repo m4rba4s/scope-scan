@@ -20,13 +20,15 @@ from urllib.parse import parse_qs, unquote
 from . import __version__
 from .badge import render_grade_badge
 from .config import AppConfig
-from .cve_db import ensure_seeded, sync_cisa_kev
+from .cve_db import build_cve_dossier, ensure_seeded, match_target_cves, sync_cisa_kev
 from .engine import ALL_MODULES, export_sarif, run_passive_audit
 from .net import Scope, ScopeError, add_domain_to_scope, normalize_domain
 from .ownership import run_verified_config_audit, verify_domain_ownership
+from .purple import generate_purple_pack
 from .storage import Storage
 
 _SCAN_ID_RE = re.compile(r"^[a-zA-Z0-9-]{4,32}$")
+_CVE_ID_RE = re.compile(r"^CVE-\d{4}-\d{4,19}$")
 _SAFE_FILENAME_RE = re.compile(r"[^a-zA-Z0-9._-]+")
 _HTTP_CSP = (
     "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; "
@@ -200,6 +202,38 @@ class ScopeScanWSGIApp:
         return Scope.load(self.config.scope_path)
 
     def _attach_urls(self, scan: dict[str, Any]) -> dict[str, Any]:
+        # Hydrate legacy pre-v2.2 scans on read so loaded permalinks always show CVE & Purple intel.
+        if "cve_intel" not in scan or "purple_pack" not in scan:
+            raw_details = scan.get("details")
+            details: dict[str, Any] = raw_details if isinstance(raw_details, dict) else {}
+            raw_hdr = details.get("headers")
+            hdr_details: dict[str, Any] = raw_hdr if isinstance(raw_hdr, dict) else {}
+            raw_tls = details.get("tls")
+            tls_details: dict[str, Any] = raw_tls if isinstance(raw_tls, dict) else {}
+            raw_resp_hdrs = hdr_details.get("response_headers")
+            resp_hdrs: dict[str, str] = (
+                {str(k): str(v) for k, v in raw_resp_hdrs.items()}
+                if isinstance(raw_resp_hdrs, dict)
+                else {}
+            )
+            server_hdr = str(resp_hdrs.get("server") or ("" if scan.get("server") == "(hidden)" else scan.get("server") or ""))
+            powered_by = str(resp_hdrs.get("x-powered-by") or ("" if scan.get("powered_by") == "(none)" else scan.get("powered_by") or ""))
+            if "cve_intel" not in scan:
+                scan["cve_intel"] = match_target_cves(
+                    self.storage,
+                    server_header=server_hdr,
+                    powered_by=powered_by,
+                    headers=resp_hdrs,
+                    tls_info=tls_details,
+                    cdn_detected=scan.get("cdn_detected"),
+                )
+            if "purple_pack" not in scan:
+                scan["purple_pack"] = generate_purple_pack(
+                    target=str(scan.get("target") or "example.com"),
+                    server_header=server_hdr,
+                    checks=list(scan.get("checks") or []),
+                    cve_matches=list((scan.get("cve_intel") or {}).get("matches") or []),
+                )
         scan_id = str(scan.get("scan_id") or "")
         target = str(scan.get("target") or "")
         base = self.config.public_base_url
@@ -401,6 +435,23 @@ class ScopeScanWSGIApp:
                 req_id=req_id,
             )
 
+        if path.startswith("/api/cves/") and path.endswith("/dossier"):
+            cve_id = unquote(path[len("/api/cves/") : -len("/dossier")]).strip().upper()
+            if not _CVE_ID_RE.fullmatch(cve_id):
+                return self._json(start_response, "400 Bad Request", {"error": "Invalid CVE identifier"}, head_only=head_only, req_id=req_id)
+            cve_row = self.storage.get_cve(cve_id)
+            if cve_row is None:
+                return self._json(start_response, "404 Not Found", {"error": f"CVE {cve_id} not found in catalog"}, head_only=head_only, req_id=req_id)
+            dossier = build_cve_dossier(
+                cve_row,
+                target=str((query.get("domain") or ["example.com"])[0])[:120],
+                server_header=str((query.get("server") or [""])[0])[:120],
+                os_hint=str((query.get("os") or [""])[0])[:32],
+                cdn_detected=str((query.get("cdn") or [""])[0])[:64],
+                detected_version=str((query.get("version") or [""])[0])[:32],
+            )
+            return self._json(start_response, "200 OK", dossier, head_only=head_only, req_id=req_id)
+
         if path == "/api/reports":
             return self._json(
                 start_response,
@@ -532,8 +583,15 @@ class ScopeScanWSGIApp:
                 target = normalize_domain(raw_domain)
             except ScopeError as exc:
                 return self._json(start_response, "400 Bad Request", {"error": str(exc)}, req_id=req_id)
+            local_allowed = False
+            if self.config.mode == "local":
+                try:
+                    Scope.load(self.config.scope_path).require(target)
+                    local_allowed = True
+                except ScopeError:
+                    local_allowed = False
             ver_status = self.storage.get_verification_status(target)
-            if not ver_status.get("verified"):
+            if not ver_status.get("verified") and not local_allowed:
                 return self._json(
                     start_response,
                     "403 Forbidden",
@@ -545,6 +603,7 @@ class ScopeScanWSGIApp:
                 f"audit:{target}",
                 limit_per_min=max(5, self.config.rate_limit_per_min // 2),
                 target_cooldown_sec=max(10, self.config.target_cooldown_sec),
+                bypass_target_cooldown=local_allowed,
             )
             if not ok:
                 return self._json(start_response, "429 Too Many Requests", {"error": rl_msg}, req_id=req_id)
@@ -562,7 +621,7 @@ class ScopeScanWSGIApp:
                     target,
                     self.storage,
                     scope=scope,
-                    require_verification=True,
+                    require_verification=not local_allowed,
                     timeout=self.config.default_timeout_sec,
                 )
             except ScopeError as exc:

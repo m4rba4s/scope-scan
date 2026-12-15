@@ -184,7 +184,7 @@ def _passive_dns_probe(domain: str, timeout: float) -> dict[str, Any]:
 
 
 def _passive_hygiene_probe(host: str, pinned_ip: str, scheme: str, timeout: float) -> dict[str, Any]:
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         f_robots = pool.submit(pinned_http_request, host, pinned_ip, scheme, method="GET", path="/robots.txt", timeout=timeout)
         f_sec = pool.submit(
             pinned_http_request,
@@ -196,8 +196,19 @@ def _passive_hygiene_probe(host: str, pinned_ip: str, scheme: str, timeout: floa
             timeout=timeout,
             max_bytes=8192,
         )
+        f_home = pool.submit(
+            pinned_http_request,
+            host,
+            pinned_ip,
+            scheme,
+            method="GET",
+            path="/",
+            timeout=timeout,
+            max_bytes=16384,
+        )
         robots = f_robots.result()
         sec_txt = f_sec.result()
+        home = f_home.result()
     interesting_disallow: list[str] = []
     if robots["reachable"] and robots["status"] == 200:
         for line in robots["body"].splitlines():
@@ -221,12 +232,14 @@ def _passive_hygiene_probe(host: str, pinned_ip: str, scheme: str, timeout: floa
                 security_txt_expired = exp_dt < datetime.now(UTC)
             except ValueError:
                 security_txt_expired = False
+    home_html = home["body"] if home["reachable"] and home["status"] in {200, 301, 302, 403} else ""
     return {
         "robots_status": robots["status"],
         "interesting_disallow": sorted(set(interesting_disallow))[:10],
         "security_txt_present": has_security_txt,
         "security_txt_expired": security_txt_expired,
         "security_txt_status": sec_txt["status"],
+        "home_html": home_html[:16384],
     }
 
 
@@ -978,12 +991,19 @@ def run_passive_audit(
     )
 
     headers_map = (module_details.get("headers") or {}).get("response_headers") or {}
+    primary_cookies = (
+        https_probe["cookies"] if ("headers" in selected and https_probe["reachable"]) else http_probe.get("cookies", [])
+    )
+    home_html = str(hygiene.pop("home_html", "") or "")
     cve_intel = match_target_cves(
         storage,
         server_header=server_header,
         powered_by=powered_by,
         headers=headers_map,
         tls_info=tls_info,
+        cookies=primary_cookies,
+        html_body=home_html,
+        cdn_detected=cdn_detected,
     )
     purple_pack = generate_purple_pack(
         target=target,

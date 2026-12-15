@@ -534,6 +534,65 @@
     }
     .toast.show { opacity: 1; }
 
+    .cve-card.interactive { cursor: pointer; transition: border-color 0.14s ease, transform 0.12s ease; }
+    .cve-card.interactive:hover { border-color: var(--accent); transform: translateY(-1px); }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 12, 0.8);
+      display: none;
+      place-items: center;
+      z-index: 100;
+      padding: 16px;
+      backdrop-filter: blur(4px);
+    }
+    .modal-backdrop.open { display: grid; }
+    .modal-panel {
+      width: 100%;
+      max-width: 960px;
+      max-height: 90vh;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: hidden;
+    }
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid var(--border-soft);
+      padding-bottom: 10px;
+    }
+    .modal-body {
+      overflow-y: auto;
+      display: grid;
+      gap: 12px;
+      padding-right: 4px;
+    }
+    .dossier-step {
+      background: #090e18;
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 11px 13px;
+    }
+    .modal-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      border-top: 1px solid var(--border-soft);
+      padding-top: 10px;
+    }
+
     @media print {
       body { background: #fff; color: #111827; }
       .nav-tabs, .scan-bar, .mod-chips, .action-strip, .btn, .toast { display: none !important; }
@@ -623,9 +682,12 @@
           <span>Level 2 &bull; Verified-Owner Active Configuration Audit</span>
           <span class="badge green">Cryptographic Ownership Proof Required</span>
         </div>
-        <p style="font-size:0.84rem;color:var(--muted);margin-bottom:12px;">
+        <p style="font-size:0.84rem;color:var(--muted);margin-bottom:10px;">
           Prove you control a domain via DNS TXT (<code>_scopescan.&lt;domain&gt;</code>) or HTTPS file (<code>/.well-known/scopescan-verify.txt</code>) to unlock <strong>real, Soft-404-calibrated non-destructive probes</strong> for Nginx off-by-slash (<code>/static../.env</code>), exposed dotfiles (<code>/.env</code>, <code>/.git/HEAD</code>), directory indexing, and server status leaks.
         </p>
+        <div style="font-size:0.76rem;color:#bae6fd;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.28);border-radius:9px;padding:8px 11px;margin-bottom:12px;">
+          <strong>Security Gate:</strong> In <code>PUBLIC SAAS</code> mode, third-party domains cannot be actively probed without cryptographic proof. To run active boundary checks on authorized targets without DNS TXT, launch locally with <code>python3 server.py --mode local</code> (uses <code>scope.txt</code>) or practice against <code>lab/docker-compose.yml</code>.
+        </div>
         <div class="scan-bar" style="margin-top:0;">
           <input class="text-input" id="verifyDomainInput" type="text" placeholder="Your domain to verify (e.g. yoursite.com)" maxlength="180" />
           <button class="btn primary" data-action="verify-init">1. Generate Token</button>
@@ -686,6 +748,27 @@
       </div>
       <div id="simWrap"></div>
     </section>
+  </div>
+
+  <!-- CVE Purple Team Dossier Modal -->
+  <div class="modal-backdrop" id="cveDossierModal" data-action="backdrop-close">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div>
+          <h2 id="dossierTitle" style="font-size:1.08rem;font-weight:800;">CVE Purple Team Dossier</h2>
+          <div id="dossierSubtitle" style="font-size:0.78rem;color:var(--muted);margin-top:2px;"></div>
+        </div>
+        <div id="dossierBadges" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"></div>
+      </div>
+      <div class="modal-body" id="dossierBody"></div>
+      <div class="modal-foot">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn sm primary" data-action="copy-dossier-md">Copy Markdown Runbook</button>
+          <button class="btn sm" data-action="download-dossier-md">Download .md</button>
+        </div>
+        <button class="btn sm" data-action="close-dossier">Close (Esc)</button>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>
@@ -761,10 +844,13 @@
       cveProduct: '',
       cveKevOnly: false,
       cveQuery: '',
+      cveScopeMode: 'all',
       cveCatalog: [],
       cveMeta: null,
       cveSyncing: false,
       cveSyncMsg: null,
+      cveDossier: null,
+      cveDossierDetTab: 'sigma',
       purpleRuleTab: 'sigma',
       redPhase: 'all',
       operatorNotes: {},
@@ -973,7 +1059,7 @@
         ? `
           <div class="card" style="margin-top:16px;">
             <div class="section-title">
-              <span>Adaptive CVE &amp; CISA KEV Threat Intelligence (${cveCounts.total} matched &bull; ${cveCounts.kev} CISA KEV)</span>
+              <span>Adaptive CVE &amp; CISA KEV Threat Intelligence (${cveCounts.total} matched &bull; ${cveCounts.kev} CISA KEV)${cveIntel.os_hint ? ` &bull; OS: ${escapeHtml(cveIntel.os_hint)}` : ''}</span>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${cveFps.map(fp => `<span class="badge">${escapeHtml(fp.product_key)}${fp.version ? '/' + escapeHtml(fp.version) : ' (banner)'}</span>`).join('')}
                 <button class="btn sm" data-action="open-purple-tab">Open Purple &amp; CVE Hub &rarr;</button>
@@ -981,28 +1067,37 @@
             </div>
             ${cveMatches.length
               ? `<div class="cve-grid">
-                  ${cveMatches.slice(0, 6).map(m => {
+                  ${cveMatches.slice(0, 8).map(m => {
                     const cls = m.is_kev ? 'kev' : m.match_type === 'version-match' ? 'ver' : '';
                     const matchBadge = m.match_type === 'version-match'
                       ? '<span class="badge amber">VERSION MATCH</span>'
                       : '<span class="badge muted">STACK ADVISORY</span>';
+                    const rel = m.relevance_score !== undefined ? m.relevance_score : 50;
+                    const relCls = rel >= 75 ? 'red' : rel >= 50 ? 'amber' : 'muted';
                     return `
-                      <div class="cve-card ${cls}">
+                      <div class="cve-card interactive ${cls}" data-action="open-cve-dossier" data-arg="${escapeHtml(m.cve_id)}">
                         <div class="rt-head" style="margin-bottom:4px;">
                           <div>
                             <strong>${escapeHtml(m.cve_id)}</strong> &mdash; ${escapeHtml(m.title)}
                           </div>
                           <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                            <span class="badge ${relCls}">Fit ${rel}%</span>
                             ${m.is_kev ? '<span class="badge red">CISA KEV</span>' : ''}
                             ${matchBadge}
+                            ${m.distro_backport_risk ? '<span class="badge muted">Backport Check</span>' : ''}
+                            ${m.optional_module ? '<span class="badge muted">Conditional</span>' : ''}
+                            ${m.cdn_mitigated ? '<span class="badge green">CDN Mitigated</span>' : ''}
                             ${m.cvss ? `<span class="badge ${m.cvss >= 9 ? 'red' : m.cvss >= 7 ? 'amber' : 'muted'}">CVSS ${Number(m.cvss).toFixed(1)}</span>` : ''}
                           </div>
                         </div>
                         <div style="font-size:0.78rem;color:#cbd5e1;">${escapeHtml(m.match_note)}</div>
-                        <div style="font-family:var(--mono);font-size:0.72rem;color:var(--muted);margin-top:4px;">
-                          Fixed: <code>${escapeHtml(m.fixed_version || 'Vendor advisory')}</code> &bull;
-                          ${m.cwe ? escapeHtml(m.cwe) + ' &bull; ' : ''}${escapeHtml(m.mitre_technique || 'T1190')} &bull;
-                          <a class="cve-link" href="${escapeHtml(m.nvd_url || ('https://nvd.nist.gov/vuln/detail/' + m.cve_id))}" target="_blank" rel="noopener noreferrer">NVD Advisory &nearr;</a>
+                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-top:6px;">
+                          <div style="font-family:var(--mono);font-size:0.72rem;color:var(--muted);">
+                            Fixed: <code>${escapeHtml(m.fixed_version || 'Vendor advisory')}</code> &bull;
+                            ${m.cwe ? escapeHtml(m.cwe) + ' &bull; ' : ''}${escapeHtml(m.mitre_technique || 'T1190')} &bull;
+                            <a class="cve-link" href="${escapeHtml(m.nvd_url || ('https://nvd.nist.gov/vuln/detail/' + m.cve_id))}" target="_blank" rel="noopener noreferrer" data-action="noop">NVD &nearr;</a>
+                          </div>
+                          <button class="btn sm primary" data-action="open-cve-dossier" data-arg="${escapeHtml(m.cve_id)}">Inspect Dossier &amp; Code &rarr;</button>
                         </div>
                       </div>
                     `;
@@ -1266,15 +1361,22 @@ Content: ${escapeHtml(v.token)}</div>
       btnSync.disabled = state.cveSyncing;
       btnSync.textContent = state.cveSyncing ? 'Syncing CISA KEV...' : 'Sync CISA KEV Feed';
 
+      const s = state.currentScan || {};
+      const matchedList = (s.cve_intel && Array.isArray(s.cve_intel.matches)) ? s.cve_intel.matches : [];
       const products = [
         { id: '', label: 'All Products' },
         { id: 'nginx', label: 'nginx' },
         { id: 'openresty', label: 'openresty' },
         { id: 'apache', label: 'apache' },
         { id: 'php', label: 'php' },
-        { id: 'openssl', label: 'openssl' }
+        { id: 'openssl', label: 'openssl' },
+        { id: 'nextjs', label: 'nextjs' }
       ];
-      document.getElementById('cveFilterChips').innerHTML = products.map(p =>
+      const scopeToggle = s.target
+        ? `<button class="chip ${state.cveScopeMode === 'matched' ? 'on' : ''}" data-action="cve-scope-mode" data-arg="matched">Matched to ${escapeHtml(s.target)} (${matchedList.length})</button>`
+          + `<button class="chip ${state.cveScopeMode === 'all' ? 'on' : ''}" data-action="cve-scope-mode" data-arg="all">Full Catalog</button>`
+        : '';
+      document.getElementById('cveFilterChips').innerHTML = scopeToggle + products.map(p =>
         `<button class="chip ${state.cveProduct === p.id ? 'on' : ''}" data-action="cve-product" data-arg="${p.id}">${escapeHtml(p.label)}</button>`
       ).join('') + `<button class="chip ${state.cveKevOnly ? 'on' : ''}" data-action="cve-toggle-kev">${state.cveKevOnly ? '✓ ' : ''}CISA KEV Only</button>`;
 
@@ -1285,35 +1387,58 @@ Content: ${escapeHtml(v.token)}</div>
         syncBanner.innerHTML = '';
       }
 
+      const showMatched = s.target && state.cveScopeMode === 'matched';
+      let visibleCves = showMatched ? matchedList : state.cveCatalog;
+      if (showMatched) {
+        const qLower = (state.cveQuery || '').toLowerCase();
+        visibleCves = visibleCves.filter(c => {
+          if (state.cveKevOnly && !c.is_kev) return false;
+          if (state.cveProduct && c.product_key !== state.cveProduct) return false;
+          if (qLower) {
+            const hay = `${c.cve_id} ${c.title} ${c.description} ${c.product_key} ${c.cwe}`.toLowerCase();
+            if (!hay.includes(qLower)) return false;
+          }
+          return true;
+        });
+      }
+
       const listWrap = document.getElementById('cveCatalogList');
-      if (!state.cveCatalog.length) {
-        listWrap.innerHTML = '<div style="font-size:0.82rem;color:var(--muted);padding:8px 0;">No CVEs matched your filter. Clear filters or click Sync CISA KEV Feed.</div>';
+      if (!visibleCves.length) {
+        listWrap.innerHTML = showMatched
+          ? `<div style="font-size:0.82rem;color:var(--muted);padding:8px 0;">No applicable CVEs matched <code>${escapeHtml(s.target)}</code> (${escapeHtml(s.server || 'hidden')}) under current filters. Switch to <strong>Full Catalog</strong> to browse all ${meta.total_cves ?? state.stats.cve_count ?? 0} entries.</div>`
+          : '<div style="font-size:0.82rem;color:var(--muted);padding:8px 0;">No CVEs matched your filter. Clear filters or click Sync CISA KEV Feed.</div>';
       } else {
-        listWrap.innerHTML = state.cveCatalog.map(c => `
-          <div class="cve-card ${c.is_kev ? 'kev' : ''}">
-            <div class="rt-head" style="margin-bottom:4px;">
-              <div>
-                <strong>${escapeHtml(c.cve_id)}</strong> &mdash; ${escapeHtml(c.title)}
+        listWrap.innerHTML = visibleCves.map(c => {
+          const rel = c.relevance_score !== undefined ? c.relevance_score : null;
+          return `
+            <div class="cve-card interactive ${c.is_kev ? 'kev' : c.match_type === 'version-match' ? 'ver' : ''}" data-action="open-cve-dossier" data-arg="${escapeHtml(c.cve_id)}">
+              <div class="rt-head" style="margin-bottom:4px;">
+                <div>
+                  <strong>${escapeHtml(c.cve_id)}</strong> &mdash; ${escapeHtml(c.title)}
+                </div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                  ${rel !== null ? `<span class="badge ${rel >= 75 ? 'red' : rel >= 50 ? 'amber' : 'muted'}">Fit ${rel}%</span>` : ''}
+                  <span class="badge">${escapeHtml(c.product_key || c.product || 'general')}</span>
+                  ${c.is_kev ? '<span class="badge red">CISA KEV</span>' : ''}
+                  ${c.ransomware_use === 'Known' ? '<span class="badge amber">Ransomware</span>' : ''}
+                  ${c.cvss ? `<span class="badge muted">CVSS ${Number(c.cvss).toFixed(1)}</span>` : ''}
+                  <a class="cve-link" href="https://nvd.nist.gov/vuln/detail/${escapeHtml(c.cve_id)}" target="_blank" rel="noopener noreferrer" data-action="noop">NVD &nearr;</a>
+                </div>
               </div>
-              <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
-                <span class="badge">${escapeHtml(c.product_key || c.product || 'general')}</span>
-                ${c.is_kev ? '<span class="badge red">CISA KEV</span>' : ''}
-                ${c.ransomware_use === 'Known' ? '<span class="badge amber">Ransomware</span>' : ''}
-                ${c.cvss ? `<span class="badge muted">CVSS ${Number(c.cvss).toFixed(1)}</span>` : ''}
-                <a class="cve-link" href="https://nvd.nist.gov/vuln/detail/${escapeHtml(c.cve_id)}" target="_blank" rel="noopener noreferrer">NVD &nearr;</a>
+              <div style="font-size:0.78rem;color:#cbd5e1;">${escapeHtml(c.match_note || c.description || '')}</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-top:6px;">
+                <div style="font-family:var(--mono);font-size:0.71rem;color:var(--muted);">
+                  ${c.fixed_version ? `Fixed: <code>${escapeHtml(c.fixed_version)}</code> &bull; ` : ''}
+                  ${c.required_action ? `Action: ${escapeHtml(c.required_action)}` : ''}
+                </div>
+                <button class="btn sm primary" data-action="open-cve-dossier" data-arg="${escapeHtml(c.cve_id)}">Inspect Dossier &amp; Code &rarr;</button>
               </div>
             </div>
-            <div style="font-size:0.78rem;color:#cbd5e1;">${escapeHtml(c.description || '')}</div>
-            <div style="font-family:var(--mono);font-size:0.71rem;color:var(--muted);margin-top:4px;">
-              ${c.fixed_version ? `Fixed: <code>${escapeHtml(c.fixed_version)}</code> &bull; ` : ''}
-              ${c.required_action ? `Action: ${escapeHtml(c.required_action)}` : ''}
-            </div>
-          </div>
-        `).join('');
+          `;
+        }).join('');
       }
 
       // Purple Team Detection & Snippets Studio
-      const s = state.currentScan || {};
       const target = s.target || state.domain;
       const pack = getActivePurplePack();
       const ciCode = (s.remediation && s.remediation.ci_github) || `# Run Live Audit in Tab 1 to generate tailored GitHub SARIF CI gate for ${target}\n`;
@@ -1357,6 +1482,121 @@ Content: ${escapeHtml(v.token)}</div>
             </div>`
           : `<div style="font-size:0.82rem;color:var(--muted);">Run a Live Audit in Tab 1 to auto-populate the target-specific MITRE ATT&amp;CK Purple coverage matrix.</div>`
         }
+      `;
+    }
+
+    async function openCveDossier(cveId) {
+      if (!cveId) return;
+      const s = state.currentScan || {};
+      const domain = s.target || state.domain || 'example.com';
+      const server = s.server && s.server !== '(hidden)' ? s.server : '';
+      const osHint = (s.cve_intel && s.cve_intel.os_hint) || '';
+      const cdn = s.cdn_detected || '';
+      const matched = ((s.cve_intel && s.cve_intel.matches) || []).find(m => m.cve_id === cveId);
+      const version = matched ? (matched.detected_version || '') : '';
+      const qs = new URLSearchParams({ domain, server, os: osHint, cdn, version }).toString();
+      try {
+        const resp = await fetch(`/api/cves/${encodeURIComponent(cveId)}/dossier?${qs}`);
+        const data = await resp.json();
+        if (!resp.ok) {
+          showToast(data.error || `Failed to load ${cveId}`);
+          return;
+        }
+        state.cveDossier = data;
+        state.cveDossierDetTab = 'sigma';
+        renderCveDossierModal();
+        document.getElementById('cveDossierModal').classList.add('open');
+      } catch (_err) {
+        showToast(`Failed to load dossier for ${cveId}`);
+      }
+    }
+
+    function closeCveDossier() {
+      document.getElementById('cveDossierModal').classList.remove('open');
+    }
+
+    function renderCveDossierModal() {
+      const d = state.cveDossier;
+      if (!d) return;
+      const sum = d.summary || {};
+      const app = d.applicability || {};
+      document.getElementById('dossierTitle').textContent = `${sum.cve_id} — ${sum.title}`;
+      document.getElementById('dossierSubtitle').textContent =
+        `Target: ${sum.target} (${sum.server_header || 'hidden banner'}) • Fixed: ${sum.fixed_version} • ${sum.cwe || 'CWE'} / ${sum.mitre_technique}`;
+
+      document.getElementById('dossierBadges').innerHTML = [
+        `<span class="badge ${sum.cvss >= 9 ? 'red' : sum.cvss >= 7 ? 'amber' : 'muted'}">CVSS ${Number(sum.cvss || 0).toFixed(1)}</span>`,
+        sum.is_kev ? '<span class="badge red">CISA KEV</span>' : '',
+        sum.ransomware_use === 'Known' ? '<span class="badge amber">Ransomware</span>' : '',
+        app.distro_backport_check ? '<span class="badge muted">Distro Backport Check</span>' : '',
+        `<a class="btn sm" href="${escapeHtml(sum.nvd_url || '#')}" target="_blank" rel="noopener noreferrer">NVD &nearr;</a>`
+      ].join('');
+
+      const verHtml = (d.verification_steps || []).map(st => `
+        <div class="dossier-step">
+          <div class="rt-head">
+            <strong style="color:#bae6fd;">Step ${st.step}: ${escapeHtml(st.title)}</strong>
+            <button class="btn sm" data-action="copy-dossier-verify" data-arg="${st.step}">Copy Command</button>
+          </div>
+          <div style="font-size:0.78rem;color:#cbd5e1;">${escapeHtml(st.explanation)}</div>
+          <div class="rt-code">${escapeHtml(st.command)}</div>
+        </div>
+      `).join('');
+
+      const remHtml = (d.remediation_steps || []).map(st => `
+        <div class="dossier-step">
+          <div class="rt-head">
+            <strong style="color:#86efac;">Step ${st.step}: ${escapeHtml(st.title)}</strong>
+            <button class="btn sm" data-action="copy-dossier-rem" data-arg="${st.step}">Copy Patch</button>
+          </div>
+          <div style="font-size:0.78rem;color:#cbd5e1;">${escapeHtml(st.explanation)}</div>
+          <div class="rt-code" style="color:#bbf7d0;">${escapeHtml(st.code)}</div>
+        </div>
+      `).join('');
+
+      const detTabs = [
+        { id: 'sigma', label: 'Sigma YAML' },
+        { id: 'suricata', label: 'Suricata IDS' },
+        { id: 'waf', label: 'Cloudflare WAF / ModSec' },
+        { id: 'log_hunting', label: 'SOC Log Hunting' }
+      ];
+      const activeDetCode = (d.detections && d.detections[state.cveDossierDetTab]) || '';
+
+      document.getElementById('dossierBody').innerHTML = `
+        <div class="alert warn" style="margin-top:0;">
+          <div>
+            <strong>Pragmatic Applicability (${escapeHtml(sum.target)}):</strong>
+            <ul style="margin-left:18px;margin-top:4px;font-size:0.8rem;">
+              ${(app.summary_lines || []).map(line => `<li>${escapeHtml(line)}</li>`).join('')}
+            </ul>
+          </div>
+        </div>
+
+        <div class="dossier-step">
+          <div class="section-title" style="margin-bottom:5px;">Technical Root-Cause Mechanics</div>
+          <div style="font-size:0.81rem;color:#cbd5e1;">${escapeHtml(d.mechanics || '')}</div>
+        </div>
+
+        <div>
+          <div class="section-title">Step-by-Step Non-Destructive Verification &amp; Package Audit</div>
+          <div class="rt-grid">${verHtml}</div>
+        </div>
+
+        <div>
+          <div class="section-title">Step-by-Step Remediation, Hardening &amp; Verification</div>
+          <div class="rt-grid">${remHtml}</div>
+        </div>
+
+        <div class="dossier-step">
+          <div class="section-title">
+            <span>Blue Team Detection &amp; Telemetry Rules (${escapeHtml(sum.cve_id)})</span>
+            <button class="btn sm" data-action="copy-dossier-det">Copy Rule</button>
+          </div>
+          <div class="mod-chips" style="margin-top:0;margin-bottom:8px;">
+            ${detTabs.map(t => `<button class="chip ${state.cveDossierDetTab === t.id ? 'on' : ''}" data-action="set-dossier-det" data-arg="${t.id}">${escapeHtml(t.label)}</button>`).join('')}
+          </div>
+          <div class="code-box">${escapeHtml(activeDetCode)}</div>
+        </div>
       `;
     }
 
@@ -1864,6 +2104,8 @@ Content: ${escapeHtml(v.token)}</div>
       state.domain = sanitizeDomain(doc.target || state.domain);
       state.scanError = null;
       state.showBadgeSnippet = false;
+      const cveCount = (doc.cve_intel && doc.cve_intel.counts && doc.cve_intel.counts.total) || 0;
+      state.cveScopeMode = cveCount > 0 ? 'matched' : 'all';
       document.getElementById('domainInput').value = state.domain;
       document.getElementById('verifyDomainInput').value = state.domain;
       if (doc.verification) state.verifyInfo = doc.verification;
@@ -1871,6 +2113,7 @@ Content: ${escapeHtml(v.token)}</div>
         window.history.replaceState(null, '', `/r/${doc.scan_id}`);
       }
       renderLiveResults();
+      if (state.activeView === 'purple') renderPurpleView();
       loadDomainHistory(state.domain);
       loadRecentScans();
       loadHealth();
@@ -2021,6 +2264,8 @@ Content: ${escapeHtml(v.token)}</div>
       if (!target) return;
       const action = target.dataset.action;
       const arg = target.dataset.arg || '';
+      if (action === 'noop') return;
+      if (action === 'backdrop-close' && event.target !== target) return;
 
       if (action === 'set-view') {
         setView(arg);
@@ -2088,6 +2333,29 @@ Content: ${escapeHtml(v.token)}</div>
         setView('verify');
       } else if (action === 'open-purple-tab') {
         setView('purple');
+      } else if (action === 'cve-scope-mode') {
+        state.cveScopeMode = arg === 'matched' ? 'matched' : 'all';
+        renderPurpleView();
+      } else if (action === 'open-cve-dossier') {
+        openCveDossier(arg);
+      } else if (action === 'close-dossier' || (action === 'backdrop-close' && target.id === 'cveDossierModal')) {
+        closeCveDossier();
+      } else if (action === 'set-dossier-det') {
+        state.cveDossierDetTab = arg || 'sigma';
+        renderCveDossierModal();
+      } else if (action === 'copy-dossier-det' && state.cveDossier) {
+        copyText((state.cveDossier.detections && state.cveDossier.detections[state.cveDossierDetTab]) || '', state.cveDossierDetTab);
+      } else if (action === 'copy-dossier-verify' && state.cveDossier) {
+        const found = (state.cveDossier.verification_steps || []).find(s => String(s.step) === String(arg));
+        if (found) copyText(found.command, `step ${found.step}`);
+      } else if (action === 'copy-dossier-rem' && state.cveDossier) {
+        const found = (state.cveDossier.remediation_steps || []).find(s => String(s.step) === String(arg));
+        if (found) copyText(found.code, `patch step ${found.step}`);
+      } else if (action === 'copy-dossier-md' && state.cveDossier) {
+        copyText(state.cveDossier.markdown_report || '', 'CVE runbook (.md)');
+      } else if (action === 'download-dossier-md' && state.cveDossier) {
+        const s = state.cveDossier.summary || {};
+        downloadTextFile(`${s.target || 'target'}-${s.cve_id || 'cve'}-runbook.md`, state.cveDossier.markdown_report || '', 'text/markdown;charset=utf-8');
       } else if (action === 'search-cves') {
         state.cveQuery = document.getElementById('cveSearchInput').value.trim();
         loadCveCatalog();
@@ -2202,6 +2470,10 @@ Content: ${escapeHtml(v.token)}</div>
         state.cveQuery = event.target.value.trim();
         loadCveCatalog();
       }
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeCveDossier();
     });
 
     // Boot

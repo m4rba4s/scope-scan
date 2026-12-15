@@ -90,6 +90,9 @@ class FrontendIntegrityTests(unittest.TestCase):
             "buildAdaptiveRedPlaybook",
             "buildJuniorRedGuide",
             "JUNIOR_GLOSSARY",
+            "cveDossierModal",
+            "openCveDossier",
+            "cveScopeMode",
         ):
             self.assertIn(marker, html)
 
@@ -414,6 +417,90 @@ class SecurityAndEngineTests(unittest.TestCase):
             self.assertEqual(len(added_kev), 1)
             self.assertEqual(added_kev[0]["product_key"], "apache")
 
+    def test_cve_pragmatic_filtering_os_backports_cookies_html_and_dossier(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo = storage.Storage(Path(tmpdir) / "pragmatic.db")
+            cve_db.ensure_seeded(repo)
+
+            # 1) Apache/2.4.52 (Ubuntu) + PHPSESSID cookie:
+            # - MUST match CVE-2023-25690 / CVE-2024-38476 with distro backport context
+            # - MUST NOT match exact_versions CVE-2021-41773 / CVE-2021-42013
+            # - MUST suppress Windows-only CVE-2024-4577 on Ubuntu
+            ubuntu_apache = cve_db.match_target_cves(
+                repo,
+                server_header="Apache/2.4.52 (Ubuntu)",
+                powered_by="",
+                headers={"set-cookie": "PHPSESSID=abc123; Path=/; HttpOnly"},
+                tls_info={"reachable": True, "protocol": "TLSv1.3", "weak_cipher": False},
+                cookies=["PHPSESSID=abc123; Path=/; HttpOnly"],
+                html_body="",
+            )
+            matched_ids = {m["cve_id"]: m for m in ubuntu_apache["matches"]}
+            self.assertEqual(ubuntu_apache["os_hint"], "ubuntu")
+            self.assertIn("CVE-2023-25690", matched_ids)
+            self.assertIn("CVE-2024-38476", matched_ids)
+            self.assertTrue(matched_ids["CVE-2023-25690"]["distro_backport_risk"])
+            self.assertIn("ubuntu", matched_ids["CVE-2023-25690"]["match_note"].lower())
+            self.assertNotIn("CVE-2021-41773", matched_ids)
+            self.assertNotIn("CVE-2021-42013", matched_ids)
+            self.assertNotIn("CVE-2024-4577", matched_ids)
+
+            # 2) Hidden Server banner with Next.js HTML marker & JSESSIONID cookie
+            nextjs_match = cve_db.match_target_cves(
+                repo,
+                server_header="",
+                powered_by="",
+                headers={},
+                tls_info={"reachable": True, "protocol": "TLSv1.3", "weak_cipher": False},
+                cookies=["JSESSIONID=xyz789; Path=/"],
+                html_body='<!doctype html><script src="/_next/static/chunks/main.js"></script>',
+            )
+            fp_products = {fp["product_key"] for fp in nextjs_match["fingerprints"]}
+            self.assertIn("nextjs", fp_products)
+            self.assertIn("tomcat", fp_products)
+            nextjs_ids = {m["cve_id"] for m in nextjs_match["matches"]}
+            self.assertIn("CVE-2025-29927", nextjs_ids)
+
+            # 3) CDN mitigation reduces Rapid Reset relevance score vs direct origin
+            direct_nginx = cve_db.match_target_cves(
+                repo,
+                server_header="nginx/1.18.0",
+                powered_by="",
+                headers={},
+                tls_info={"reachable": True, "protocol": "TLSv1.3", "weak_cipher": False},
+                cdn_detected=None,
+            )
+            cdn_nginx = cve_db.match_target_cves(
+                repo,
+                server_header="nginx/1.18.0",
+                powered_by="",
+                headers={},
+                tls_info={"reachable": True, "protocol": "TLSv1.3", "weak_cipher": False},
+                cdn_detected="cloudflare",
+            )
+            direct_rr = next(m for m in direct_nginx["matches"] if m["cve_id"] == "CVE-2023-44487")
+            cdn_rr = next(m for m in cdn_nginx["matches"] if m["cve_id"] == "CVE-2023-44487")
+            self.assertTrue(cdn_rr["cdn_mitigated"])
+            self.assertLess(cdn_rr["relevance_score"], direct_rr["relevance_score"])
+
+            # 4) Rich CVE Dossier generation
+            raw_cve = repo.get_cve("CVE-2024-38476")
+            self.assertIsNotNone(raw_cve)
+            assert raw_cve is not None
+            dossier = cve_db.build_cve_dossier(
+                raw_cve,
+                target="ehs.sk",
+                server_header="Apache/2.4.52 (Ubuntu)",
+                os_hint="ubuntu",
+            )
+            self.assertTrue(dossier["verification_steps"])
+            self.assertTrue(dossier["remediation_steps"])
+            for det_key in ("sigma", "suricata", "waf", "log_hunting"):
+                self.assertIn(det_key, dossier["detections"])
+                self.assertTrue(dossier["detections"][det_key])
+            self.assertIn("ehs.sk", dossier["markdown_report"])
+            self.assertIn("CVE-2024-38476", dossier["markdown_report"])
+
     def test_purple_pack_standalone(self) -> None:
         pack = purple.generate_purple_pack(
             target="portal.example",
@@ -550,7 +637,12 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 200)
         status, _, raw_get = _wsgi_call(self.app, "GET", f"/api/scans/{scan_id}")
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(raw_get)["target"], "demo.example")
+        fetched_scan = json.loads(raw_get)
+        self.assertEqual(fetched_scan["target"], "demo.example")
+        # Auto-hydration fills legacy scans missing cve_intel & purple_pack
+        self.assertIn("cve_intel", fetched_scan)
+        self.assertIn("purple_pack", fetched_scan)
+        self.assertGreaterEqual(fetched_scan["cve_intel"]["counts"]["total"], 1)
 
         # SARIF 2.1.0 download
         status, sarif_hdrs, raw_sarif = _wsgi_call(self.app, "GET", f"/api/scans/{scan_id}/sarif")
@@ -587,7 +679,27 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
 
         status, _, raw_health = _wsgi_call(self.app, "GET", "/api/health")
         self.assertEqual(status, 200)
-        self.assertGreaterEqual(json.loads(raw_health)["stats"]["cve_count"], 13)
+        self.assertGreaterEqual(json.loads(raw_health)["stats"]["cve_count"], 14)
+
+        # CVE Dossier endpoint (valid, invalid format -> 400, nonexistent -> 404)
+        st_dos, _, raw_dos = _wsgi_call(
+            self.app,
+            "GET",
+            "/api/cves/CVE-2023-44487/dossier",
+            query="domain=scantec.pt&server=nginx",
+        )
+        self.assertEqual(st_dos, 200)
+        dos = json.loads(raw_dos)
+        self.assertEqual(dos["summary"]["cve_id"], "CVE-2023-44487")
+        self.assertTrue(dos["verification_steps"])
+        self.assertTrue(dos["remediation_steps"])
+        self.assertIn("sigma", dos["detections"])
+        self.assertIn("CVE-2023-44487", dos["markdown_report"])
+
+        st_bad, _, _ = _wsgi_call(self.app, "GET", "/api/cves/not-a-cve/dossier")
+        self.assertEqual(st_bad, 400)
+        st_missing, _, _ = _wsgi_call(self.app, "GET", "/api/cves/CVE-2099-99999/dossier")
+        self.assertEqual(st_missing, 404)
 
     def test_verified_ownership_flow_and_active_config_audit(self) -> None:
         # Unverified audit MUST be blocked with 403
@@ -695,6 +807,30 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(st_add, 200)
         self.assertTrue(net.Scope.load(local_scope).allows("other.example"))
+
+        # In --mode local, scope.txt-authorized target bypasses DNS TXT requirement on /api/audit/verified
+        local_fake_responses = [
+            {"reachable": True, "status": 200, "headers": {}, "body": "", "error": None},
+            {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},
+            {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},
+            {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},
+            {"reachable": True, "status": 403, "headers": {}, "body": "Forbidden", "error": None},
+            {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},
+            {"reachable": True, "status": 403, "headers": {}, "body": "Forbidden", "error": None},
+            {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},
+        ]
+        with (
+            patch.object(ownership, "resolve_and_validate", return_value=["93.184.216.34"]),
+            patch.object(ownership, "pinned_http_request", side_effect=local_fake_responses),
+        ):
+            st_local_verify, _, raw_lv = _wsgi_call(
+                local_app,
+                "POST",
+                "/api/audit/verified",
+                body=json.dumps({"domain": "allowed.example"}).encode("utf-8"),
+            )
+        self.assertEqual(st_local_verify, 200)
+        self.assertEqual(json.loads(raw_lv)["domain"], "allowed.example")
 
     def test_storage_persists_multiple_history_entries(self) -> None:
         repo = storage.Storage(self.root / "hist.db")

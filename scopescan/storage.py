@@ -573,6 +573,13 @@ class Storage:
         rows = self._get_conn().execute(sql, [*clean_keys, bounded]).fetchall()
         return [self._row_to_cve(r) for r in rows]
 
+    def get_cve(self, cve_id: str) -> dict[str, Any] | None:
+        clean_id = cve_id.strip().upper()
+        if not clean_id:
+            return None
+        row = self._get_conn().execute("SELECT * FROM cve_catalog WHERE cve_id = ?", (clean_id,)).fetchone()
+        return self._row_to_cve(row) if row is not None else None
+
     def issue_verification_token(self, domain: str) -> dict[str, Any]:
         now_dt = datetime.now(UTC)
         now_iso = now_dt.isoformat().replace("+00:00", "Z")

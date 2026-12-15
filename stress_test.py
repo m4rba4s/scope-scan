@@ -127,6 +127,7 @@ def run_stress_suite(*, workers: int = 24, total_requests: int = 1000) -> int:
                 ("GET", "/api/history/bench.example", None, None),
                 ("GET", "/api/cves?product=nginx&limit=20", None, None),
                 ("GET", "/api/cves/meta", None, None),
+                ("GET", "/api/cves/CVE-2023-44487/dossier?domain=bench.example&server=nginx", None, None),
                 (
                     "POST",
                     "/api/scan",
