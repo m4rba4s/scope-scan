@@ -665,11 +665,11 @@
         </div>
         <div class="card">
           <div class="section-title">
-            <span>Recent Live Audits</span>
-            <button class="btn sm" data-action="refresh-recent">Refresh</button>
+            <span>Your Session Audits (Private)</span>
+            <button class="btn sm" data-action="clear-session-scans">Clear</button>
           </div>
           <div id="recentScansWrap" style="font-size:0.82rem;color:var(--muted);">
-            Loading recent scans...
+            Stored locally in your browser only — never shared with other visitors.
           </div>
         </div>
       </div>
@@ -1236,7 +1236,7 @@
 
       const recWrap = document.getElementById('recentScansWrap');
       if (!state.recentScans.length) {
-        recWrap.innerHTML = '<div style="color:var(--muted);">No scans recorded yet. Enter a domain above to run your first live audit!</div>';
+        recWrap.innerHTML = '<div style="color:var(--muted);">No session audits yet. Your scans stay private to this browser and are not listed publicly.</div>';
       } else {
         recWrap.innerHTML = `
           <table class="tbl">
@@ -2063,7 +2063,43 @@ Content: ${escapeHtml(v.token)}</div>
       } catch (_err) { /* offline */ }
     }
 
+    const SESSION_SCANS_KEY = 'scopescan_session_audits_v1';
+
+    function readSessionScans() {
+      try {
+        const raw = localStorage.getItem(SESSION_SCANS_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_err) {
+        return [];
+      }
+    }
+
+    function recordSessionScan(doc) {
+      if (!doc || !doc.scan_id || !doc.target) return;
+      const entry = {
+        scan_id: doc.scan_id,
+        target: doc.target,
+        grade: doc.grade || '?',
+        security_score: Number(doc.security_score || 0),
+        server: doc.server || '(hidden)',
+        scanned_at: doc.scanned_at || new Date().toISOString()
+      };
+      const existing = readSessionScans().filter(x => x && x.scan_id !== entry.scan_id);
+      const updated = [entry, ...existing].slice(0, 12);
+      try { localStorage.setItem(SESSION_SCANS_KEY, JSON.stringify(updated)); } catch (_err) { /* ignore */ }
+      if (state.serverMode !== 'local') {
+        state.recentScans = updated;
+        renderHistoryAndRecent();
+      }
+    }
+
     async function loadRecentScans() {
+      if (state.serverMode !== 'local') {
+        state.recentScans = readSessionScans();
+        renderHistoryAndRecent();
+        return;
+      }
       try {
         const resp = await fetch('/api/scans?limit=12');
         if (!resp.ok) return;
@@ -2114,6 +2150,7 @@ Content: ${escapeHtml(v.token)}</div>
       }
       renderLiveResults();
       if (state.activeView === 'purple') renderPurpleView();
+      recordSessionScan(doc);
       loadDomainHistory(state.domain);
       loadRecentScans();
       loadHealth();
@@ -2287,6 +2324,11 @@ Content: ${escapeHtml(v.token)}</div>
         authorizeLocalScope(arg);
       } else if (action === 'refresh-recent') {
         loadRecentScans();
+      } else if (action === 'clear-session-scans') {
+        try { localStorage.removeItem(SESSION_SCANS_KEY); } catch (_err) { /* ignore */ }
+        state.recentScans = [];
+        renderHistoryAndRecent();
+        showToast('Session audit history cleared');
       } else if (action === 'open-scan-id') {
         openScanById(arg);
       } else if (action === 'filter-checks') {

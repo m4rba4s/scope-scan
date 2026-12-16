@@ -315,10 +315,19 @@ class ScopeScanWSGIApp:
                 limit = int(raw_limit)
             except ValueError:
                 limit = 20
+            if self.config.mode != "local":
+                # OPSEC: never expose a global cross-tenant feed of scanned targets in public SaaS mode.
+                return self._json(
+                    start_response,
+                    "200 OK",
+                    {"scans": [], "feed_mode": "private"},
+                    head_only=head_only,
+                    req_id=req_id,
+                )
             return self._json(
                 start_response,
                 "200 OK",
-                {"scans": self.storage.list_recent_scans(limit=limit)},
+                {"scans": self.storage.list_recent_scans(limit=limit), "feed_mode": "local"},
                 head_only=head_only,
                 req_id=req_id,
             )

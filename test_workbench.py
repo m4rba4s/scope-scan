@@ -632,6 +632,13 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             self.assertTrue(second["cached"])
             self.assertEqual(mock_scan.call_count, 1)
 
+        # OPSEC: public SaaS /api/scans feed MUST NOT expose other tenants' scanned domains
+        st_feed, _, raw_feed = _wsgi_call(self.app, "GET", "/api/scans")
+        self.assertEqual(st_feed, 200)
+        feed_doc = json.loads(raw_feed)
+        self.assertEqual(feed_doc["scans"], [])
+        self.assertEqual(feed_doc["feed_mode"], "private")
+
         # Permalink HTML route & API fetch
         status, _, _ = _wsgi_call(self.app, "GET", f"/r/{scan_id}")
         self.assertEqual(status, 200)
