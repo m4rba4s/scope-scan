@@ -2086,17 +2086,17 @@ Content: ${escapeHtml(v.token)}</div>
         scanned_at: doc.scanned_at || new Date().toISOString()
       };
       const existing = readSessionScans().filter(x => x && x.scan_id !== entry.scan_id);
-      const updated = [entry, ...existing].slice(0, 12);
+      const updated = [entry, ...existing].slice(0, 40);
       try { localStorage.setItem(SESSION_SCANS_KEY, JSON.stringify(updated)); } catch (_err) { /* ignore */ }
       if (state.serverMode !== 'local') {
-        state.recentScans = updated;
+        state.recentScans = updated.slice(0, 12);
         renderHistoryAndRecent();
       }
     }
 
     async function loadRecentScans() {
       if (state.serverMode !== 'local') {
-        state.recentScans = readSessionScans();
+        state.recentScans = readSessionScans().slice(0, 12);
         renderHistoryAndRecent();
         return;
       }
@@ -2111,6 +2111,11 @@ Content: ${escapeHtml(v.token)}</div>
 
     async function loadDomainHistory(domain) {
       if (!domain) return;
+      if (state.serverMode !== 'local') {
+        state.domainHistory = readSessionScans().filter(x => x && x.target === domain).slice(0, 15);
+        renderHistoryAndRecent();
+        return;
+      }
       try {
         const resp = await fetch(`/api/history/${encodeURIComponent(domain)}`);
         if (!resp.ok) return;

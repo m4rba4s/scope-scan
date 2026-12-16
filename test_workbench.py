@@ -595,13 +595,30 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         }
 
     def test_scan_permalink_cache_history_sarif_badge_and_headers(self) -> None:
-        status, headers, body = _wsgi_call(self.app, "GET", "/")
+        status, headers, body = _wsgi_call(
+            self.app,
+            "GET",
+            "/",
+            extra_env={"HTTP_X_FORWARDED_PROTO": "https"},
+        )
         self.assertEqual(status, 200)
         self.assertEqual(headers.get("x-frame-options"), "DENY")
         self.assertEqual(headers.get("cross-origin-opener-policy"), "same-origin")
-        self.assertIn("frame-ancestors 'none'", headers.get("content-security-policy", ""))
+        self.assertIn("max-age=63072000; includeSubDomains; preload", headers.get("strict-transport-security", ""))
+        csp_hdr = headers.get("content-security-policy", "")
+        self.assertIn("frame-ancestors 'none'", csp_hdr)
+        self.assertIn("script-src 'sha256-", csp_hdr)
+        self.assertNotIn("script-src 'unsafe-inline'", csp_hdr)
         self.assertTrue(headers.get("x-request-id"))
         self.assertIn(b"connect-src 'self'", body)
+        self.assertIn(b"script-src 'sha256-", body)
+
+        # RFC 9116 /.well-known/security.txt
+        st_sec, sec_hdrs, raw_sec = _wsgi_call(self.app, "GET", "/.well-known/security.txt")
+        self.assertEqual(st_sec, 200)
+        self.assertIn("text/plain", sec_hdrs.get("content-type", ""))
+        self.assertIn(b"Contact:", raw_sec)
+        self.assertIn(b"Expires:", raw_sec)
 
         # HEAD support for uptime monitors / Cloudflare health checks
         head_st, head_hdrs, head_body = _wsgi_call(self.app, "HEAD", "/api/health")
@@ -663,10 +680,12 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertIn("image/svg+xml", svg_hdrs.get("content-type", ""))
         self.assertIn(b"B+ (82/100)", raw_svg)
 
-        # History & recent scans
+        # OPSEC: public SaaS /api/history/<domain> MUST NOT act as a cross-tenant scan oracle
         status, _, raw_hist = _wsgi_call(self.app, "GET", "/api/history/demo.example")
         self.assertEqual(status, 200)
-        self.assertEqual(len(json.loads(raw_hist)["history"]), 1)
+        hist_doc = json.loads(raw_hist)
+        self.assertEqual(hist_doc["history"], [])
+        self.assertEqual(hist_doc["history_mode"], "private")
 
         # CVE Catalog API & Live Sync endpoint
         st_cve, _, raw_cve = _wsgi_call(self.app, "GET", "/api/cves", query="product=nginx&kev=1")
@@ -728,6 +747,13 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 200)
         token = json.loads(raw_init)["token"]
         self.assertTrue(token.startswith("scopescan-verify="))
+
+        # OPSEC: unauthenticated GET /api/verify/status/<domain> MUST NEVER leak the secret token
+        st_vstat, _, raw_vstat = _wsgi_call(self.app, "GET", "/api/verify/status/owned.example")
+        self.assertEqual(st_vstat, 200)
+        vstat_doc = json.loads(raw_vstat)
+        self.assertNotIn("token", vstat_doc)
+        self.assertFalse(vstat_doc["verified"])
 
         # 2) Verify ownership via DNS TXT
         with patch.object(ownership, "dig_records", return_value=[token]):

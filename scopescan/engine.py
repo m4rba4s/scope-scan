@@ -118,12 +118,18 @@ def analyze_header_quality(headers: dict[str, str]) -> list[str]:
     csp = headers.get("content-security-policy", "")
     if csp:
         csp_lower = csp.lower()
+        directives: dict[str, str] = {}
+        for part in csp_lower.split(";"):
+            tokens = part.strip().split(None, 1)
+            if tokens:
+                directives[tokens[0]] = tokens[1] if len(tokens) > 1 else ""
+        script_policy = directives.get("script-src", directives.get("default-src", ""))
         weak_csp: list[str] = []
-        if "'unsafe-inline'" in csp_lower:
-            weak_csp.append("'unsafe-inline'")
+        if "'unsafe-inline'" in script_policy:
+            weak_csp.append("script-src 'unsafe-inline'")
         if "'unsafe-eval'" in csp_lower:
             weak_csp.append("'unsafe-eval'")
-        if re.search(r"(?:default-src|script-src)[^;]*\s\*(\s|;|$)", csp_lower):
+        if re.search(r"(^|\s)\*(\s|$)", script_policy) or re.search(r"(^|\s)\*(\s|$)", directives.get("default-src", "")):
             weak_csp.append("wildcard '*'")
         if weak_csp:
             issues.append(f"weak CSP directives ({', '.join(weak_csp)})")

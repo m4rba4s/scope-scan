@@ -6,6 +6,8 @@ and locally with zero external dependencies (`python3 server.py`).
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import ipaddress
 import json
 import re
@@ -13,6 +15,7 @@ import secrets
 import sys
 import threading
 from collections.abc import Callable, Iterable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote
@@ -30,12 +33,19 @@ from .storage import Storage
 _SCAN_ID_RE = re.compile(r"^[a-zA-Z0-9-]{4,32}$")
 _CVE_ID_RE = re.compile(r"^CVE-\d{4}-\d{4,19}$")
 _SAFE_FILENAME_RE = re.compile(r"[^a-zA-Z0-9._-]+")
-_HTTP_CSP = (
+_INLINE_SCRIPT_RE = re.compile(rb"<script>([\s\S]*?)</script>")
+_INLINE_STYLE_RE = re.compile(rb"<style>([\s\S]*?)</style>")
+_FALLBACK_HTTP_CSP = (
     "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; "
     "script-src 'unsafe-inline'; img-src data: 'self'; base-uri 'none'; "
     "form-action 'none'; frame-ancestors 'none'"
 )
 _MAX_CONCURRENT_OUTBOUND_SCANS = 12
+
+
+def _public_verification_status(status: dict[str, Any]) -> dict[str, Any]:
+    """Strip secret challenge tokens from unauthenticated GET/read responses."""
+    return {k: v for k, v in status.items() if k != "token"}
 
 StartResponse = Callable[[str, list[tuple[str, str]]], Any]
 
@@ -89,23 +99,37 @@ class ScopeScanWSGIApp:
         self.config = config
         self.storage = storage or Storage(config.db_path)
         ensure_seeded(self.storage)
-        self._html_bytes = self._load_html(config.ui_html_path)
+        self._html_bytes, self._http_csp = self._load_html(config.ui_html_path)
         self._outbound_sem = threading.BoundedSemaphore(_MAX_CONCURRENT_OUTBOUND_SCANS)
 
     @staticmethod
-    def _load_html(html_path: Path) -> bytes:
+    def _load_html(html_path: Path) -> tuple[bytes, str]:
         if not html_path.is_file():
             raise ScopeError(f"UI HTML asset not found: {html_path}")
         raw = html_path.read_bytes()
+        script_match = _INLINE_SCRIPT_RE.search(raw)
+        style_match = _INLINE_STYLE_RE.search(raw)
+        if script_match and style_match:
+            script_b64 = base64.b64encode(hashlib.sha256(script_match.group(1)).digest()).decode("ascii")
+            style_b64 = base64.b64encode(hashlib.sha256(style_match.group(1)).digest()).decode("ascii")
+            meta_csp_str = (
+                f"default-src 'none'; connect-src 'self'; "
+                f"style-src 'sha256-{style_b64}'; style-src-attr 'unsafe-inline'; "
+                f"script-src 'sha256-{script_b64}'; img-src data: 'self'; "
+                "base-uri 'none'; form-action 'none';"
+            )
+            http_csp_str = f"{meta_csp_str} frame-ancestors 'none'"
+        else:
+            meta_csp_str = (
+                "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; "
+                "script-src 'unsafe-inline'; img-src data: 'self'; base-uri 'none'; form-action 'none';"
+            )
+            http_csp_str = _FALLBACK_HTTP_CSP
         offline_csp = (
             b"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
             b"img-src data:; base-uri 'none'; form-action 'none';"
         )
-        api_csp = (
-            b"default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-            b"img-src data: 'self'; base-uri 'none'; form-action 'none';"
-        )
-        return raw.replace(offline_csp, api_csp)
+        return raw.replace(offline_csp, meta_csp_str.encode("utf-8")), http_csp_str
 
     def _client_ip(self, environ: dict[str, Any]) -> str:
         if self.config.trust_cf_proxy:
@@ -118,8 +142,7 @@ class ScopeScanWSGIApp:
                         continue
         return str(environ.get("REMOTE_ADDR") or "127.0.0.1")
 
-    @staticmethod
-    def _security_headers(*, cache_control: str = "no-store", is_html: bool = False) -> list[tuple[str, str]]:
+    def _security_headers(self, *, cache_control: str = "no-store", is_html: bool = False) -> list[tuple[str, str]]:
         headers = [
             ("X-Content-Type-Options", "nosniff"),
             ("X-Frame-Options", "DENY"),
@@ -130,7 +153,7 @@ class ScopeScanWSGIApp:
             ("Cache-Control", cache_control),
         ]
         if is_html:
-            headers.append(("Content-Security-Policy", _HTTP_CSP))
+            headers.append(("Content-Security-Policy", self._http_csp))
         return headers
 
     def _respond(
@@ -242,7 +265,7 @@ class ScopeScanWSGIApp:
             scan["sarif_url"] = f"{base}/api/scans/{scan_id}/sarif"
         if target:
             scan["badge_url"] = f"{base}/badge/{target}.svg"
-            scan["verification"] = self.storage.get_verification_status(target)
+            scan["verification"] = _public_verification_status(self.storage.get_verification_status(target))
         return scan
 
     def __call__(self, environ: dict[str, Any], start_response: StartResponse) -> Iterable[bytes]:
@@ -251,13 +274,30 @@ class ScopeScanWSGIApp:
         path = str(environ.get("PATH_INFO") or "/")
         query = parse_qs(str(environ.get("QUERY_STRING") or ""))
 
+        is_https = (
+            str(environ.get("HTTP_X_FORWARDED_PROTO") or "").split(",", 1)[0].strip().lower() == "https"
+            or str(environ.get("wsgi.url_scheme") or "").lower() == "https"
+            or self.config.public_base_url.lower().startswith("https://")
+        )
+
+        def _wrapped_start_response(status: str, headers: list[tuple[str, str]]) -> Any:
+            if is_https and not any(k.lower() == "strict-transport-security" for k, _ in headers):
+                headers = [*headers, ("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload")]
+            return start_response(status, headers)
+
         try:
             if method in {"GET", "HEAD"}:
-                return self._handle_get(path, query, start_response, head_only=(method == "HEAD"), req_id=req_id)
+                return self._handle_get(
+                    path,
+                    query,
+                    _wrapped_start_response,
+                    head_only=(method == "HEAD"),
+                    req_id=req_id,
+                )
             if method == "POST":
-                return self._handle_post(path, environ, start_response, req_id=req_id)
+                return self._handle_post(path, environ, _wrapped_start_response, req_id=req_id)
             return self._json(
-                start_response,
+                _wrapped_start_response,
                 "405 Method Not Allowed",
                 {"error": "Method not allowed"},
                 extra_headers=[("Allow", "GET, HEAD, POST")],
@@ -266,7 +306,7 @@ class ScopeScanWSGIApp:
         except Exception as exc:  # noqa: BLE001 — top-level WSGI fail-safe boundary prevents stack-trace leaks
             sys.stderr.write(f"[scopescan] unhandled error req_id={req_id} path={path}: {type(exc).__name__}: {exc}\n")
             return self._json(
-                start_response,
+                _wrapped_start_response,
                 "500 Internal Server Error",
                 {"error": "Internal server error", "request_id": req_id},
                 req_id=req_id,
@@ -288,6 +328,27 @@ class ScopeScanWSGIApp:
                 "200 OK",
                 "text/html; charset=utf-8",
                 self._html_bytes,
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path == "/.well-known/security.txt":
+            base = self.config.public_base_url or "https://low-level-labs.org"
+            host_part = base.split("://", 1)[-1].split("/", 1)[0] or "low-level-labs.org"
+            expires = (datetime.now(UTC) + timedelta(days=365)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            sec_txt = (
+                f"Contact: mailto:security@{host_part}\n"
+                f"Canonical: {base}/.well-known/security.txt\n"
+                "Preferred-Languages: en\n"
+                f"Expires: {expires}\n"
+                f"Policy: {base}/\n"
+            ).encode()
+            return self._respond(
+                start_response,
+                "200 OK",
+                "text/plain; charset=utf-8",
+                sec_txt,
+                cache_control="public, max-age=3600",
                 head_only=head_only,
                 req_id=req_id,
             )
@@ -360,8 +421,23 @@ class ScopeScanWSGIApp:
                 domain = normalize_domain(raw_domain)
             except ScopeError as exc:
                 return self._json(start_response, "400 Bad Request", {"error": str(exc)}, head_only=head_only, req_id=req_id)
+            if self.config.mode != "local":
+                # OPSEC: prevent cross-tenant oracle probing of previously audited domains in SaaS mode.
+                return self._json(
+                    start_response,
+                    "200 OK",
+                    {"domain": domain, "history": [], "history_mode": "private"},
+                    head_only=head_only,
+                    req_id=req_id,
+                )
             history = self.storage.get_domain_history(domain)
-            return self._json(start_response, "200 OK", {"domain": domain, "history": history}, head_only=head_only, req_id=req_id)
+            return self._json(
+                start_response,
+                "200 OK",
+                {"domain": domain, "history": history, "history_mode": "local"},
+                head_only=head_only,
+                req_id=req_id,
+            )
 
         if path.startswith("/api/verify/status/"):
             raw_domain = unquote(path[len("/api/verify/status/") :])
@@ -369,7 +445,13 @@ class ScopeScanWSGIApp:
                 domain = normalize_domain(raw_domain)
             except ScopeError as exc:
                 return self._json(start_response, "400 Bad Request", {"error": str(exc)}, head_only=head_only, req_id=req_id)
-            return self._json(start_response, "200 OK", self.storage.get_verification_status(domain), head_only=head_only, req_id=req_id)
+            return self._json(
+                start_response,
+                "200 OK",
+                _public_verification_status(self.storage.get_verification_status(domain)),
+                head_only=head_only,
+                req_id=req_id,
+            )
 
         if path.startswith("/badge/") and path.endswith(".svg"):
             raw_domain = unquote(path[len("/badge/") : -len(".svg")])
