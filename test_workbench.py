@@ -80,7 +80,13 @@ class FrontendIntegrityTests(unittest.TestCase):
         self.assertIn("for t in A AAAA MX TXT CAA", html)
         self.assertNotIn("dig +short A AAAA MX TXT CAA", html)
         self.assertIn("curl -sIL --max-redirs 5", html)
+        self.assertIn("for m in GET HEAD OPTIONS TRACE", html)
+        self.assertNotIn("GET POST PUT DELETE OPTIONS TRACE", html)
+        self.assertIn("stat -c '%a %U:%G %n' /etc/crontab", html)
+        self.assertIn("grep -E 'UNSAFE|EXPOSED|Overall'", html)
+        self.assertNotIn("systemd-analyze security nginx.service 2>/dev/null | tail -n 15", html)
         for marker in (
+            "quick-scan",
             "viewAudit",
             "viewVerify",
             "viewPurple",

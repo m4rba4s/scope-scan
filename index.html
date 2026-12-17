@@ -768,6 +768,12 @@
           <button class="btn primary" id="btnRunScan" data-action="run-scan">Run Live Audit</button>
           <button class="btn" id="btnForceScan" data-action="run-scan-force" title="Bypass 5-minute result cache">Fresh Re-Scan</button>
         </div>
+        <div class="mod-chips" style="margin-top:9px;">
+          <span style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);">Quick demo:</span>
+          <button class="chip" data-action="quick-scan" data-arg="low-level-labs.org">low-level-labs.org</button>
+          <button class="chip" data-action="quick-scan" data-arg="cloudflare.com">cloudflare.com</button>
+          <button class="chip" data-action="quick-scan" data-arg="example.com">example.com</button>
+        </div>
         <div class="mod-chips" id="moduleChips"></div>
         <div id="scanErrorWrap"></div>
       </div>
@@ -2096,7 +2102,7 @@ Content: ${escapeHtml(v.token)}</div>
             'Inspect Set-Cookie flags on login and session refresh endpoints.',
             'Verify admin routes reject unauthenticated or forged tokens with 401/403.'
           ],
-          snippet: `# Passive CORS reflection & Set-Cookie inspection\ncurl -sI -H "Origin: https://untrusted-audit.example" "${scheme}://${d}/" | grep -iE 'access-control|set-cookie|vary'\n\n# Safe HTTP method check on protected paths\nfor m in GET POST PUT DELETE OPTIONS TRACE; do\n  printf "%-8s -> %s\\n" "$m" "$(curl -s -o /dev/null -w '%{http_code}' -X $m '${scheme}://${d}/admin/')"\ndone`,
+          snippet: `# Passive CORS reflection & Set-Cookie inspection\ncurl -sI -H "Origin: https://untrusted-audit.example" "${scheme}://${d}/" | grep -iE 'access-control|set-cookie|vary'\n\n# Non-destructive HTTP verb check (test PUT/DELETE only on staging with explicit RoE)\nfor m in GET HEAD OPTIONS TRACE; do\n  printf "%-8s -> %s\\n" "$m" "$(curl -s -o /dev/null -w '%{http_code}' -X $m '${scheme}://${d}/admin/')"\ndone`,
           check: 'Strict CORS allowlist, HttpOnly+Secure+SameSite cookies, and 401/403 on admin routes.'
         },
         {
@@ -2120,7 +2126,7 @@ Content: ${escapeHtml(v.token)}</div>
             'Review SUID binaries and file capabilities (getcap) for privilege-escalation paths.',
             'Check systemd service sandboxing and root-only permissions on cron & .env files.'
           ],
-          snippet: `uname -r && grep PRETTY_NAME /etc/os-release\nnginx -T 2>/dev/null | grep -E 'location|alias|server_tokens|autoindex'\nfind / -perm -4000 -type f 2>/dev/null | sort\ngetcap -r / 2>/dev/null\nsystemd-analyze security nginx.service 2>/dev/null | tail -n 15`,
+          snippet: `uname -r && grep PRETTY_NAME /etc/os-release\nnginx -T 2>/dev/null | grep -E 'location|alias|server_tokens|autoindex'\nfind / -perm -4000 -type f 2>/dev/null | sort\ngetcap -r / 2>/dev/null\nstat -c '%a %U:%G %n' /etc/crontab /etc/cron.d/* /var/spool/cron/crontabs/* 2>/dev/null\nfind /var/www /srv /opt -maxdepth 4 -name '.env*' -exec stat -c '%a %U:%G %n' {} + 2>/dev/null\nsystemd-analyze security nginx.service 2>/dev/null | grep -E 'UNSAFE|EXPOSED|Overall'`,
           check: 'Patched LTS kernel, minimal SUID/cap footprint, 0700 cron jobs, and locked-down Nginx config.'
         },
         {
@@ -2737,6 +2743,9 @@ Content: ${escapeHtml(v.token)}</div>
           }
         }
       } else if (action === 'run-scan') {
+        runLiveScan(false);
+      } else if (action === 'quick-scan' && arg) {
+        document.getElementById('domainInput').value = arg;
         runLiveScan(false);
       } else if (action === 'run-scan-force') {
         runLiveScan(true);
