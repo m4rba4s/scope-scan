@@ -214,6 +214,9 @@
 
     .grid-2 { display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 16px; margin-top: 16px; }
     .grid-2-eq { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+    .grid-2 > *, .grid-2-eq > *, .result-hero > *, .meta-grid > * { min-width: 0; }
+    .tbl-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .check-evidence, .meta-val, .cve-card, .dossier-step { overflow-wrap: anywhere; }
     @media (max-width: 980px) {
       .grid-2, .grid-2-eq { grid-template-columns: 1fr; }
     }
@@ -593,9 +596,117 @@
       padding-top: 10px;
     }
 
+    .roi-card {
+      margin-top: 16px;
+      background: linear-gradient(135deg, rgba(14, 23, 38, 0.96), rgba(15, 29, 44, 0.92));
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      border-radius: var(--radius);
+      padding: 15px 17px;
+      box-shadow: var(--shadow);
+    }
+    .roi-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .roi-score-jump {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 0.92rem;
+      font-weight: 800;
+      padding: 5px 11px;
+      border-radius: 10px;
+      background: #080d16;
+      border: 1px solid var(--border);
+    }
+    .roi-chip {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #080d16;
+      color: #cbd5e1;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .roi-chip.on {
+      border-color: rgba(34, 197, 94, 0.6);
+      background: rgba(34, 197, 94, 0.16);
+      color: #86efac;
+    }
+
+    .site-footer {
+      margin-top: 26px;
+      padding: 14px 18px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border-soft);
+      background: rgba(10, 15, 25, 0.88);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 0.77rem;
+      color: var(--muted);
+    }
+    .footer-links {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 780px) {
+      .app { padding: 10px 10px 44px; }
+      .topbar {
+        position: static;
+        padding: 12px;
+        gap: 10px;
+      }
+      .brand { width: 100%; align-items: flex-start; }
+      .brand-icon { width: 34px; height: 34px; font-size: 0.8rem; border-radius: 9px; }
+      .brand h1 { font-size: 0.96rem; gap: 6px; }
+      .brand .sub { font-size: 0.72rem; }
+      .nav-tabs {
+        width: 100%;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 4px;
+        scrollbar-width: none;
+      }
+      .nav-tabs::-webkit-scrollbar { display: none; }
+      .nav-btn {
+        flex-shrink: 0;
+        white-space: nowrap;
+        padding: 8px 11px;
+        font-size: 0.74rem;
+      }
+      .hero-scan, .card { padding: 14px; }
+      .scan-bar { flex-direction: column; align-items: stretch; gap: 8px; }
+      .scan-bar .text-input { width: 100%; min-width: 0; font-size: 16px; min-height: 44px; }
+      .scan-bar .btn { width: 100%; justify-content: center; min-height: 42px; }
+      .action-strip .btn { flex: 1 1 auto; justify-content: center; }
+      .check-row { flex-direction: column; align-items: flex-start; }
+      .check-row > div:first-child { min-width: 0 !important; width: 100%; }
+      .grade-letter { font-size: 2.8rem; padding: 8px 20px; }
+      .code-box, .rt-code { font-size: 0.72rem; padding: 10px; max-width: 100%; }
+      .modal-backdrop { padding: 6px; }
+      .modal-panel { max-height: 94vh; padding: 14px; border-radius: 12px; }
+      .toast { left: 10px; right: 10px; bottom: 12px; text-align: center; }
+      .site-footer { flex-direction: column; align-items: flex-start; padding: 12px 14px; }
+    }
+
     @media print {
       body { background: #fff; color: #111827; }
-      .nav-tabs, .scan-bar, .mod-chips, .action-strip, .btn, .toast { display: none !important; }
+      .nav-tabs, .scan-bar, .mod-chips, .action-strip, .btn, .toast, .site-footer, .roi-card { display: none !important; }
       .topbar, .card, .hero-scan, .grade-card, .check-row {
         background: #fff !important;
         color: #111827 !important;
@@ -628,6 +739,7 @@
         <button class="nav-btn" id="navPlaybook" data-action="set-view" data-arg="playbook">4. Red Playbook</button>
         <button class="nav-btn" id="navGuide" data-action="set-view" data-arg="guide">5. Junior Red Guide</button>
         <button class="nav-btn sim-tab" id="navSim" data-action="set-view" data-arg="sim">6. Simulator [DEMO]</button>
+        <button class="btn sm" data-action="open-arch-modal">Architecture</button>
         <button class="btn sm" data-action="print-pdf">PDF</button>
       </nav>
     </header>
@@ -748,6 +860,61 @@
       </div>
       <div id="simWrap"></div>
     </section>
+
+    <footer class="site-footer">
+      <div>
+        <strong>ScopeScan Engine v2.4</strong> &bull; Engineered by <strong>the 0utspoken</strong> &bull;
+        Zero-Dep Python Stdlib &bull; SQLite WAL &bull; SHA-256 CSP &bull; Systemd 1.4 OK Sandbox
+      </div>
+      <div class="footer-links">
+        <button class="btn sm green" data-action="audit-self-portal">Audit This Portal</button>
+        <button class="btn sm" data-action="open-arch-modal">Architecture &amp; Proof</button>
+        <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub &nearr;</a>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Architecture & Author Proof Modal -->
+  <div class="modal-backdrop" id="archModal" data-action="backdrop-close">
+    <div class="modal-panel" style="max-width:760px;">
+      <div class="modal-head">
+        <div>
+          <h2 style="font-size:1.08rem;font-weight:800;">ScopeScan Engine &mdash; Architecture &amp; Security Proof</h2>
+          <div style="font-size:0.78rem;color:var(--muted);margin-top:2px;">
+            Designed &amp; operated by <strong>the 0utspoken</strong> &bull; Production Purple Team Perimeter Platform
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <span class="badge green">Zero Core Deps</span>
+          <span class="badge">SSRF IP-Pinned</span>
+          <span class="badge green">SHA-256 CSP</span>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="dossier-step">
+          <strong>Core Engineering Stack</strong>
+          <div style="font-size:0.8rem;color:#cbd5e1;margin-top:4px;">
+            Built purely on Python 3.11+ standard library WSGI + SQLite WAL (thread-safe cross-worker rate limiting &amp; scan persistence), fronted by hardened Nginx + Cloudflare Tunnel with automated daily CISA KEV synchronization.
+          </div>
+        </div>
+        <div class="dossier-step">
+          <strong>Defense-in-Depth &amp; OPSEC Controls</strong>
+          <ul style="margin:6px 0 0 18px;font-size:0.79rem;color:#cbd5e1;display:grid;gap:4px;">
+            <li><strong>SSRF &amp; DNS-Rebinding Guard:</strong> Single-resolve public-routable IP validation blocking RFC1918, loopback, CGNAT, NAT64, and cloud metadata (<code>169.254.169.254</code>), pinning HTTP &amp; TLS sockets directly to the validated IP.</li>
+            <li><strong>Zero-Leak SaaS OPSEC:</strong> Cross-tenant feeds (<code>/api/scans</code>, <code>/api/history</code>) and verification tokens are locked down in public SaaS mode; session history stays strictly in your browser.</li>
+            <li><strong>Hardened Host &amp; Headers:</strong> SHA-256 hash-locked <code>script-src</code> CSP, <code>HSTS preload</code>, <code>X-Frame-Options: DENY</code>, <code>COOP/CORP</code>, RFC 9116 <code>security.txt</code>, and <code>systemd-analyze security</code> score <code>1.4 OK</code>.</li>
+            <li><strong>Verified Quality Gate:</strong> Automated <code>ruff</code>, <code>mypy</code>, <code>bandit</code>, <code>semgrep</code>, 17 unit/integration tests, and 1000-request concurrent TCP stress benchmark (820+ RPS, zero 5xx).</li>
+          </ul>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn sm green" data-action="audit-self-portal">Run Live Self-Audit (low-level-labs.org)</button>
+          <a class="btn sm primary" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">View Source on GitHub &nearr;</a>
+        </div>
+        <button class="btn sm" data-action="close-arch-modal">Close (Esc)</button>
+      </div>
+    </div>
   </div>
 
   <!-- CVE Purple Team Dossier Modal -->
@@ -836,6 +1003,7 @@
       checkFilter: 'all',
       patchStack: 'nginx',
       showBadgeSnippet: false,
+      whatIfFixes: {},
       recentScans: [],
       domainHistory: [],
       verifyInfo: null,
@@ -968,6 +1136,61 @@
         ? `<button class="btn green sm" data-action="authorize-local-scope" data-arg="${escapeHtml(err.target)}">Authorize ${escapeHtml(err.target)} in scope.txt &amp; Scan</button>`
         : '';
       wrap.innerHTML = `<div class="alert err"><span>${escapeHtml(err.message)}</span>${authBtn}</div>`;
+    }
+
+    function scoreToGrade(score) {
+      if (score >= 95) return 'A+';
+      if (score >= 88) return 'A';
+      if (score >= 80) return 'B+';
+      if (score >= 70) return 'B';
+      if (score >= 58) return 'C';
+      if (score >= 42) return 'D';
+      return 'F';
+    }
+
+    function openArchModal() {
+      document.getElementById('archModal').classList.add('open');
+    }
+
+    function closeArchModal() {
+      document.getElementById('archModal').classList.remove('open');
+    }
+
+    function downloadClientMarkdown(s) {
+      if (!s) return;
+      const checks = Array.isArray(s.checks) ? s.checks : [];
+      const issues = checks.filter(c => c.status !== 'pass');
+      const cves = (s.cve_intel && Array.isArray(s.cve_intel.matches)) ? s.cve_intel.matches : [];
+      const stack = PATCH_STACKS.find(x => x.id === state.patchStack) || PATCH_STACKS[0];
+      const patch = (s.remediation && s.remediation[stack.id]) || s.hardening_snippet || '';
+      const md = [
+        `# ScopeScan Perimeter Security Audit Report — ${s.target}`,
+        '',
+        `- **Assessed By:** ScopeScan Engine v2.4 (by the 0utspoken)`,
+        `- **Scanned At:** ${s.scanned_at || new Date().toISOString()}`,
+        `- **Overall Grade:** **${s.grade} (${s.security_score}/100)**`,
+        `- **Pinned IP(s):** ${(s.addresses || []).join(', ') || 'n/a'}`,
+        `- **Edge / Server:** ${s.server || '(hidden)'} | **CDN:** ${s.cdn_detected || 'Direct Origin'}`,
+        `- **Summary:** ${(s.summary && s.summary.passed) || 0} passed, ${(s.summary && s.summary.issues) || 0} issue(s)`,
+        '',
+        '## Prioritized Findings',
+        ...(issues.length
+          ? issues.map((c, idx) => `${idx + 1}. **[${String(c.severity || 'info').toUpperCase()}] ${c.title}** (${c.delta} pts)\n   - Evidence: ${c.evidence}\n   - Standard: ${c.reference}`)
+          : ['No perimeter posture issues detected in passive checks.']),
+        '',
+        '## Adaptive CVE & CISA KEV Correlation',
+        ...(cves.length
+          ? cves.map(m => `- **${m.cve_id}** — ${m.title} (Fit ${m.relevance_score ?? 50}%${m.is_kev ? ', CISA KEV' : ''}, CVSS ${Number(m.cvss || 0).toFixed(1)})\n  - Note: ${m.match_note}\n  - Fixed: ${m.fixed_version || 'Vendor advisory'}`)
+          : ['No matching CVEs detected for passive stack fingerprints.']),
+        '',
+        `## Recommended Hardening Patch (${stack.label})`,
+        '```',
+        patch.trim(),
+        '```',
+        ''
+      ].join('\n');
+      downloadTextFile(`scopescan-report-${s.target}.md`, md, 'text/markdown;charset=utf-8');
+      showToast('Downloaded executive Markdown report');
     }
 
     function renderLiveResults() {
@@ -1109,6 +1332,44 @@
         `
         : '';
 
+      const fixableChecks = checks.filter(c => c.status !== 'pass' && Number(c.delta || 0) < 0);
+      const selectedFixGain = fixableChecks.reduce((acc, c) => acc + (state.whatIfFixes[c.id] ? Math.abs(Number(c.delta || 0)) : 0), 0);
+      const projectedScore = Math.min(100, Number(s.security_score || 0) + selectedFixGain);
+      const projectedGrade = scoreToGrade(projectedScore);
+      const whatIfHtml = fixableChecks.length
+        ? `
+          <div class="roi-card">
+            <div class="roi-head">
+              <div>
+                <div class="section-title" style="margin-bottom:2px;color:#86efac;">
+                  <span>Interactive What-If Patch ROI Simulator</span>
+                </div>
+                <div style="font-size:0.78rem;color:var(--muted);">
+                  Toggle recommended remediations below to preview projected security grade improvement before deploying changes.
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <div class="roi-score-jump">
+                  <span class="badge ${s.security_score >= 85 ? 'green' : s.security_score >= 55 ? 'amber' : 'red'}">${escapeHtml(s.grade)} (${s.security_score})</span>
+                  <span>&rarr;</span>
+                  <span class="badge ${projectedScore >= 85 ? 'green' : projectedScore >= 55 ? 'amber' : 'red'}">${escapeHtml(projectedGrade)} (${projectedScore}/100)</span>
+                  ${selectedFixGain > 0 ? `<span style="color:#86efac;font-size:0.76rem;">+${selectedFixGain} pts</span>` : ''}
+                </div>
+                <button class="btn sm green" data-action="whatif-all">Simulate All Fixes</button>
+                ${selectedFixGain > 0 ? '<button class="btn sm" data-action="whatif-reset">Reset</button>' : ''}
+              </div>
+            </div>
+            <div class="mod-chips" style="margin-top:4px;">
+              ${fixableChecks.map(c => {
+                const on = !!state.whatIfFixes[c.id];
+                const gain = Math.abs(Number(c.delta || 0));
+                return `<button class="roi-chip ${on ? 'on' : ''}" data-action="toggle-whatif" data-arg="${escapeHtml(c.id)}">${on ? '✓ ' : '+ '}${escapeHtml(c.title)} (+${gain} pts)</button>`;
+              }).join('')}
+            </div>
+          </div>
+        `
+        : '';
+
       wrap.innerHTML = `
         <div class="result-hero">
           <div class="grade-card">
@@ -1152,6 +1413,7 @@
 
             <div class="action-strip">
               <button class="btn sm primary" data-action="copy-permalink">Copy Permalink</button>
+              <button class="btn sm green" data-action="download-client-md">Client Report (.md)</button>
               <button class="btn sm" data-action="toggle-badge-box">Embed SVG Badge</button>
               ${sarifHref ? `<a class="btn sm" href="${escapeHtml(sarifHref)}" download>Download SARIF 2.1.0</a>` : ''}
               <button class="btn sm" data-action="download-json">Download JSON</button>
@@ -1163,6 +1425,7 @@
           </div>
         </div>
 
+        ${whatIfHtml}
         ${cveCardHtml}
 
         <div class="grid-2">
@@ -1210,7 +1473,7 @@
         histWrap.innerHTML = '<div style="color:var(--muted);">No saved history for this domain yet.</div>';
       } else {
         histWrap.innerHTML = `
-          <table class="tbl">
+          <div class="tbl-wrap"><table class="tbl">
             <thead><tr><th>Timestamp (UTC)</th><th>Grade</th><th>Score</th><th>Server</th><th></th></tr></thead>
             <tbody>
               ${state.domainHistory.map((row, idx) => {
@@ -1230,7 +1493,7 @@
                 `;
               }).join('')}
             </tbody>
-          </table>
+          </table></div>
         `;
       }
 
@@ -1239,7 +1502,7 @@
         recWrap.innerHTML = '<div style="color:var(--muted);">No session audits yet. Your scans stay private to this browser and are not listed publicly.</div>';
       } else {
         recWrap.innerHTML = `
-          <table class="tbl">
+          <div class="tbl-wrap"><table class="tbl">
             <thead><tr><th>Domain</th><th>Grade</th><th>Score</th><th>Server</th><th></th></tr></thead>
             <tbody>
               ${state.recentScans.map(row => `
@@ -1252,7 +1515,7 @@
                 </tr>
               `).join('')}
             </tbody>
-          </table>
+          </table></div>
         `;
       }
     }
@@ -2145,6 +2408,7 @@ Content: ${escapeHtml(v.token)}</div>
       state.domain = sanitizeDomain(doc.target || state.domain);
       state.scanError = null;
       state.showBadgeSnippet = false;
+      state.whatIfFixes = {};
       const cveCount = (doc.cve_intel && doc.cve_intel.counts && doc.cve_intel.counts.total) || 0;
       state.cveScopeMode = cveCount > 0 ? 'matched' : 'all';
       document.getElementById('domainInput').value = state.domain;
@@ -2308,9 +2572,39 @@ Content: ${escapeHtml(v.token)}</div>
       const arg = target.dataset.arg || '';
       if (action === 'noop') return;
       if (action === 'backdrop-close' && event.target !== target) return;
+      if (action === 'backdrop-close') {
+        closeCveDossier();
+        closeArchModal();
+        return;
+      }
 
       if (action === 'set-view') {
         setView(arg);
+      } else if (action === 'open-arch-modal') {
+        openArchModal();
+      } else if (action === 'close-arch-modal') {
+        closeArchModal();
+      } else if (action === 'audit-self-portal') {
+        closeArchModal();
+        setView('audit');
+        const selfHost = (window.location.hostname && window.location.hostname !== '127.0.0.1' && window.location.hostname !== 'localhost')
+          ? window.location.hostname
+          : 'low-level-labs.org';
+        document.getElementById('domainInput').value = selfHost;
+        runLiveScan(false);
+      } else if (action === 'download-client-md' && state.currentScan) {
+        downloadClientMarkdown(state.currentScan);
+      } else if (action === 'toggle-whatif' && arg) {
+        state.whatIfFixes[arg] = !state.whatIfFixes[arg];
+        renderLiveResults();
+      } else if (action === 'whatif-all' && state.currentScan) {
+        (state.currentScan.checks || []).forEach(c => {
+          if (c.status !== 'pass' && Number(c.delta || 0) < 0) state.whatIfFixes[c.id] = true;
+        });
+        renderLiveResults();
+      } else if (action === 'whatif-reset') {
+        state.whatIfFixes = {};
+        renderLiveResults();
       } else if (action === 'print-pdf') {
         window.print();
       } else if (action === 'toggle-mod') {
@@ -2520,7 +2814,10 @@ Content: ${escapeHtml(v.token)}</div>
     });
 
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') closeCveDossier();
+      if (event.key === 'Escape') {
+        closeCveDossier();
+        closeArchModal();
+      }
     });
 
     // Boot

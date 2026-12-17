@@ -93,6 +93,11 @@ class FrontendIntegrityTests(unittest.TestCase):
             "cveDossierModal",
             "openCveDossier",
             "cveScopeMode",
+            "whatIfFixes",
+            "archModal",
+            "downloadClientMarkdown",
+            "the 0utspoken",
+            "tbl-wrap",
         ):
             self.assertIn(marker, html)
 
