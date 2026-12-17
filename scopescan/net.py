@@ -35,7 +35,52 @@ _MAX_RESPONSE_HEADERS = 128
 _MAX_HEADER_VALUE_LEN = 4096
 _MAX_COOKIES = 32
 
-USER_AGENT = "ScopeScan-Engine/2.5 (+https://github.com/m4rba4s/scope-scan)"
+USER_AGENT = "ScopeScan-Audit/2.5 (+https://low-level-labs.org/abuse)"
+
+_BLOCKED_SAAS_SUFFIXES: tuple[str, ...] = (
+    ".gov",
+    ".mil",
+    ".gov.uk",
+    ".gov.sk",
+    ".gov.cz",
+    ".gov.au",
+    ".gov.ca",
+    ".gouv.fr",
+    ".int",
+    ".arpa",
+    ".local",
+    ".internal",
+    ".onion",
+)
+
+
+def check_optout_blocklist(domain: str, *, optout_path: Path | None = None) -> tuple[bool, str]:
+    """Refuse sensitive government/military/reserved TLDs and operator opt-out entries."""
+    lower = domain.strip().lower().rstrip(".")
+    for suffix in _BLOCKED_SAAS_SUFFIXES:
+        if lower == suffix.lstrip(".") or lower.endswith(suffix):
+            return (
+                True,
+                f"Target {domain!r} matches restricted public-SaaS suffix '{suffix}' (policy blocklist).",
+            )
+    if optout_path is not None and optout_path.is_file():
+        try:
+            lines = optout_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            lines = []
+        for raw in lines:
+            entry = raw.split("#", 1)[0].strip().lower().rstrip(".")
+            if not entry:
+                continue
+            if entry.startswith("*."):
+                entry = entry[1:]
+            if entry.startswith("."):
+                bare = entry[1:]
+                if lower == bare or lower.endswith(entry):
+                    return True, f"Target {domain!r} is opted out from automated scanning."
+            elif lower == entry or lower.endswith(f".{entry}"):
+                return True, f"Target {domain!r} is opted out from automated scanning."
+    return False, ""
 
 
 class ScopeError(ValueError):

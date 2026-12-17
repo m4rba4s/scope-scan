@@ -141,8 +141,9 @@ class Storage:
         limit_per_min: int,
         target_cooldown_sec: int,
         bypass_target_cooldown: bool = False,
+        max_target_per_hour: int = 0,
     ) -> tuple[bool, str]:
-        """Atomically enforce per-IP sliding-window and per-target cooldown across all workers."""
+        """Atomically enforce per-IP sliding-window, per-target cooldown, and hourly target cap."""
         now = time.time()
         cutoff = now - 60.0
         with self._write_lock:
@@ -172,6 +173,18 @@ class Storage:
                         if wait_left > 0:
                             conn.execute("COMMIT")
                             return False, f"Target cooldown active for {target}; retry in {wait_left}s."
+
+                if not bypass_target_cooldown and max_target_per_hour > 0:
+                    hr_row = conn.execute(
+                        "SELECT COUNT(*) AS cnt FROM scans WHERE target = ? AND created_ts >= ?",
+                        (target, now - 3600.0),
+                    ).fetchone()
+                    if hr_row is not None and int(hr_row["cnt"]) >= max_target_per_hour:
+                        conn.execute("COMMIT")
+                        return (
+                            False,
+                            f"Hourly live-scan cap reached for {target} ({max_target_per_hour}/hour). Cached results remain available.",
+                        )
 
                 conn.execute(
                     "INSERT INTO rate_events (client_ip, created_ts) VALUES (?, ?)",

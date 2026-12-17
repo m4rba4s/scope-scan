@@ -684,12 +684,46 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertIn(b"connect-src 'self'", body)
         self.assertIn(b"script-src 'sha256-", body)
 
-        # RFC 9116 /.well-known/security.txt
+        # RFC 9116 /.well-known/security.txt & /abuse opt-out policy
         st_sec, sec_hdrs, raw_sec = _wsgi_call(self.app, "GET", "/.well-known/security.txt")
         self.assertEqual(st_sec, 200)
         self.assertIn("text/plain", sec_hdrs.get("content-type", ""))
         self.assertIn(b"Contact:", raw_sec)
         self.assertIn(b"Expires:", raw_sec)
+
+        st_abuse, _, raw_abuse = _wsgi_call(self.app, "GET", "/abuse")
+        self.assertEqual(st_abuse, 200)
+        self.assertIn(b"ScopeScan-Audit/2.5", raw_abuse)
+
+        # Anti-abuse: restricted TLD (.gov) and custom optout.txt blocked with 403 in SaaS mode
+        st_gov, _, raw_gov = _wsgi_call(
+            self.app,
+            "POST",
+            "/api/scan",
+            body=json.dumps({"domain": "agency.gov"}).encode("utf-8"),
+        )
+        self.assertEqual(st_gov, 403)
+        self.assertTrue(json.loads(raw_gov)["opted_out"])
+
+        (self.root / "optout.txt").write_text("do-not-scan.example\n", encoding="utf-8")
+        st_opt, _, raw_opt = _wsgi_call(
+            self.app,
+            "POST",
+            "/api/scan",
+            body=json.dumps({"domain": "sub.do-not-scan.example"}).encode("utf-8"),
+        )
+        self.assertEqual(st_opt, 403)
+        self.assertTrue(json.loads(raw_opt)["opted_out"])
+
+        # Anti-spoofing: non-loopback peer CANNOT spoof CF-Connecting-IP
+        self.assertEqual(
+            self.app._client_ip({"REMOTE_ADDR": "203.0.113.9", "HTTP_CF_CONNECTING_IP": "198.51.100.7"}),
+            "203.0.113.9",
+        )
+        self.assertEqual(
+            self.app._client_ip({"REMOTE_ADDR": "127.0.0.1", "HTTP_CF_CONNECTING_IP": "198.51.100.7"}),
+            "198.51.100.7",
+        )
 
         # HEAD support for uptime monitors / Cloudflare health checks
         head_st, head_hdrs, head_body = _wsgi_call(self.app, "HEAD", "/api/health")
@@ -956,6 +990,19 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         # 4th request hitting a DIFFERENT worker MUST still be rejected!
         ok_b, _ = worker_b.check_rate_limit("198.51.100.9", "d4.example", limit_per_min=3, target_cooldown_sec=0)
         self.assertFalse(ok_b)
+
+        # Distributed multi-IP hourly target cap prevents L7 flood amplification against a single target
+        worker_a.save_scan(self._fake_scan_result("flood.example"))
+        worker_a.save_scan(self._fake_scan_result("flood.example"))
+        ok_cap, cap_msg = worker_b.check_rate_limit(
+            "198.51.100.88",
+            "flood.example",
+            limit_per_min=20,
+            target_cooldown_sec=0,
+            max_target_per_hour=2,
+        )
+        self.assertFalse(ok_cap)
+        self.assertIn("Hourly live-scan cap", cap_msg)
 
         # Unhandled exception returns sanitized 500 JSON (never leaks traceback)
         with patch.object(self.app.storage, "get_stats", side_effect=RuntimeError("secret_db_detail")):

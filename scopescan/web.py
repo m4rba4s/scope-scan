@@ -25,7 +25,13 @@ from .badge import render_grade_badge
 from .config import AppConfig
 from .cve_db import build_cve_dossier, ensure_seeded, match_target_cves, sync_cisa_kev
 from .engine import ALL_MODULES, export_sarif, run_passive_audit
-from .net import Scope, ScopeError, add_domain_to_scope, normalize_domain
+from .net import (
+    Scope,
+    ScopeError,
+    add_domain_to_scope,
+    check_optout_blocklist,
+    normalize_domain,
+)
 from .ownership import run_verified_config_audit, verify_domain_ownership
 from .purple import generate_purple_pack
 from .storage import Storage
@@ -132,7 +138,13 @@ class ScopeScanWSGIApp:
         return raw.replace(offline_csp, meta_csp_str.encode("utf-8")), http_csp_str
 
     def _client_ip(self, environ: dict[str, Any]) -> str:
-        if self.config.trust_cf_proxy:
+        peer = str(environ.get("REMOTE_ADDR") or "127.0.0.1").strip()
+        peer_is_local = False
+        try:
+            peer_is_local = ipaddress.ip_address(peer).is_loopback
+        except ValueError:
+            peer_is_local = False
+        if self.config.trust_cf_proxy and peer_is_local:
             for hdr in ("HTTP_CF_CONNECTING_IP", "HTTP_X_FORWARDED_FOR"):
                 raw = str(environ.get(hdr) or "").split(",", 1)[0].strip()
                 if raw:
@@ -140,7 +152,7 @@ class ScopeScanWSGIApp:
                         return ipaddress.ip_address(raw).compressed
                     except ValueError:
                         continue
-        return str(environ.get("REMOTE_ADDR") or "127.0.0.1")
+        return peer or "127.0.0.1"
 
     def _security_headers(self, *, cache_control: str = "no-store", is_html: bool = False) -> list[tuple[str, str]]:
         headers = [
@@ -328,6 +340,34 @@ class ScopeScanWSGIApp:
                 "200 OK",
                 "text/html; charset=utf-8",
                 self._html_bytes,
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path == "/abuse":
+            base = self.config.public_base_url or "https://low-level-labs.org"
+            host_part = base.split("://", 1)[-1].split("/", 1)[0] or "low-level-labs.org"
+            abuse_txt = (
+                "ScopeScan Engine — Scanner Policy & Opt-Out\n"
+                "===========================================\n\n"
+                "User-Agent: ScopeScan-Audit/2.5 (+https://low-level-labs.org/abuse)\n"
+                "Nature of traffic: Strictly read-only, passive perimeter posture checks\n"
+                "(HTTP HEAD/GET /, TLS handshake, DNS TXT/CAA/MX, robots.txt, security.txt).\n"
+                "No brute-force, no fuzzing, no exploitation, no credential testing.\n\n"
+                "Rate & Abuse Guardrails:\n"
+                "- Per-client sliding-window rate limits\n"
+                "- Per-target cooldown and hourly live-scan caps\n"
+                "- Automatic exclusion of .gov/.mil/reserved namespaces and opt-out domains\n"
+                "- Active config probes strictly gated by cryptographic domain ownership proof\n\n"
+                f"Opt-Out / Abuse Contact: mailto:security@{host_part}\n"
+                "Include the domain(s) or CIDR to exclude and we will permanently add them to optout.txt.\n"
+            ).encode()
+            return self._respond(
+                start_response,
+                "200 OK",
+                "text/plain; charset=utf-8",
+                abuse_txt,
+                cache_control="public, max-age=3600",
                 head_only=head_only,
                 req_id=req_id,
             )
@@ -751,6 +791,18 @@ class ScopeScanWSGIApp:
         except (TypeError, ValueError):
             timeout_val = self.config.default_timeout_sec
 
+        # Enforce opt-out & restricted TLD blocklist in public SaaS mode
+        if self.config.mode != "local":
+            optout_path = self.config.db_path.parent / "optout.txt"
+            blocked, reason = check_optout_blocklist(target, optout_path=optout_path)
+            if blocked:
+                return self._json(
+                    start_response,
+                    "403 Forbidden",
+                    {"error": reason, "opted_out": True},
+                    req_id=req_id,
+                )
+
         # Enforce local scope before cache/network when running in local scope mode
         scope: Scope | None = None
         if self.config.mode == "local":
@@ -773,13 +825,14 @@ class ScopeScanWSGIApp:
             if cached is not None:
                 return self._json(start_response, "200 OK", self._attach_urls(cached), req_id=req_id)
 
-        # Rate limit live outbound scans
+        # Rate limit live outbound scans (per-IP, per-target cooldown, and global hourly cap)
         ok, rl_msg = self.storage.check_rate_limit(
             client_ip,
             target,
             limit_per_min=self.config.rate_limit_per_min,
             target_cooldown_sec=self.config.target_cooldown_sec,
             bypass_target_cooldown=(self.config.mode == "local"),
+            max_target_per_hour=(6 if self.config.mode != "local" and self.config.target_cooldown_sec > 0 else 0),
         )
         if not ok:
             return self._json(start_response, "429 Too Many Requests", {"error": rl_msg}, req_id=req_id)
