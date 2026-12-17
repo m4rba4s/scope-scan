@@ -1199,6 +1199,21 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertFalse(any(s >= 500 for s in statuses), f"Found 5xx errors under load: {statuses}")
         self.assertEqual(self.app.storage.check_integrity(), "ok")
 
+    def test_ui_csp_and_labs_integration(self) -> None:
+        st, hdrs, raw = _wsgi_call(self.app, "GET", "/")
+        self.assertEqual(st, 200)
+        csp = hdrs.get("content-security-policy", "")
+        self.assertIn("script-src 'sha256-", csp)
+        self.assertIn("style-src 'sha256-", csp)
+        self.assertNotIn("script-src 'unsafe-inline'", csp)
+        html = raw.decode("utf-8")
+        self.assertIn('id="labsShowcase"', html)
+        self.assertIn('href="/labs/aslr/"', html)
+        self.assertIn('href="/labs/kaslr/"', html)
+        self.assertIn("readLabProgress()", html)
+        for forbidden_attr in ("onclick=", "onerror=", "onload="):
+            self.assertNotIn(forbidden_attr, html)
+
 
 if __name__ == "__main__":
     unittest.main()
