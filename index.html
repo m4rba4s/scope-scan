@@ -4,6 +4,21 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <meta name="theme-color" content="#060a10" />
+  <meta name="description" content="Real-time web perimeter posture audit, raw TLS/JA4S &amp; ML-KEM wire inspector, CISA KEV CVE triage, and interactive ASLR/KASLR security labs by the 0utspoken." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Low-Level Labs" />
+  <meta property="og:title" content="ScopeScan Engine &amp; Low-Level Security Labs" />
+  <meta property="og:description" content="Zero-dep Python stdlib perimeter audit engine, TLS/JA4S + ML-KEM wire inspector, CISA KEV CVE triage, and browser-sandboxed ASLR/KASLR training labs." />
+  <meta property="og:url" content="https://low-level-labs.org/" />
+  <meta property="og:image" content="https://low-level-labs.org/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="ScopeScan Engine &amp; Low-Level Security Labs" />
+  <meta name="twitter:description" content="Real-time perimeter audit, raw TLS/JA4S &amp; ML-KEM wire telemetry, and ASLR/KASLR labs." />
+  <meta name="twitter:image" content="https://low-level-labs.org/og-card.png" />
   <title>ScopeScan Engine — Real-Time Web Perimeter &amp; Hardening SaaS</title>
   <style>
     :root {
@@ -53,6 +68,121 @@
       max-width: 1380px;
       margin: 0 auto;
       padding: 18px 20px 56px;
+    }
+
+    /* Unified Suite Bar */
+    .suite-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 6px 14px;
+      margin-bottom: 10px;
+      background: rgba(9, 14, 24, 0.92);
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      font-family: var(--mono);
+      font-size: 0.71rem;
+      color: var(--muted);
+    }
+    .suite-links { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .suite-link {
+      color: var(--muted);
+      text-decoration: none;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      transition: all 0.14s ease;
+    }
+    .suite-link:hover { color: var(--text); border-color: var(--border); background: rgba(255, 255, 255, 0.03); }
+    .suite-link.active {
+      color: #e0f2fe;
+      border-color: rgba(56, 189, 248, 0.5);
+      background: rgba(56, 189, 248, 0.14);
+      font-weight: 700;
+    }
+
+    /* Radial Score Gauge & History Sparkline */
+    .gauge-wrap {
+      position: relative;
+      width: 116px;
+      height: 116px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 8px;
+    }
+    .gauge-svg { transform: rotate(-90deg); width: 116px; height: 116px; }
+    .gauge-track { fill: none; stroke: #111b2d; stroke-width: 8; }
+    .gauge-arc { fill: none; stroke-width: 8; stroke-linecap: round; transition: stroke-dashoffset 0.55s ease; }
+    .gauge-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .gauge-grade { font-family: var(--mono); font-size: 2.1rem; font-weight: 900; line-height: 1; }
+    .gauge-score { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+
+    .spark-wrap {
+      background: #070b13;
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+    }
+    .spark-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 0.69rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    /* Live Scan Pipeline Stepper */
+    .scan-progress {
+      margin-top: 10px;
+      padding: 9px 12px;
+      background: rgba(8, 13, 22, 0.9);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 0.71rem;
+    }
+    .stage-pill {
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-soft);
+      color: var(--muted);
+      background: #060a10;
+    }
+    .stage-pill.done { border-color: rgba(34, 197, 94, 0.45); color: #86efac; background: rgba(34, 197, 94, 0.1); }
+    .stage-pill.active { border-color: rgba(56, 189, 248, 0.7); color: #e0f2fe; background: rgba(56, 189, 248, 0.18); }
+
+    .kbd-wrap { position: relative; flex: 1; min-width: 240px; display: flex; }
+    .kbd-wrap .text-input { width: 100%; padding-right: 34px; }
+    .kbd-hint {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--muted);
+      background: #0f1623;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 6px;
+      pointer-events: none;
     }
 
     /* Top Header */
@@ -777,6 +907,8 @@
       }
       .hero-scan, .card { padding: 14px; }
       .scan-bar { flex-direction: column; align-items: stretch; gap: 8px; }
+      .kbd-wrap { width: 100%; min-width: 0; }
+      .kbd-hint { display: none; }
       .scan-bar .text-input { width: 100%; min-width: 0; font-size: 16px; min-height: 44px; }
       .scan-bar .btn { width: 100%; justify-content: center; min-height: 42px; }
       .action-strip .btn { flex: 1 1 auto; justify-content: center; }
@@ -788,6 +920,15 @@
       .modal-panel { max-height: 94vh; padding: 14px; border-radius: 12px; }
       .toast { left: 10px; right: 10px; bottom: 12px; text-align: center; }
       .site-footer { flex-direction: column; align-items: flex-start; padding: 12px 14px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
     }
 
     @media print {
@@ -805,6 +946,16 @@
 </head>
 <body>
   <div class="app">
+    <div class="suite-bar" role="navigation" aria-label="Low-Level Labs Suite">
+      <span>LOW-LEVEL-LABS.ORG</span>
+      <div class="suite-links">
+        <span class="suite-link active">&bull; ScopeScan Engine</span>
+        <a class="suite-link" href="/labs/aslr/">ASLR Lab</a>
+        <a class="suite-link" href="/labs/kaslr/">KASLR Lab</a>
+      </div>
+      <span>engineered by <strong style="color:var(--text);">the 0utspoken</strong></span>
+    </div>
+
     <header class="topbar">
       <div class="brand">
         <div class="brand-icon">SC</div>
@@ -842,10 +993,14 @@
           Enter any public domain to run real parallel HTTP/HTTPS, TLS crypto, cookie/CORS, DNS email, and web hygiene checks with transparent A+&ndash;F grading and tailored patches.
         </div>
         <div class="scan-bar">
-          <input class="text-input" id="domainInput" type="text" placeholder="Enter domain (e.g. example.com, cloudflare.com)" maxlength="180" />
+          <div class="kbd-wrap">
+            <input class="text-input" id="domainInput" type="text" placeholder="Enter domain (e.g. example.com, cloudflare.com)" maxlength="180" />
+            <span class="kbd-hint" title="Press / to focus">/</span>
+          </div>
           <button class="btn primary" id="btnRunScan" data-action="run-scan">Run Live Audit</button>
           <button class="btn" id="btnForceScan" data-action="run-scan-force" title="Bypass 5-minute result cache">Fresh Re-Scan</button>
         </div>
+        <div id="scanProgressWrap"></div>
         <div class="mod-chips" style="margin-top:9px;">
           <span style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);">Quick demo:</span>
           <button class="chip" data-action="quick-scan" data-arg="low-level-labs.org">low-level-labs.org</button>
@@ -1137,8 +1292,8 @@
           <ul style="margin:6px 0 0 18px;font-size:0.79rem;color:#cbd5e1;display:grid;gap:4px;">
             <li><strong>SSRF &amp; DNS-Rebinding Guard:</strong> Single-resolve public-routable IP validation blocking RFC1918, loopback, CGNAT, NAT64, and cloud metadata (<code>169.254.169.254</code>), pinning HTTP &amp; TLS sockets directly to the validated IP.</li>
             <li><strong>Zero-Leak SaaS OPSEC:</strong> Cross-tenant feeds (<code>/api/scans</code>, <code>/api/history</code>) and verification tokens are locked down in public SaaS mode; session history stays strictly in your browser.</li>
-            <li><strong>Hardened Host &amp; Headers:</strong> SHA-256 hash-locked <code>script-src</code> CSP, <code>HSTS preload</code>, <code>X-Frame-Options: DENY</code>, <code>COOP/CORP</code>, RFC 9116 <code>security.txt</code>, and <code>systemd-analyze security</code> score <code>1.4 OK</code>.</li>
-            <li><strong>Verified Quality Gate:</strong> Automated <code>ruff</code>, <code>mypy</code>, <code>bandit</code>, <code>semgrep</code>, 20 unit/integration tests, and 1000-request concurrent TCP stress benchmark (820+ RPS, zero 5xx).</li>
+            <li><strong>Hardened Host &amp; Headers:</strong> SHA-256 hash-locked <code>script-src</code> CSP, <code>HSTS preload</code>, <code>X-Frame-Options: DENY</code>, <code>COOP/CORP</code>, RFC 9116 <code>security.txt</code>, unprivileged <code>scopescan</code> user with <code>ProtectHome=yes</code>, cgroup resource caps, and Nginx <code>limit_req</code>.</li>
+            <li><strong>Verified Quality Gate:</strong> Automated <code>ruff</code>, <code>mypy</code>, <code>bandit</code>, <code>semgrep</code>, 21 unit/integration tests, and 1000-request concurrent TCP stress benchmark (820+ RPS, zero 5xx).</li>
           </ul>
         </div>
       </div>
@@ -1786,13 +1941,23 @@
         `
         : '';
 
+      const circumference = 301.59;
+      const clampedScore = Math.max(0, Math.min(100, Number(s.security_score || 0)));
+      const offset = (circumference * (1 - clampedScore / 100)).toFixed(1);
+      const gaugeColor = gradeColor(clampedScore);
+
       wrap.innerHTML = `
         <div class="result-hero">
           <div class="grade-card">
-            <div class="grade-letter ${gradeClass(s.grade)}">${escapeHtml(s.grade)}</div>
-            <div style="font-family:var(--mono);font-size:1.1rem;font-weight:800;">${s.security_score} / 100</div>
-            <div class="score-bar">
-              <div class="score-fill" style="width:${s.security_score}%;background:${gradeColor(s.security_score)};"></div>
+            <div class="gauge-wrap">
+              <svg class="gauge-svg" viewBox="0 0 116 116" aria-hidden="true">
+                <circle class="gauge-track" cx="58" cy="58" r="48"></circle>
+                <circle class="gauge-arc" cx="58" cy="58" r="48" stroke="${gaugeColor}" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}"></circle>
+              </svg>
+              <div class="gauge-center">
+                <div class="gauge-grade" style="color:${gaugeColor};">${escapeHtml(s.grade)}</div>
+                <div class="gauge-score">${clampedScore} / 100</div>
+              </div>
             </div>
             <div style="font-size:0.75rem;color:var(--muted);">
               ${(s.summary && s.summary.passed) || 0} passed &bull; ${(s.summary && s.summary.issues) || 0} issue(s)
@@ -1885,6 +2050,42 @@
       `;
     }
 
+    function renderHistorySparkline(rows) {
+      if (!Array.isArray(rows) || rows.length < 2) return '';
+      const ptsChrono = [...rows].reverse().slice(-12);
+      const w = 320;
+      const h = 56;
+      const pad = 6;
+      const stepX = ptsChrono.length > 1 ? (w - pad * 2) / (ptsChrono.length - 1) : 0;
+      const coords = ptsChrono.map((r, i) => {
+        const sc = Math.max(0, Math.min(100, Number(r.security_score || 0)));
+        const x = (pad + i * stepX).toFixed(1);
+        const y = (h - pad - (sc / 100) * (h - pad * 2)).toFixed(1);
+        return { x, y, sc };
+      });
+      const polyPts = coords.map(c => `${c.x},${c.y}`).join(' ');
+      const firstSc = coords[0].sc;
+      const lastSc = coords[coords.length - 1].sc;
+      const net = lastSc - firstSc;
+      const stroke = gradeColor(lastSc);
+      const netLabel = net > 0 ? `+${net} pts` : `${net} pts`;
+      const netCls = net > 0 ? 'green' : net < 0 ? 'red' : 'muted';
+      const dots = coords.map(c => `<circle cx="${c.x}" cy="${c.y}" r="2.8" fill="${stroke}"></circle>`).join('');
+      return `
+        <div class="spark-wrap">
+          <div class="spark-head">
+            <span>Regression Trend (${ptsChrono.length} runs: ${firstSc} &rarr; ${lastSc})</span>
+            <span class="badge ${netCls}">${netLabel}</span>
+          </div>
+          <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:56px;display:block;" aria-label="Score regression trend">
+            <line x1="0" y1="${h - pad}" x2="${w}" y2="${h - pad}" stroke="#1a2538" stroke-width="1"></line>
+            <polyline fill="none" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${polyPts}"></polyline>
+            ${dots}
+          </svg>
+        </div>
+      `;
+    }
+
     function renderHistoryAndRecent() {
       const histWrap = document.getElementById('domainHistoryWrap');
       document.getElementById('historyDomainLbl').textContent = state.currentScan ? state.currentScan.target : 'select a domain';
@@ -1892,6 +2093,7 @@
         histWrap.innerHTML = '<div style="color:var(--muted);">No saved history for this domain yet.</div>';
       } else {
         histWrap.innerHTML = `
+          ${renderHistorySparkline(state.domainHistory)}
           <div class="tbl-wrap"><table class="tbl">
             <thead><tr><th>Timestamp (UTC)</th><th>Grade</th><th>Score</th><th>Server</th><th></th></tr></thead>
             <tbody>
@@ -2845,6 +3047,34 @@ Content: ${escapeHtml(v.token)}</div>
       loadHealth();
     }
 
+    const SCAN_STAGES = [
+      'DNS Resolve',
+      'IP Pin (SSRF)',
+      'TLS / JA4S & PQC',
+      'HTTP/2 & TCP_INFO',
+      'OWASP Headers',
+      'CVE / KEV Match'
+    ];
+
+    function renderScanPipeline(activeIdx) {
+      const wrap = document.getElementById('scanProgressWrap');
+      if (!wrap) return;
+      if (!state.scanning) {
+        wrap.innerHTML = '';
+        return;
+      }
+      wrap.innerHTML = `
+        <div class="scan-progress" aria-live="polite">
+          <span style="color:var(--accent);font-weight:700;">LIVE PIPELINE:</span>
+          ${SCAN_STAGES.map((label, idx) => {
+            const cls = idx < activeIdx ? 'done' : idx === activeIdx ? 'active' : '';
+            const prefix = idx < activeIdx ? '✓ ' : idx === activeIdx ? '● ' : '';
+            return `<span class="stage-pill ${cls}">${prefix}${escapeHtml(label)}</span>`;
+          }).join('')}
+        </div>
+      `;
+    }
+
     async function runLiveScan(force = false) {
       const raw = document.getElementById('domainInput').value.trim();
       if (!raw) {
@@ -2853,8 +3083,16 @@ Content: ${escapeHtml(v.token)}</div>
       }
       state.scanning = true;
       state.scanError = null;
+      let stageIdx = 0;
       renderHeaderAndChips();
       renderScanError();
+      renderScanPipeline(stageIdx);
+      const stageTimer = setInterval(() => {
+        if (stageIdx < SCAN_STAGES.length - 1) {
+          stageIdx += 1;
+          renderScanPipeline(stageIdx);
+        }
+      }, 380);
 
       try {
         const selected = Object.keys(state.modules).filter(k => state.modules[k]);
@@ -2881,7 +3119,9 @@ Content: ${escapeHtml(v.token)}</div>
       } catch (_err) {
         state.scanError = { message: 'Backend API unreachable. Start the server via python3 server.py.' };
       } finally {
+        clearInterval(stageTimer);
         state.scanning = false;
+        renderScanPipeline(0);
         renderHeaderAndChips();
         renderScanError();
       }
@@ -3248,6 +3488,19 @@ Content: ${escapeHtml(v.token)}</div>
         closeCveDossier();
         closeArchModal();
         closeLabsModal();
+      } else if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const ae = document.activeElement;
+        const tag = ae ? ae.tagName : '';
+        const editing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ae && ae.isContentEditable);
+        if (!editing) {
+          event.preventDefault();
+          if (state.activeView !== 'audit') setView('audit');
+          const inp = document.getElementById('domainInput');
+          if (inp) {
+            inp.focus();
+            inp.select();
+          }
+        }
       }
     });
 

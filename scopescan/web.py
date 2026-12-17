@@ -106,6 +106,9 @@ class ScopeScanWSGIApp:
         self.storage = storage or Storage(config.db_path)
         ensure_seeded(self.storage)
         self._html_bytes, self._http_csp = self._load_html(config.ui_html_path)
+        assets_dir = config.ui_html_path.parent / "assets"
+        self._favicon_bytes = (assets_dir / "favicon.svg").read_bytes() if (assets_dir / "favicon.svg").is_file() else b""
+        self._og_png_bytes = (assets_dir / "og-card.png").read_bytes() if (assets_dir / "og-card.png").is_file() else b""
         self._outbound_sem = threading.BoundedSemaphore(_MAX_CONCURRENT_OUTBOUND_SCANS)
 
     @staticmethod
@@ -154,14 +157,20 @@ class ScopeScanWSGIApp:
                         continue
         return peer or "127.0.0.1"
 
-    def _security_headers(self, *, cache_control: str = "no-store", is_html: bool = False) -> list[tuple[str, str]]:
+    def _security_headers(
+        self,
+        *,
+        cache_control: str = "no-store",
+        is_html: bool = False,
+        corp: str = "same-origin",
+    ) -> list[tuple[str, str]]:
         headers = [
             ("X-Content-Type-Options", "nosniff"),
             ("X-Frame-Options", "DENY"),
             ("Referrer-Policy", "no-referrer"),
             ("Permissions-Policy", "geolocation=(), microphone=(), camera=()"),
             ("Cross-Origin-Opener-Policy", "same-origin"),
-            ("Cross-Origin-Resource-Policy", "same-origin"),
+            ("Cross-Origin-Resource-Policy", corp),
             ("Cache-Control", cache_control),
         ]
         if is_html:
@@ -177,6 +186,7 @@ class ScopeScanWSGIApp:
         *,
         extra_headers: list[tuple[str, str]] | None = None,
         cache_control: str = "no-store",
+        corp: str = "same-origin",
         head_only: bool = False,
         req_id: str = "",
     ) -> list[bytes]:
@@ -184,7 +194,7 @@ class ScopeScanWSGIApp:
         headers = [
             ("Content-Type", content_type),
             ("Content-Length", str(len(body))),
-            *self._security_headers(cache_control=cache_control, is_html=is_html),
+            *self._security_headers(cache_control=cache_control, is_html=is_html, corp=corp),
         ]
         if req_id:
             headers.append(("X-Request-Id", req_id))
@@ -340,6 +350,29 @@ class ScopeScanWSGIApp:
                 "200 OK",
                 "text/html; charset=utf-8",
                 self._html_bytes,
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path in {"/favicon.svg", "/favicon.ico"} and self._favicon_bytes:
+            return self._respond(
+                start_response,
+                "200 OK",
+                "image/svg+xml; charset=utf-8",
+                self._favicon_bytes,
+                cache_control="public, max-age=86400",
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path == "/og-card.png" and self._og_png_bytes:
+            return self._respond(
+                start_response,
+                "200 OK",
+                "image/png",
+                self._og_png_bytes,
+                cache_control="public, max-age=86400",
+                corp="cross-origin",
                 head_only=head_only,
                 req_id=req_id,
             )

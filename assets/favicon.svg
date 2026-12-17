@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ScopeScan">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1322"/>
+      <stop offset="100%" stop-color="#060a10"/>
+    </linearGradient>
+    <linearGradient id="edgeGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bgGrad)" stroke="url(#edgeGrad)" stroke-width="2.5"/>
+  <path d="M12 18 H52 M12 46 H52" stroke="#1e293b" stroke-width="1"/>
+  <rect x="10" y="10" width="44" height="44" rx="10" fill="none" stroke="rgba(56,189,248,0.18)" stroke-width="1"/>
+  <text x="32" y="40" text-anchor="middle" font-family="ui-monospace, Menlo, Consolas, monospace" font-weight="800" font-size="25" letter-spacing="-1" fill="#e0f2fe">SC</text>
+  <circle cx="50" cy="14" r="3" fill="#22c55e"/>
+</svg>

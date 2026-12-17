@@ -1214,6 +1214,36 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         for forbidden_attr in ("onclick=", "onerror=", "onload="):
             self.assertNotIn(forbidden_attr, html)
 
+    def test_brand_assets_and_og_headers(self) -> None:
+        st_svg, hdr_svg, raw_svg = _wsgi_call(self.app, "GET", "/favicon.svg")
+        self.assertEqual(st_svg, 200)
+        self.assertIn("image/svg+xml", hdr_svg.get("content-type", ""))
+        self.assertIn(b"<svg", raw_svg)
+
+        st_ico, _, raw_ico = _wsgi_call(self.app, "GET", "/favicon.ico")
+        self.assertEqual(st_ico, 200)
+        self.assertIn(b"<svg", raw_ico)
+
+        st_og, hdr_og, raw_og = _wsgi_call(self.app, "GET", "/og-card.png")
+        self.assertEqual(st_og, 200)
+        self.assertEqual(hdr_og.get("content-type"), "image/png")
+        self.assertEqual(hdr_og.get("cross-origin-resource-policy"), "cross-origin")
+        self.assertTrue(raw_og.startswith(b"\x89PNG\r\n\x1a\n"))
+
+        st_root, _, raw_root = _wsgi_call(self.app, "GET", "/")
+        self.assertEqual(st_root, 200)
+        html = raw_root.decode("utf-8")
+        for needle in (
+            "/favicon.svg",
+            'property="og:image"',
+            'class="suite-bar"',
+            "prefers-reduced-motion",
+            "gauge-arc",
+            "renderHistorySparkline",
+            "renderScanPipeline",
+        ):
+            self.assertIn(needle, html)
+
 
 if __name__ == "__main__":
     unittest.main()
