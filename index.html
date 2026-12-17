@@ -102,6 +102,28 @@
       background: rgba(56, 189, 248, 0.14);
       font-weight: 700;
     }
+    .suite-author-btn {
+      background: none;
+      border: 1px solid transparent;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 0.71rem;
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .suite-author-btn:hover {
+      color: var(--text);
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.1);
+    }
+    .suite-author-btn strong {
+      color: var(--text);
+      text-decoration: underline;
+      text-decoration-color: rgba(56, 189, 248, 0.55);
+      text-underline-offset: 2px;
+    }
 
     /* Radial Score Gauge & History Sparkline */
     .gauge-wrap {
@@ -953,7 +975,7 @@
         <a class="suite-link" href="/labs/aslr/">ASLR Lab</a>
         <a class="suite-link" href="/labs/kaslr/">KASLR Lab</a>
       </div>
-      <span>engineered by <strong style="color:var(--text);">the 0utspoken</strong></span>
+      <button type="button" class="suite-author-btn" data-action="open-contact-modal" title="Contact &amp; Author Profile">engineered by <strong>the 0utspoken</strong></button>
     </div>
 
     <header class="topbar">
@@ -1187,7 +1209,8 @@
         <button class="btn sm green" data-action="audit-self-portal">Audit This Portal</button>
         <button class="btn sm primary" data-action="open-labs-modal">Interactive Labs</button>
         <button class="btn sm" data-action="open-arch-modal">Architecture &amp; Proof</button>
-        <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub &nearr;</a>
+        <button class="btn sm" data-action="open-contact-modal">Contact</button>
+        <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
       </div>
     </footer>
   </div>
@@ -1303,6 +1326,67 @@
           <a class="btn sm primary" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">View Source on GitHub &nearr;</a>
         </div>
         <button class="btn sm" data-action="close-arch-modal">Close (Esc)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Author & Contact Modal (#contact) -->
+  <div class="modal-backdrop" id="contactModal" data-action="backdrop-close">
+    <div class="modal-panel" style="max-width:740px;">
+      <div class="modal-head">
+        <div>
+          <h2 style="font-size:1.08rem;font-weight:800;">the 0utspoken &mdash; Security Engineering &amp; Low-Level Systems</h2>
+          <div style="font-size:0.78rem;color:var(--muted);margin-top:2px;">
+            Purple Team Automation &bull; Linux Kernel &amp; Memory Exploitation Research &bull; Infrastructure Hardening
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <span class="badge green">Purple Team</span>
+          <span class="badge">Systems &amp; Kernel</span>
+          <span class="badge amber">Open to Roles / Consulting</span>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="dossier-step">
+          <strong>Direct Channels &amp; Identity</strong>
+          <div style="font-size:0.8rem;color:#cbd5e1;margin-top:6px;line-height:1.55;">
+            Building zero-dependency network telemetry tools, defensive hardening automation, and browser-sandboxed binary/kernel exploitation labs. Reach out for security engineering roles, architecture audits, or vulnerability disclosure:
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+            <a class="btn sm primary" href="mailto:security@low-level-labs.org">Email: security@low-level-labs.org</a>
+            <button class="btn sm" type="button" data-action="copy-contact-email">Copy Email</button>
+            <a class="btn sm" href="https://github.com/m4rba4s" target="_blank" rel="noopener noreferrer">GitHub (@m4rba4s) ↗</a>
+            <a class="btn sm" href="/.well-known/security.txt" target="_blank" rel="noopener noreferrer">RFC 9116 security.txt</a>
+          </div>
+        </div>
+
+        <div class="dossier-step">
+          <strong>Flagship Open-Source Portfolio</strong>
+          <div class="grid-2-eq" style="margin-top:8px;">
+            <div style="background:#05080f;border:1px solid var(--border-soft);border-radius:9px;padding:10px 12px;">
+              <strong style="color:#7dd3fc;font-size:0.85rem;">ScopeScan Engine (Haruspex)</strong>
+              <div style="font-size:0.75rem;color:var(--muted);margin:4px 0 8px;">
+                Zero-dep Python stdlib perimeter posture engine with raw TLS/JA4S &amp; ML-KEM, HTTP/2 frames, CISA KEV CVE matching, and SARIF 2.1.0 export.
+              </div>
+              <a class="cve-link" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">m4rba4s/scope-scan ↗</a>
+            </div>
+            <div style="background:#05080f;border:1px solid var(--border-soft);border-radius:9px;padding:10px 12px;">
+              <strong style="color:#a5b4fc;font-size:0.85rem;">ASLR &amp; KASLR Interactive Labs</strong>
+              <div style="font-size:0.75rem;color:var(--muted);margin:4px 0 8px;">
+                11 hands-on userland &amp; Linux kernel memory exploitation challenges (format strings, ROP, Spectre v1, eBPF verifier).
+              </div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <a class="cve-link" href="/labs/aslr/">Open ASLR Lab</a>
+                <a class="cve-link" href="/labs/kaslr/">Open KASLR Lab</a>
+                <a class="cve-link" href="https://github.com/m4rba4s/KASLR-advantures" target="_blank" rel="noopener noreferrer">Repos ↗</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn sm green" type="button" data-action="switch-contact-to-arch">Open Architecture &amp; Proof</button>
+        <button class="btn sm" type="button" data-action="close-contact-modal">Close (Esc)</button>
       </div>
     </div>
   </div>
@@ -1563,6 +1647,19 @@
 
     function closeArchModal() {
       document.getElementById('archModal').classList.remove('open');
+    }
+
+    function openContactModal() {
+      const el = document.getElementById('contactModal');
+      if (el) el.classList.add('open');
+    }
+
+    function closeContactModal() {
+      const el = document.getElementById('contactModal');
+      if (el) el.classList.remove('open');
+      if (window.location.hash === '#contact' && window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
     }
 
     function readLabProgress() {
@@ -3236,6 +3333,7 @@ Content: ${escapeHtml(v.token)}</div>
         closeCveDossier();
         closeArchModal();
         closeLabsModal();
+        closeContactModal();
         return;
       }
 
@@ -3245,6 +3343,15 @@ Content: ${escapeHtml(v.token)}</div>
         openArchModal();
       } else if (action === 'close-arch-modal') {
         closeArchModal();
+      } else if (action === 'open-contact-modal') {
+        openContactModal();
+      } else if (action === 'close-contact-modal') {
+        closeContactModal();
+      } else if (action === 'switch-contact-to-arch') {
+        closeContactModal();
+        openArchModal();
+      } else if (action === 'copy-contact-email') {
+        copyText('security@low-level-labs.org', 'email address');
       } else if (action === 'open-labs-modal') {
         openLabsModal();
       } else if (action === 'close-labs-modal') {
@@ -3488,6 +3595,7 @@ Content: ${escapeHtml(v.token)}</div>
         closeCveDossier();
         closeArchModal();
         closeLabsModal();
+        closeContactModal();
       } else if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
         const ae = document.activeElement;
         const tag = ae ? ae.tagName : '';
@@ -3512,6 +3620,10 @@ Content: ${escapeHtml(v.token)}</div>
     loadRecentScans();
     window.addEventListener('storage', renderLabsProgress);
     window.addEventListener('focus', renderLabsProgress);
+    if (window.location.hash === '#contact') openContactModal();
+    window.addEventListener('hashchange', () => {
+      if (window.location.hash === '#contact') openContactModal();
+    });
 
     // Auto-load permalink if opened at /r/<scan_id>
     const permMatch = window.location.pathname.match(/^\/r\/([a-zA-Z0-9-]{4,32})$/);

@@ -1241,6 +1241,9 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             "gauge-arc",
             "renderHistorySparkline",
             "renderScanPipeline",
+            'id="contactModal"',
+            "open-contact-modal",
+            "security@low-level-labs.org",
         ):
             self.assertIn(needle, html)
 
