@@ -13,7 +13,7 @@ MOZILLA_INTERMEDIATE_CIPHERS = (
 HEADER_VALUES: dict[str, tuple[str, str]] = {
     "strict-transport-security": (
         "Strict-Transport-Security",
-        "max-age=63072000; includeSubDomains; preload",
+        "max-age=31536000; includeSubDomains",
     ),
     "content-security-policy": (
         "Content-Security-Policy",
@@ -94,6 +94,10 @@ def generate_remediation_kit(
         ])
     nginx_lines.append("")
     nginx_lines.append("# Missing OWASP defensive HTTP response headers")
+    if "strict-transport-security" in requested:
+        nginx_lines.append(
+            "# HSTS rollout note: test max-age=300 first; verify all subdomains support HTTPS before adding '; preload'"
+        )
     for key in requested:
         pair = HEADER_VALUES.get(key)
         if pair:
@@ -107,6 +111,11 @@ def generate_remediation_kit(
         "    header {",
         "        -Server",
         "        -X-Powered-By",
+        *(
+            ["        # HSTS rollout: start with max-age=300 in staging; add '; preload' only when permanent"]
+            if "strict-transport-security" in requested
+            else []
+        ),
     ]
     for key in requested:
         pair = HEADER_VALUES.get(key)
@@ -123,6 +132,7 @@ def generate_remediation_kit(
     # 3. Apache httpd
     apache_lines = [
         f"# Tailored Apache httpd Hardening Snippet for {target}",
+        "# HSTS rollout: verify all subdomains serve HTTPS before keeping includeSubDomains or adding '; preload'",
         "ServerTokens Prod",
         "ServerSignature Off",
         "SSLProtocol -all +TLSv1.2 +TLSv1.3",

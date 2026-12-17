@@ -212,13 +212,15 @@
       flex-wrap: wrap;
     }
 
-    .grid-2 { display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 16px; margin-top: 16px; }
+    .grid-2 { display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 16px; margin-top: 16px; align-items: start; }
     .grid-2-eq { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
     .grid-2 > *, .grid-2-eq > *, .result-hero > *, .meta-grid > * { min-width: 0; }
+    #patchStudioCard { position: sticky; top: 96px; }
     .tbl-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
     .check-evidence, .meta-val, .cve-card, .dossier-step { overflow-wrap: anywhere; }
     @media (max-width: 980px) {
       .grid-2, .grid-2-eq { grid-template-columns: 1fr; }
+      #patchStudioCard { position: static; }
     }
 
     /* Hero Scanner */
@@ -1111,8 +1113,12 @@
       const modeBadge = document.getElementById('hdrModeBadge');
       modeBadge.textContent = state.serverMode === 'local' ? 'LOCAL SCOPE MODE' : 'PUBLIC SAAS • LIVE ENGINE';
       modeBadge.className = state.serverMode === 'local' ? 'badge amber' : 'badge green';
-      document.getElementById('hdrStatsBadge').textContent =
-        `${state.stats.total_scans || 0} scans • ${state.stats.cve_count || 0} CVEs`;
+      const scansCount = Number(state.stats.total_scans || 0);
+      const cvesCount = Number(state.stats.cve_count || 0);
+      const kevCount = Number(state.stats.kev_count || 0);
+      document.getElementById('hdrStatsBadge').textContent = scansCount >= 200
+        ? `${scansCount} scans • ${cvesCount} CVEs`
+        : `${cvesCount} CVEs • ${kevCount} CISA KEV`;
 
       document.getElementById('moduleChips').innerHTML = Object.keys(state.modules).map(key => {
         const on = state.modules[key];
@@ -1137,6 +1143,20 @@
         ? `<button class="btn green sm" data-action="authorize-local-scope" data-arg="${escapeHtml(err.target)}">Authorize ${escapeHtml(err.target)} in scope.txt &amp; Scan</button>`
         : '';
       wrap.innerHTML = `<div class="alert err"><span>${escapeHtml(err.message)}</span>${authBtn}</div>`;
+    }
+
+    function detectDefaultPatchStack(doc) {
+      if (!doc) return 'nginx';
+      const srv = String(doc.server || '').toLowerCase();
+      const pwr = String(doc.powered_by || '').toLowerCase();
+      const cdn = String(doc.cdn_detected || '').toLowerCase();
+      if (srv.includes('apache')) return 'apache';
+      if (srv.includes('caddy')) return 'caddy';
+      if (srv.includes('nginx') || srv.includes('openresty') || srv.includes('tengine')) return 'nginx';
+      if (cdn.includes('cloudflare') || srv.includes('cloudflare')) return 'cloudflare';
+      if (pwr.includes('express')) return 'express';
+      if (pwr.includes('fastapi') || pwr.includes('uvicorn')) return 'app';
+      return 'nginx';
     }
 
     function scoreToGrade(score) {
@@ -1241,7 +1261,7 @@
         ? filteredChecks.map(c => {
             const pillCls = c.status === 'pass' ? 'green' : c.status === 'warn' ? 'amber' : 'red';
             const deltaText = c.delta < 0 ? `${c.delta} pts` : c.delta > 0 ? `+${c.delta} pts` : '0 pts';
-            const fixTarget = c.category === 'dns' ? 'dns' : 'nginx';
+            const fixTarget = c.category === 'dns' ? 'dns' : detectDefaultPatchStack(s);
             const fixBtn = c.status !== 'pass'
               ? `<button class="btn sm" data-action="jump-patch" data-arg="${fixTarget}">Fix &rarr;</button>`
               : '';
@@ -2485,6 +2505,7 @@ Content: ${escapeHtml(v.token)}</div>
       state.scanError = null;
       state.showBadgeSnippet = false;
       state.whatIfFixes = {};
+      state.patchStack = detectDefaultPatchStack(doc);
       const cveCount = (doc.cve_intel && doc.cve_intel.counts && doc.cve_intel.counts.total) || 0;
       state.cveScopeMode = cveCount > 0 ? 'matched' : 'all';
       document.getElementById('domainInput').value = state.domain;

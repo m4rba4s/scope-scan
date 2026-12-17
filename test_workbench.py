@@ -100,6 +100,7 @@ class FrontendIntegrityTests(unittest.TestCase):
             "tbl-wrap",
             "Wire / JA4S",
             "copy-wire-hex",
+            "detectDefaultPatchStack",
         ):
             self.assertIn(marker, html)
 
@@ -333,7 +334,8 @@ class SecurityAndEngineTests(unittest.TestCase):
         ):
             self.assertIn(stack_key, weak["remediation"])
         self.assertIn("ssl_prefer_server_ciphers off;", weak["remediation"]["nginx"])
-        self.assertIn("max-age=63072000; includeSubDomains; preload", weak["remediation"]["nginx"])
+        self.assertIn("max-age=31536000; includeSubDomains", weak["remediation"]["nginx"])
+        self.assertNotIn('max-age=63072000; includeSubDomains; preload"', weak["remediation"]["nginx"])
         self.assertIn("Cross-Origin-Opener-Policy", weak["remediation"]["caddy"])
         self.assertIn("crypto/tls", weak["remediation"]["go"])
         # Adaptive CVE matching & Purple Team detections
