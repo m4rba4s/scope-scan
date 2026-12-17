@@ -87,13 +87,20 @@ def generate_remediation_kit(
             "}",
             "",
             "# Prevent dynamic script execution inside upload directories",
+            "# IMPORTANT: any `add_header` inside a location drops parent `server {}` headers,",
+            "# so re-include the shared security-headers snippet here as well.",
             "location ^~ /uploads/ {",
-            '    add_header X-Content-Type-Options "nosniff" always;',
+            "    include snippets/scopescan-security-headers.conf;",
             r"    location ~* \.(php|phtml|phar|py|sh|pl|cgi)$ { deny all; return 403; }",
             "}",
         ])
-    nginx_lines.append("")
-    nginx_lines.append("# Missing OWASP defensive HTTP response headers")
+    nginx_lines.extend([
+        "",
+        "include snippets/scopescan-security-headers.conf;",
+        "",
+        "# --- /etc/nginx/snippets/scopescan-security-headers.conf ---",
+        "# Kept in a single include snippet so sub-locations with add_header never drop server-level policies",
+    ])
     if "strict-transport-security" in requested:
         nginx_lines.append(
             "# HSTS rollout note: test max-age=300 first; verify all subdomains support HTTPS before adding '; preload'"

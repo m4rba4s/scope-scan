@@ -14,11 +14,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urljoin, urlparse
 
 from . import __version__
 from .cve_db import match_target_cves
 from .net import (
     Scope,
+    ScopeError,
     dig_records,
     normalize_domain,
     pinned_http_request,
@@ -190,7 +192,14 @@ def _passive_dns_probe(domain: str, timeout: float) -> dict[str, Any]:
     }
 
 
-def _passive_hygiene_probe(host: str, pinned_ip: str, scheme: str, timeout: float) -> dict[str, Any]:
+def _passive_hygiene_probe(
+    host: str,
+    pinned_ip: str,
+    scheme: str,
+    timeout: float,
+    *,
+    home_path: str = "/",
+) -> dict[str, Any]:
     with ThreadPoolExecutor(max_workers=3) as pool:
         f_robots = pool.submit(pinned_http_request, host, pinned_ip, scheme, method="GET", path="/robots.txt", timeout=timeout)
         f_sec = pool.submit(
@@ -209,7 +218,7 @@ def _passive_hygiene_probe(host: str, pinned_ip: str, scheme: str, timeout: floa
             pinned_ip,
             scheme,
             method="GET",
-            path="/",
+            path=home_path or "/",
             timeout=timeout,
             max_bytes=16384,
         )
@@ -247,6 +256,123 @@ def _passive_hygiene_probe(host: str, pinned_ip: str, scheme: str, timeout: floa
         "security_txt_expired": security_txt_expired,
         "security_txt_status": sec_txt["status"],
         "home_html": home_html[:16384],
+    }
+
+
+def _follow_canonical_redirects(
+    initial_resp: dict[str, Any],
+    initial_host: str,
+    initial_ip: str,
+    *,
+    scope: Scope | None,
+    timeout: float,
+    max_hops: int = 4,
+) -> dict[str, Any]:
+    """Follow canonical same-root HTTPS redirects while re-validating & pinning IP on every hop."""
+    cur_resp = initial_resp
+    cur_host = initial_host
+    cur_ip = initial_ip
+    cur_path = "/"
+    initial_root = root_domain(initial_host)
+    initial_status = int(initial_resp.get("status") or 0)
+    initial_hsts = str((initial_resp.get("headers") or {}).get("strict-transport-security") or "")
+    visited: set[tuple[str, str]] = {(cur_host, cur_path)}
+    chain: list[dict[str, Any]] = []
+    stopped_reason = ""
+
+    for _ in range(max_hops):
+        status = int(cur_resp.get("status") or 0)
+        if not cur_resp.get("reachable") or status not in {301, 302, 303, 307, 308}:
+            break
+        location = str((cur_resp.get("headers") or {}).get("location") or "").strip()
+        if not location:
+            break
+
+        base_url = f"https://{cur_host}{cur_path}"
+        abs_url = urljoin(base_url, location)
+        parsed = urlparse(abs_url)
+        scheme = parsed.scheme.lower()
+        if scheme != "https":
+            stopped_reason = f"Stopped redirect to non-HTTPS scheme ({scheme or 'unknown'})."
+            break
+        if parsed.port not in {None, 443}:
+            stopped_reason = f"Stopped redirect to non-standard HTTPS port ({parsed.port})."
+            break
+
+        raw_next_host = (parsed.hostname or "").strip()
+        if not raw_next_host:
+            stopped_reason = "Stopped redirect with empty Location host."
+            break
+        try:
+            next_host = normalize_domain(raw_next_host)
+        except ScopeError as exc:
+            stopped_reason = f"Stopped redirect to non-domain host: {exc}"
+            break
+
+        if root_domain(next_host) != initial_root:
+            stopped_reason = f"Stopped cross-domain redirect to external root '{root_domain(next_host)}'."
+            break
+
+        if scope is not None:
+            try:
+                scope.require(next_host)
+            except ScopeError as exc:
+                stopped_reason = f"Stopped out-of-scope redirect to '{next_host}': {exc}"
+                break
+
+        next_path = parsed.path or "/"
+        if not next_path.startswith("/"):
+            next_path = f"/{next_path}"
+        if parsed.query:
+            next_path = f"{next_path}?{parsed.query}"
+
+        if (next_host, next_path) in visited:
+            stopped_reason = "Stopped redirect loop."
+            break
+        visited.add((next_host, next_path))
+
+        try:
+            if next_host == cur_host:
+                next_ip = cur_ip
+            else:
+                next_addrs = resolve_and_validate(next_host, scope=scope)
+                next_ip = next_addrs[0]
+        except ScopeError as exc:
+            stopped_reason = f"SSRF guard blocked redirect target '{next_host}': {exc}"
+            break
+
+        chain.append({
+            "from": f"https://{cur_host}{cur_path}",
+            "status": status,
+            "to": f"https://{next_host}{next_path}",
+            "pinned_ip": next_ip,
+        })
+        next_resp = pinned_http_request(
+            next_host,
+            next_ip,
+            "https",
+            method="HEAD",
+            path=next_path,
+            extra_headers={"Origin": "https://audit.scopescan.invalid"},
+            timeout=timeout,
+        )
+        cur_resp = next_resp
+        cur_host = next_host
+        cur_ip = next_ip
+        cur_path = next_path
+        if not next_resp.get("reachable"):
+            stopped_reason = f"Redirect target https://{next_host}{next_path} unreachable."
+            break
+
+    return {
+        "final_resp": cur_resp,
+        "final_host": cur_host,
+        "final_ip": cur_ip,
+        "final_path": cur_path,
+        "initial_status": initial_status,
+        "initial_hsts": initial_hsts,
+        "redirect_chain": chain,
+        "stopped_reason": stopped_reason,
     }
 
 
@@ -348,10 +474,42 @@ def run_passive_audit(
         if f_wire is not None:
             wire_info = f_wire.result()
 
-    reachable = bool(https_probe["reachable"] or http_probe["reachable"] or tls_info.get("reachable"))
-    https_ok = bool(https_probe["reachable"] or tls_info.get("reachable"))
+    canonical_host = target
+    canonical_ip = pinned_ip
+    canonical_path = "/"
+    canonical_https_probe = https_probe
+    redirect_meta: dict[str, Any] = {
+        "final_host": target,
+        "final_ip": pinned_ip,
+        "final_path": "/",
+        "initial_status": int(https_probe.get("status") or 0),
+        "initial_hsts": str((https_probe.get("headers") or {}).get("strict-transport-security") or ""),
+        "redirect_chain": [],
+        "stopped_reason": "",
+    }
+    if "headers" in selected and https_probe["reachable"] and int(https_probe.get("status") or 0) in {301, 302, 303, 307, 308}:
+        redirect_meta = _follow_canonical_redirects(
+            https_probe,
+            target,
+            pinned_ip,
+            scope=scope,
+            timeout=bounded_timeout,
+        )
+        canonical_https_probe = redirect_meta["final_resp"]
+        canonical_host = str(redirect_meta["final_host"] or target)
+        canonical_ip = str(redirect_meta["final_ip"] or pinned_ip)
+        canonical_path = str(redirect_meta["final_path"] or "/")
+
+    reachable = bool(canonical_https_probe["reachable"] or http_probe["reachable"] or tls_info.get("reachable"))
+    https_ok = bool(canonical_https_probe["reachable"] or tls_info.get("reachable"))
     if "hygiene" in selected and reachable:
-        hygiene = _passive_hygiene_probe(target, pinned_ip, "https" if https_ok else "http", bounded_timeout)
+        hygiene = _passive_hygiene_probe(
+            canonical_host,
+            canonical_ip,
+            "https" if https_ok else "http",
+            bounded_timeout,
+            home_path=canonical_path,
+        )
 
     checks: list[dict[str, Any]] = []
     score = 100
@@ -367,7 +525,7 @@ def run_passive_audit(
     module_details: dict[str, Any] = {}
 
     if "headers" in selected:
-        primary = https_probe if https_probe["reachable"] else http_probe
+        primary = canonical_https_probe if canonical_https_probe["reachable"] else http_probe
         headers = primary["headers"]
         server_header = headers.get("server", "")
         powered_by = headers.get("x-powered-by", "") or headers.get("x-aspnet-version", "")
@@ -396,8 +554,14 @@ def run_passive_audit(
             for c in primary["cookies"]
             if "httponly" not in c.lower() or "secure" not in c.lower() or "samesite=" not in c.lower()
         ]
+        redirect_chain = list(redirect_meta.get("redirect_chain") or [])
         module_details["headers"] = {
-            "https_status": https_probe["status"],
+            "https_status": canonical_https_probe["status"],
+            "initial_https_status": redirect_meta["initial_status"],
+            "final_host": canonical_host,
+            "final_url": f"https://{canonical_host}{canonical_path}" if canonical_https_probe["reachable"] else "",
+            "redirect_chain": redirect_chain,
+            "redirect_stopped_reason": str(redirect_meta.get("stopped_reason") or ""),
             "http_status": http_probe["status"],
             "http_redirects_https": http_redirects_https,
             "cors_wildcard": cors_wildcard,
@@ -457,6 +621,9 @@ def run_passive_audit(
                         )
                     )
                 else:
+                    hsts_note = f"Enforced: {hsts_val}"
+                    if redirect_chain and not redirect_meta.get("initial_hsts"):
+                        hsts_note += f" (Note: initial {redirect_meta['initial_status']} redirect on {target} omitted HSTS before redirecting to {canonical_host})."
                     checks.append(
                         _check(
                             "hdr-hsts-ok",
@@ -465,7 +632,7 @@ def run_passive_audit(
                             "pass",
                             "info",
                             0,
-                            f"Enforced: {hsts_val}",
+                            hsts_note,
                             "OWASP OSHP / RFC 6797",
                         )
                     )
@@ -1081,9 +1248,13 @@ def run_passive_audit(
 
     headers_map = (module_details.get("headers") or {}).get("response_headers") or {}
     primary_cookies = (
-        https_probe["cookies"] if ("headers" in selected and https_probe["reachable"]) else http_probe.get("cookies", [])
+        canonical_https_probe["cookies"]
+        if ("headers" in selected and canonical_https_probe["reachable"])
+        else http_probe.get("cookies", [])
     )
     home_html = str(hygiene.pop("home_html", "") or "")
+    h2_wire_info = (wire_info.get("http2") or {}) if isinstance(wire_info, dict) else {}
+    h2_max_streams_val = h2_wire_info.get("max_concurrent_streams") if h2_wire_info.get("ok") else None
     cve_intel = match_target_cves(
         storage,
         server_header=server_header,
@@ -1093,6 +1264,7 @@ def run_passive_audit(
         cookies=primary_cookies,
         html_body=home_html,
         cdn_detected=cdn_detected,
+        h2_max_streams=h2_max_streams_val if isinstance(h2_max_streams_val, int) else None,
     )
     purple_pack = generate_purple_pack(
         target=target,

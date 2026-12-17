@@ -1294,6 +1294,19 @@
       const rawHeaders = hdrDetails.response_headers || {};
       const rawHeadersText = Object.entries(rawHeaders).map(([k, v]) => `${k}: ${v}`).join('\n') || '(No HTTP headers captured)';
       const tlsSans = Array.isArray(tls.sans) && tls.sans.length ? tls.sans.join(', ') : '(none)';
+      const redirectChain = Array.isArray(hdrDetails.redirect_chain) ? hdrDetails.redirect_chain : [];
+      const redirectBannerHtml = (redirectChain.length || hdrDetails.redirect_stopped_reason)
+        ? `
+          <div style="margin-top:10px;padding:8px 11px;border-radius:9px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.28);font-family:var(--mono);font-size:0.72rem;color:#bae6fd;overflow-wrap:anywhere;">
+            ${redirectChain.length
+              ? `Canonical Redirect Followed: ${redirectChain.map(r => `${r.status} ${escapeHtml(r.from)} → ${escapeHtml(r.to)}`).join(' | ')}`
+              : ''}
+            ${hdrDetails.redirect_stopped_reason
+              ? `${redirectChain.length ? '<br />' : ''}<span style="color:#fde68a;">Note: ${escapeHtml(hdrDetails.redirect_stopped_reason)}</span>`
+              : ''}
+          </div>
+        `
+        : '';
       const verifiedBadge = s.verification && s.verification.verified
         ? `<span class="badge green">Owner Verified (${escapeHtml(s.verification.method)})</span>`
         : `<button class="btn sm" data-action="go-verify" data-arg="${escapeHtml(s.target)}">Verify Ownership for Deep Config Audit &rarr;</button>`;
@@ -1513,6 +1526,7 @@
               </div>
             </div>
 
+            ${redirectBannerHtml}
             <div class="action-strip">
               <button class="btn sm primary" data-action="copy-permalink">Copy Permalink</button>
               <button class="btn sm green" data-action="download-client-md">Client Report (.md)</button>
@@ -1560,6 +1574,7 @@
               <span>Raw Observed Evidence</span>
             </div>
             <div style="font-family:var(--mono);font-size:0.72rem;color:var(--muted);margin-bottom:6px;">
+              ${hdrDetails.final_url ? `Audited URL: ${escapeHtml(hdrDetails.final_url)} (HTTP ${hdrDetails.https_status || 'n/a'})<br />` : ''}
               TLS SANs (${tls.san_count || 0}): ${escapeHtml(tlsSans)}<br />
               DNS (${escapeHtml(dns.root || s.root_domain || '')}): SPF=${(dns.spf || []).length}, DMARC=${(dns.dmarc || []).length}, CAA=${(dns.caa || []).length}, MX=${(dns.mx || []).length}, MTA-STS=${(dns.mta_sts || []).length}
             </div>
@@ -2055,7 +2070,7 @@ Content: ${escapeHtml(v.token)}</div>
             'Enumerate subdomains via passive CT logs (crt.sh) and verify live DNS resolution.',
             'Inspect TLS protocol, cipher suite, SAN list, and SPF/DMARC/CAA records.'
           ],
-          snippet: `# Passive CT logs, DNS & TLS triage for ${d}\ncurl -s "https://crt.sh/?q=%25.${rootDom}&output=json" | jq -r '.[].name_value' | sort -u | head -n 30\ndig +short A AAAA MX TXT CAA ${rootDom}\ndig +short TXT _dmarc.${rootDom}\nopenssl s_client -connect ${d}:443 -servername ${d} </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName`,
+          snippet: `# Passive CT logs, DNS & TLS triage for ${d}\ncurl -s "https://crt.sh/?q=%25.${rootDom}&output=json" | jq -r '.[].name_value' | sort -u | head -n 30\nfor t in A AAAA MX TXT CAA; do echo "=== $t ==="; dig +short "$t" ${rootDom}; done\ndig +short TXT _dmarc.${rootDom}\nopenssl s_client -connect ${d}:443 -servername ${d} </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName`,
           check: 'Complete asset inventory: live hosts, TLS SANs, SPF/DMARC/CAA posture, and CDN vs origin.'
         },
         {
@@ -2069,7 +2084,7 @@ Content: ${escapeHtml(v.token)}</div>
             'Probe /.env, /.git/HEAD, and /server-status non-destructively (or use Tab 2 Verified Deep Audit).',
             'Audit OWASP OSHP headers (HSTS, CSP, COOP/CORP) and Host header handling.'
           ],
-          snippet: `# Non-destructive Nginx alias, dotfile & header checks (expect 403/404)\nfor p in "/static../.env" "/assets../.env" "/.env" "/.git/HEAD" "/server-status"; do\n  code=$(curl -s -o /dev/null -w "%{http_code}" --path-as-is "${scheme}://${d}$p")\n  printf "%-20s -> HTTP %s\\n" "$p" "$code"\ndone\n\ncurl -sI "${scheme}://${d}/" | grep -iE 'server:|strict-transport|content-security|cross-origin-|x-frame|x-content-type'\ncurl -sI -H "X-Forwarded-Host: untrusted-audit.example" "${scheme}://${d}/" | grep -iE 'location:|untrusted-audit'`,
+          snippet: `# Non-destructive Nginx alias, dotfile & header checks (expect 403/404)\nfor p in "/static../.env" "/assets../.env" "/.env" "/.git/HEAD" "/server-status"; do\n  code=$(curl -s -o /dev/null -w "%{http_code}" --path-as-is "${scheme}://${d}$p")\n  printf "%-20s -> HTTP %s\\n" "$p" "$code"\ndone\n\ncurl -sIL --max-redirs 5 "${scheme}://${d}/" | grep -iE 'http/|location:|server:|strict-transport|content-security|cross-origin-|x-frame|x-content-type|permissions-policy'\ncurl -sI -H "X-Forwarded-Host: untrusted-audit.example" "${scheme}://${d}/" | grep -iE 'location:|untrusted-audit'`,
           check: 'Hardened target returns HTTP 403/404 with zero config leakage and clean OWASP headers.'
         },
         {
@@ -2226,7 +2241,7 @@ Content: ${escapeHtml(v.token)}</div>
             'Missing security headers (HSTS, CSP, COOP/CORP) are defense-in-depth gaps — rate them honestly (Low/Medium), not Critical.',
             'Missing SPF/DMARC/CAA lets attackers spoof corporate email or issue unauthorized certificates.'
           ],
-          cmd: `curl -sI "${scheme}://${d}/"\ncurl -sI "http://${d}/" | grep -iE '^http/|^location:'`,
+          cmd: `curl -sIL --max-redirs 5 "${scheme}://${d}/"\ncurl -sI "http://${d}/" | grep -iE '^http/|^location:'`,
           tip: 'Credibility rule: never inflate Low/Info header issues to Critical. Pair findings with real business impact.'
         },
         {
@@ -2237,7 +2252,7 @@ Content: ${escapeHtml(v.token)}</div>
             'Check TLS certificate SANs — organizations often list staging or admin subdomains on the same certificate.',
             'Search crt.sh for historical subdomains and check which ones still resolve.'
           ],
-          cmd: `dig +short A AAAA MX TXT CAA ${rootDom}\ndig +short TXT _dmarc.${rootDom}\nopenssl s_client -connect ${d}:443 -servername ${d} </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName`,
+          cmd: `for t in A AAAA MX TXT CAA; do echo "=== $t ==="; dig +short "$t" ${rootDom}; done\ndig +short TXT _dmarc.${rootDom}\nopenssl s_client -connect ${d}:443 -servername ${d} </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName`,
           tip: 'Passive recon frequently uncovers forgotten staging/dev portals that lack the WAF deployed on www.'
         },
         {
@@ -2281,7 +2296,7 @@ Content: ${escapeHtml(v.token)}</div>
             'Test in staging with nginx -t (or caddy validate) before production reload.',
             'Click "Fresh Re-Scan" in Tab 1 to confirm the score jump in Domain Score History and embed the SVG badge.'
           ],
-          cmd: `nginx -t && systemctl reload nginx\ncurl -sI "${scheme}://${d}/" | grep -iE 'strict-transport|content-security|cross-origin-'`,
+          cmd: `nginx -t && systemctl reload nginx\ncurl -sIL --max-redirs 5 "${scheme}://${d}/" | grep -iE 'http/|strict-transport|content-security|cross-origin-'`,
           tip: 'Showing both offensive verification AND exact hardened remediation + regression proof sets you apart immediately.'
         }
       ];

@@ -77,6 +77,9 @@ class FrontendIntegrityTests(unittest.TestCase):
         self.assertIn('<html lang="en">', html)
         self.assertIn('<meta http-equiv="Content-Security-Policy"', html)
         self.assertNotIn("onclick=", html)
+        self.assertIn("for t in A AAAA MX TXT CAA", html)
+        self.assertNotIn("dig +short A AAAA MX TXT CAA", html)
+        self.assertIn("curl -sIL --max-redirs 5", html)
         for marker in (
             "viewAudit",
             "viewVerify",
@@ -336,6 +339,8 @@ class SecurityAndEngineTests(unittest.TestCase):
         ):
             self.assertIn(stack_key, weak["remediation"])
         self.assertIn("ssl_prefer_server_ciphers off;", weak["remediation"]["nginx"])
+        self.assertIn("include snippets/scopescan-security-headers.conf;", weak["remediation"]["nginx"])
+        self.assertNotIn("    add_header X-Content-Type-Options \"nosniff\" always;\n    location ~*", weak["remediation"]["nginx"])
         self.assertIn("max-age=31536000; includeSubDomains", weak["remediation"]["nginx"])
         self.assertNotIn('max-age=63072000; includeSubDomains; preload"', weak["remediation"]["nginx"])
         self.assertIn("Cross-Origin-Opener-Policy", weak["remediation"]["caddy"])
@@ -591,6 +596,131 @@ class SecurityAndEngineTests(unittest.TestCase):
         self.assertEqual(ti["snd_mss"], 1448)
         self.assertEqual(ti["pmtu"], 1500)
         self.assertEqual(ti["options"], ["TIMESTAMPS", "SACK", "WSCALE"])
+
+    def test_canonical_redirect_ssrf_guard_and_factual_rapid_reset_note(self) -> None:
+        # 1) Canonical www -> apex 301 redirect follows to 200 OK with SSRF re-validation on hop 2
+        redir_https = {
+            "scheme": "https",
+            "path": "/",
+            "pinned_ip": "93.184.216.34",
+            "reachable": True,
+            "status": 301,
+            "headers": {"server": "nginx", "location": "https://demo.example/app"},
+            "cookies": [],
+            "body": "",
+            "error": None,
+        }
+        landing_https = {
+            "scheme": "https",
+            "path": "/app",
+            "pinned_ip": "93.184.216.35",
+            "reachable": True,
+            "status": 200,
+            "headers": {
+                "server": "nginx",
+                "strict-transport-security": "max-age=31536000; includeSubDomains",
+                "content-security-policy": "default-src 'self'",
+                "x-frame-options": "DENY",
+                "x-content-type-options": "nosniff",
+                "referrer-policy": "no-referrer",
+                "permissions-policy": "geolocation=()",
+                "cross-origin-opener-policy": "same-origin",
+                "cross-origin-resource-policy": "same-origin",
+            },
+            "cookies": ["__Host-sid=abc; Secure; HttpOnly; SameSite=Lax"],
+            "body": "",
+            "error": None,
+        }
+        plain_http = {
+            "scheme": "http",
+            "path": "/",
+            "pinned_ip": "93.184.216.34",
+            "reachable": True,
+            "status": 301,
+            "headers": {"location": "https://www.demo.example/"},
+            "cookies": [],
+            "body": "",
+            "error": None,
+        }
+        with (
+            patch.object(
+                engine,
+                "resolve_and_validate",
+                side_effect=[["93.184.216.34"], ["93.184.216.35"]],
+            ) as mock_res,
+            patch.object(
+                engine,
+                "pinned_http_request",
+                side_effect=[redir_https, plain_http, landing_https],
+            ),
+            patch.object(engine, "pinned_tls_probe", return_value={"reachable": False, "error": None}),
+            patch.object(
+                engine,
+                "_passive_dns_probe",
+                return_value={
+                    "available": True,
+                    "root": "demo.example",
+                    "spf": ["v=spf1 -all"],
+                    "dmarc": ["v=DMARC1; p=reject"],
+                    "caa": ['0 issue "letsencrypt.org"'],
+                    "mx": ["10 mail.demo.example."],
+                    "mta_sts": ["v=STSv1; id=1"],
+                },
+            ),
+            patch.object(
+                engine,
+                "_passive_hygiene_probe",
+                return_value={
+                    "robots_status": 200,
+                    "interesting_disallow": [],
+                    "security_txt_present": True,
+                    "security_txt_expired": False,
+                    "security_txt_status": 200,
+                },
+            ),
+            patch.object(engine, "probe_wire_telemetry", return_value={"reachable": False}),
+        ):
+            res = engine.run_passive_audit("www.demo.example")
+        self.assertEqual(mock_res.call_count, 2)
+        hdr_det = res["details"]["headers"]
+        self.assertEqual(hdr_det["initial_https_status"], 301)
+        self.assertEqual(hdr_det["https_status"], 200)
+        self.assertEqual(hdr_det["final_host"], "demo.example")
+        self.assertEqual(len(hdr_det["redirect_chain"]), 1)
+        self.assertEqual(res["missing_headers"], [])
+
+        # 2) Malicious redirect to metadata IP or cross-root host MUST stop safely
+        ssrf_redir = {
+            "reachable": True,
+            "status": 302,
+            "headers": {"location": "https://169.254.169.254/latest/meta-data/"},
+        }
+        blocked_meta = engine._follow_canonical_redirects(ssrf_redir, "www.demo.example", "93.184.216.34", scope=None, timeout=3.0)
+        self.assertTrue(blocked_meta["stopped_reason"])
+        self.assertEqual(blocked_meta["redirect_chain"], [])
+
+        ext_redir = {
+            "reachable": True,
+            "status": 302,
+            "headers": {"location": "https://evil.other/login"},
+        }
+        blocked_ext = engine._follow_canonical_redirects(ext_redir, "www.demo.example", "93.184.216.34", scope=None, timeout=3.0)
+        self.assertIn("cross-domain", blocked_ext["stopped_reason"])
+        self.assertEqual(blocked_ext["redirect_chain"], [])
+
+        # 3) CVE-2023-44487 note states observed MAX_CONCURRENT_STREAMS and external uncertainty factually
+        h2_match = cve_db.match_target_cves(
+            None,
+            server_header="nginx",
+            powered_by="",
+            headers={},
+            tls_info={"reachable": True, "protocol": "TLSv1.3", "weak_cipher": False},
+            h2_max_streams=512,
+        )
+        rr = next(m for m in h2_match["matches"] if m["cve_id"] == "CVE-2023-44487")
+        self.assertNotIn("without L7 stream-reset rate throttling.", rr["match_note"])
+        self.assertIn("MAX_CONCURRENT_STREAMS=512", rr["match_note"])
+        self.assertIn("unverified externally", rr["match_note"])
 
 
 class WSGISaaSIntegrationTests(unittest.TestCase):

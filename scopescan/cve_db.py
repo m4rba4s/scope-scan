@@ -44,7 +44,10 @@ CVE_CONDITIONS: dict[str, dict[str, Any]] = {
         "module": "http2",
         "optional_module": False,
         "cdn_mitigated": True,
-        "prereq": "HTTP/2 enabled on edge/origin without L7 stream-reset rate throttling.",
+        "prereq": (
+            "Applies if HTTP/2 is enabled on an unpatched edge/origin without L7 RST_STREAM rate limiting "
+            "(server patch level and internal RST_STREAM throttling cannot be verified externally via passive SETTINGS alone)."
+        ),
         "mechanics": (
             "HTTP/2 clients open streams via HEADERS frames and immediately cancel them with RST_STREAM "
             "before the server tracks them against MAX_CONCURRENT_STREAMS, causing asymmetric CPU/request "
@@ -799,6 +802,7 @@ def match_target_cves(
     cookies: list[str] | None = None,
     html_body: str = "",
     cdn_detected: str | None = None,
+    h2_max_streams: int | None = None,
 ) -> dict[str, Any]:
     """Pragmatically correlate passive stack & OS hints against the updatable CVE/KEV catalog."""
     os_hint = detect_os_hint(server_header, powered_by, headers)
@@ -883,6 +887,11 @@ def match_target_cves(
         prereq = str(cond.get("prereq") or "")
         if prereq:
             note_parts.append(prereq)
+        if cve_id == "CVE-2023-44487" and h2_max_streams is not None:
+            note_parts.append(
+                f"Observed HTTP/2 SETTINGS MAX_CONCURRENT_STREAMS={h2_max_streams}; "
+                "server patch level and L7 RST_STREAM rate throttling remain unverified externally."
+            )
 
         matches.append({
             **cve,
