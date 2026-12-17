@@ -112,6 +112,10 @@ class FrontendIntegrityTests(unittest.TestCase):
             "detectDefaultPatchStack",
             "mono-raw",
             "hex-box",
+            "labsModal",
+            "/labs/aslr/",
+            "/labs/kaslr/",
+            "open-labs-modal",
         ):
             self.assertIn(marker, html)
 

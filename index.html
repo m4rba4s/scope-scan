@@ -748,6 +748,7 @@
         <button class="nav-btn" id="navPlaybook" data-action="set-view" data-arg="playbook">4. Red Playbook</button>
         <button class="nav-btn" id="navGuide" data-action="set-view" data-arg="guide">5. Junior Red Guide</button>
         <button class="nav-btn sim-tab" id="navSim" data-action="set-view" data-arg="sim">6. Simulator [DEMO]</button>
+        <button class="btn sm" data-action="open-labs-modal">Labs</button>
         <button class="btn sm" data-action="open-arch-modal">Architecture</button>
         <button class="btn sm" data-action="print-pdf">PDF</button>
       </nav>
@@ -883,10 +884,83 @@
       </div>
       <div class="footer-links">
         <button class="btn sm green" data-action="audit-self-portal">Audit This Portal</button>
+        <button class="btn sm primary" data-action="open-labs-modal">Interactive Labs</button>
         <button class="btn sm" data-action="open-arch-modal">Architecture &amp; Proof</button>
         <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub &nearr;</a>
       </div>
     </footer>
+  </div>
+
+  <!-- Interactive Low-Level Labs Modal -->
+  <div class="modal-backdrop" id="labsModal" data-action="backdrop-close">
+    <div class="modal-panel" style="max-width:860px;">
+      <div class="modal-head">
+        <div>
+          <h2 style="font-size:1.08rem;font-weight:800;">Low-Level Security Training Labs &mdash; by the 0utspoken</h2>
+          <div style="font-size:0.78rem;color:var(--muted);margin-top:2px;">
+            Interactive userland &amp; Linux kernel memory exploitation simulators running 100% safely in your browser
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <span class="badge green">100% Client-Side</span>
+          <span class="badge">Zero Server Execution</span>
+          <span class="badge green">Strict CSP</span>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="grid-2-eq" style="margin-top:0;">
+          <div class="dossier-step" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <strong style="color:#a5b4fc;font-size:0.95rem;">ASLR Bypass Simulator</strong>
+                <span class="badge">Userland &bull; 5 Levels</span>
+              </div>
+              <div style="font-size:0.79rem;color:#cbd5e1;line-height:1.5;">
+                Hands-on memory layout &amp; address leak simulator using BigInt virtual address spaces. Practice bypassing Address Space Layout Randomization without touching real binaries.
+              </div>
+              <div class="mod-chips" style="margin-top:8px;">
+                <span class="badge muted">Format Strings</span>
+                <span class="badge muted">Partial Overwrite</span>
+                <span class="badge muted">Heap Spray</span>
+                <span class="badge muted">GOT + ROP Chain</span>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+              <a class="btn sm primary" href="/labs/aslr/">Launch ASLR Lab &nearr;</a>
+              <a class="btn sm" href="https://github.com/m4rba4s/ASLR-bypass-simulation" target="_blank" rel="noopener noreferrer">GitHub &nearr;</a>
+            </div>
+          </div>
+
+          <div class="dossier-step" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <strong style="color:#fda4af;font-size:0.95rem;">Kernel Hunter: KASLR Adventures</strong>
+                <span class="badge red">Linux Kernel &bull; 6 Levels</span>
+              </div>
+              <div style="font-size:0.79rem;color:#cbd5e1;line-height:1.5;">
+                Browser-based Linux kernel exploitation &amp; defense lab covering kernel base leaks, CPU timing side-channels, speculative cache probes, and verifier hardening.
+              </div>
+              <div class="mod-chips" style="margin-top:8px;">
+                <span class="badge muted">/proc/kallsyms</span>
+                <span class="badge muted">dmesg</span>
+                <span class="badge muted">Spectre v1</span>
+                <span class="badge muted">eBPF Verifier</span>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+              <a class="btn sm primary" href="/labs/kaslr/">Launch KASLR Lab &nearr;</a>
+              <a class="btn sm" href="https://github.com/m4rba4s/KASLR-advantures" target="_blank" rel="noopener noreferrer">GitHub &nearr;</a>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span style="font-size:0.74rem;color:var(--muted);">
+          Served as isolated static assets under strict CSP &amp; no-external-fonts privacy policy.
+        </span>
+        <button class="btn sm" data-action="close-labs-modal">Close (Esc)</button>
+      </div>
+    </div>
   </div>
 
   <!-- Architecture & Author Proof Modal -->
@@ -1188,6 +1262,14 @@
 
     function closeArchModal() {
       document.getElementById('archModal').classList.remove('open');
+    }
+
+    function openLabsModal() {
+      document.getElementById('labsModal').classList.add('open');
+    }
+
+    function closeLabsModal() {
+      document.getElementById('labsModal').classList.remove('open');
     }
 
     function downloadClientMarkdown(s) {
@@ -2700,6 +2782,7 @@ Content: ${escapeHtml(v.token)}</div>
       if (action === 'backdrop-close') {
         closeCveDossier();
         closeArchModal();
+        closeLabsModal();
         return;
       }
 
@@ -2709,6 +2792,10 @@ Content: ${escapeHtml(v.token)}</div>
         openArchModal();
       } else if (action === 'close-arch-modal') {
         closeArchModal();
+      } else if (action === 'open-labs-modal') {
+        openLabsModal();
+      } else if (action === 'close-labs-modal') {
+        closeLabsModal();
       } else if (action === 'audit-self-portal') {
         closeArchModal();
         setView('audit');
@@ -2947,6 +3034,7 @@ Content: ${escapeHtml(v.token)}</div>
       if (event.key === 'Escape') {
         closeCveDossier();
         closeArchModal();
+        closeLabsModal();
       }
     });
 
