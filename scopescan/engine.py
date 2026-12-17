@@ -29,8 +29,9 @@ from .net import (
 from .purple import generate_purple_pack
 from .remediation import generate_remediation_kit
 from .storage import Storage
+from .wire import probe_wire_telemetry
 
-ALL_MODULES = ("headers", "tls", "dns", "hygiene")
+ALL_MODULES = ("headers", "tls", "dns", "hygiene", "wire")
 
 SECURITY_HEADERS = (
     "strict-transport-security",
@@ -298,8 +299,9 @@ def run_passive_audit(
     tls_info: dict[str, Any] = {"reachable": False, "error": None}
     dns_info: dict[str, Any] = {"available": False, "root": root_domain(target)}
     hygiene: dict[str, Any] = {}
+    wire_info: dict[str, Any] = {"reachable": False}
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         f_https = (
             pool.submit(
                 pinned_http_request,
@@ -329,6 +331,11 @@ def run_passive_audit(
         )
         f_tls = pool.submit(pinned_tls_probe, target, pinned_ip, bounded_timeout) if "tls" in selected else None
         f_dns = pool.submit(_passive_dns_probe, target, bounded_timeout) if "dns" in selected else None
+        f_wire = (
+            pool.submit(probe_wire_telemetry, target, pinned_ip, timeout=min(5.0, bounded_timeout))
+            if "wire" in selected
+            else None
+        )
 
         if f_https is not None:
             https_probe = f_https.result()
@@ -338,6 +345,8 @@ def run_passive_audit(
             tls_info = f_tls.result()
         if f_dns is not None:
             dns_info = f_dns.result()
+        if f_wire is not None:
+            wire_info = f_wire.result()
 
     reachable = bool(https_probe["reachable"] or http_probe["reachable"] or tls_info.get("reachable"))
     https_ok = bool(https_probe["reachable"] or tls_info.get("reachable"))
@@ -970,6 +979,72 @@ def run_passive_audit(
                     "hygiene",
                 )
             )
+
+    if "wire" in selected:
+        module_details["wire"] = wire_info
+        tls_wire = wire_info.get("tls_wire") or {}
+        h2_wire = wire_info.get("http2") or {}
+        if tls_wire.get("ok"):
+            if tls_wire.get("pqc_supported"):
+                checks.append(
+                    _check(
+                        "wire-pqc-kex",
+                        "tls",
+                        f"Post-Quantum TLS Key Exchange ({tls_wire.get('key_share_group')})",
+                        "pass",
+                        "info",
+                        0,
+                        f"Negotiated hybrid Post-Quantum key share {tls_wire.get('key_share_group')} (JA4S={tls_wire.get('ja4s')}).",
+                        "NIST FIPS 203 (ML-KEM) / RFC 8446",
+                        "tls",
+                    )
+                )
+            else:
+                checks.append(
+                    _check(
+                        "wire-classical-kex",
+                        "tls",
+                        f"TLS Wire Key Exchange ({tls_wire.get('key_share_group')})",
+                        "info",
+                        "info",
+                        0,
+                        f"Classical key exchange ({tls_wire.get('key_share_group')}, JA4S={tls_wire.get('ja4s')}); consider enabling X25519MLKEM768 hybrid PQC.",
+                        "NIST FIPS 203 (ML-KEM) / RFC 8446",
+                        "tls",
+                    )
+                )
+        if h2_wire.get("ok"):
+            max_streams = h2_wire.get("max_concurrent_streams")
+            rr_posture = str(h2_wire.get("rapid_reset_posture") or "")
+            if rr_posture == "elevated":
+                score -= 4
+                checks.append(
+                    _check(
+                        "wire-h2-rapid-reset",
+                        "tls",
+                        "HTTP/2 MAX_CONCURRENT_STREAMS Elevated (Rapid Reset Risk)",
+                        "warn",
+                        "low",
+                        -4,
+                        f"Binary SETTINGS frame advertises MAX_CONCURRENT_STREAMS={max_streams}; cap <= 256 to limit CVE-2023-44487 amplification.",
+                        "RFC 9113 / CVE-2023-44487",
+                        "tls",
+                    )
+                )
+            elif rr_posture == "hardened":
+                checks.append(
+                    _check(
+                        "wire-h2-rapid-reset",
+                        "tls",
+                        "HTTP/2 Binary SETTINGS Frame (Rapid Reset Bounded)",
+                        "pass",
+                        "info",
+                        0,
+                        f"HTTP/2 SETTINGS_MAX_CONCURRENT_STREAMS={max_streams} (bounded <= 256 per RFC 9113 / CVE-2023-44487 guidance).",
+                        "RFC 9113 / CVE-2023-44487",
+                        "tls",
+                    )
+                )
 
     security_score = max(0, min(100, score))
     grade = "F" if (not reachable and "headers" in selected) else score_to_grade(security_score)

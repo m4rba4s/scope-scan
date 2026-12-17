@@ -863,8 +863,8 @@
 
     <footer class="site-footer">
       <div>
-        <strong>ScopeScan Engine v2.4</strong> &bull; Engineered by <strong>the 0utspoken</strong> &bull;
-        Zero-Dep Python Stdlib &bull; SQLite WAL &bull; SHA-256 CSP &bull; Systemd 1.4 OK Sandbox
+        <strong>ScopeScan Engine v2.5</strong> &bull; Engineered by <strong>the 0utspoken</strong> &bull;
+        Zero-Dep Python Stdlib &bull; Raw TLS/JA4S &amp; ML-KEM &bull; HTTP/2 Frames &bull; Kernel TCP_INFO &bull; SHA-256 CSP
       </div>
       <div class="footer-links">
         <button class="btn sm green" data-action="audit-self-portal">Audit This Portal</button>
@@ -894,7 +894,7 @@
         <div class="dossier-step">
           <strong>Core Engineering Stack</strong>
           <div style="font-size:0.8rem;color:#cbd5e1;margin-top:4px;">
-            Built purely on Python 3.11+ standard library WSGI + SQLite WAL (thread-safe cross-worker rate limiting &amp; scan persistence), fronted by hardened Nginx + Cloudflare Tunnel with automated daily CISA KEV synchronization.
+            Built purely on Python 3.11+ standard library WSGI + SQLite WAL (thread-safe cross-worker rate limiting &amp; scan persistence) + hand-crafted binary wire dissectors (RFC 8446 TLS ServerHello/JA4S/X25519MLKEM768, RFC 9113 HTTP/2 SETTINGS frames, Linux <code>TCP_INFO</code>), fronted by hardened Nginx + Cloudflare Tunnel.
           </div>
         </div>
         <div class="dossier-step">
@@ -996,7 +996,7 @@
       serverMode: 'saas',
       stats: { total_scans: 0, unique_domains: 0, verified_domains: 0, cve_count: 0, kev_count: 0 },
       domain: 'example.com',
-      modules: { headers: true, tls: true, dns: true, hygiene: true },
+      modules: { headers: true, tls: true, dns: true, hygiene: true, wire: true },
       scanning: false,
       scanError: null,
       currentScan: null,
@@ -1039,7 +1039,8 @@
       headers: 'HTTP + OWASP Headers',
       tls: 'TLS & Certificate',
       dns: 'DNS (SPF/DMARC/CAA)',
-      hygiene: 'robots.txt & security.txt'
+      hygiene: 'robots.txt & security.txt',
+      wire: 'Wire / JA4S / H2 / TCP_INFO'
     };
 
     const PATCH_STACKS = [
@@ -1166,11 +1167,19 @@
       const md = [
         `# ScopeScan Perimeter Security Audit Report — ${s.target}`,
         '',
-        `- **Assessed By:** ScopeScan Engine v2.4 (by the 0utspoken)`,
+        `- **Assessed By:** ScopeScan Engine v2.5 (by the 0utspoken)`,
         `- **Scanned At:** ${s.scanned_at || new Date().toISOString()}`,
         `- **Overall Grade:** **${s.grade} (${s.security_score}/100)**`,
         `- **Pinned IP(s):** ${(s.addresses || []).join(', ') || 'n/a'}`,
         `- **Edge / Server:** ${s.server || '(hidden)'} | **CDN:** ${s.cdn_detected || 'Direct Origin'}`,
+        ...(s.details && s.details.wire && s.details.wire.tls_wire && s.details.wire.tls_wire.ok
+          ? [
+              `- **Wire Fingerprint:** JA4S \`${s.details.wire.tls_wire.ja4s}\` | Key Share: \`${s.details.wire.tls_wire.key_share_group}\` (${s.details.wire.tls_wire.pqc_supported ? 'Post-Quantum' : 'Classical'})`,
+              ...(s.details.wire.http2 && s.details.wire.http2.ok
+                ? [`- **HTTP/2 Binary SETTINGS:** MAX_CONCURRENT_STREAMS=${s.details.wire.http2.max_concurrent_streams ?? 'unbounded'} (${s.details.wire.http2.rapid_reset_posture})`]
+                : [])
+            ]
+          : []),
         `- **Summary:** ${(s.summary && s.summary.passed) || 0} passed, ${(s.summary && s.summary.issues) || 0} issue(s)`,
         '',
         '## Prioritized Findings',
@@ -1209,6 +1218,7 @@
       const tls = (s.details && s.details.tls) || {};
       const hdrDetails = (s.details && s.details.headers) || {};
       const dns = (s.details && s.details.dns) || {};
+      const wire = (s.details && s.details.wire) || {};
       const checks = Array.isArray(s.checks) ? s.checks : [];
 
       const filteredChecks = checks.filter(c => {
@@ -1370,6 +1380,71 @@
         `
         : '';
 
+      const wireTls = wire.tls_wire || {};
+      const wireTcp = wire.tcp_info || {};
+      const wireH2 = wire.http2 || {};
+      const wireTimings = wire.timings || {};
+      const totalWireMs = Math.max(1, (Number(wireTimings.tcp_connect_ms) || 0) + (Number(wireTimings.tls_handshake_ms) || 0));
+      const tcpPct = Math.min(100, Math.round(((Number(wireTimings.tcp_connect_ms) || 0) / totalWireMs) * 100));
+      const tlsPct = Math.max(0, 100 - tcpPct);
+      const wireCardHtml = wire.reachable
+        ? `
+          <div class="card" style="margin-top:16px;border-color:rgba(56,189,248,0.34);">
+            <div class="section-title">
+              <span>Low-Level Wire Inspector (RFC 8446 TLS &bull; JA4S &bull; RFC 9113 HTTP/2 &bull; Linux Kernel TCP_INFO)</span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                ${wireTls.ok ? `<span class="badge">JA4S ${escapeHtml(wireTls.ja4s)}</span>` : ''}
+                ${wireTls.ok ? (wireTls.pqc_supported ? `<span class="badge green">PQC: ${escapeHtml(wireTls.key_share_group)}</span>` : `<span class="badge muted">Classical: ${escapeHtml(wireTls.key_share_group)}</span>`) : ''}
+                ${wireH2.alpn && wireH2.alpn !== 'none' ? `<span class="badge">ALPN: ${escapeHtml(wireH2.alpn)}</span>` : ''}
+                ${wireTls.hex_dump ? '<button class="btn sm" data-action="copy-wire-hex">Copy Hex Dump</button>' : ''}
+              </div>
+            </div>
+            <div class="meta-grid">
+              <div class="meta-box">
+                <div class="meta-lbl">TLS ServerHello Wire</div>
+                <div class="meta-val">${wireTls.ok ? escapeHtml(`${wireTls.negotiated_version} • ${wireTls.cipher_hex} (${wireTls.wire_bytes}B)`) : escapeHtml(wireTls.error || 'Unavailable')}</div>
+                <div style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);margin-top:3px;">
+                  ${wireTls.ok ? escapeHtml(`JA3S: ${wireTls.ja3s} • ${wireTls.extension_count} ext`) : ''}
+                </div>
+              </div>
+              <div class="meta-box">
+                <div class="meta-lbl">Kernel TCP_INFO (L4)</div>
+                <div class="meta-val">${wireTcp.available ? escapeHtml(`RTT ${wireTcp.rtt_ms}ms (${wireTcp.rtt_us}µs) • MSS ${wireTcp.snd_mss} / PMTU ${wireTcp.pmtu}`) : 'Unavailable'}</div>
+                <div style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);margin-top:3px;">
+                  ${wireTcp.available ? escapeHtml(`CWND ${wireTcp.snd_cwnd} • WScale ${wireTcp.snd_wscale}/${wireTcp.rcv_wscale} • ${(wireTcp.options || []).join(', ') || 'none'}`) : ''}
+                </div>
+              </div>
+              <div class="meta-box">
+                <div class="meta-lbl">HTTP/2 Binary SETTINGS</div>
+                <div class="meta-val">${wireH2.ok ? escapeHtml(`MAX_STREAMS=${wireH2.max_concurrent_streams ?? 'default'} (${wireH2.rapid_reset_posture})`) : escapeHtml(wireH2.alpn === 'http/1.1' ? 'HTTP/1.1 only (no h2 ALPN)' : (wireH2.error || 'Unavailable'))}</div>
+                <div style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);margin-top:3px;">
+                  ${wireH2.ok && wireH2.settings ? escapeHtml(`WIN=${wireH2.settings.INITIAL_WINDOW_SIZE ?? 'n/a'} • MAX_FRAME=${wireH2.settings.MAX_FRAME_SIZE ?? 'n/a'} (${wireH2.frame_bytes}B)`) : ''}
+                </div>
+              </div>
+              <div class="meta-box">
+                <div class="meta-lbl">L4 / L7 Handshake Waterfall</div>
+                <div class="meta-val">${escapeHtml(`TCP ${wireTimings.tcp_connect_ms ?? 'n/a'}ms + TLS ${wireTimings.tls_handshake_ms ?? 'n/a'}ms`)}</div>
+                <div style="display:flex;height:7px;border-radius:999px;overflow:hidden;background:#070b12;border:1px solid var(--border-soft);margin-top:6px;">
+                  <div style="width:${tcpPct}%;background:#38bdf8;" title="TCP SYN-ACK"></div>
+                  <div style="width:${tlsPct}%;background:#22c55e;" title="TLS Handshake"></div>
+                </div>
+              </div>
+            </div>
+            ${wireTls.ok && Array.isArray(wireTls.extensions) && wireTls.extensions.length
+              ? `<div class="mod-chips" style="margin-top:10px;">
+                  ${wireTls.extensions.map(e => `<span class="badge muted">${escapeHtml(`${e.id} ${e.name}: ${e.summary}`)}</span>`).join('')}
+                </div>`
+              : ''
+            }
+            ${wireTls.hex_dump
+              ? `<div style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);margin-top:10px;margin-bottom:4px;">Raw TLS ServerHello Wire Dump (${wireTls.wire_bytes} bytes captured from pinned IP ${escapeHtml(wire.pinned_ip || '')}):</div>
+                 <div class="code-box" style="color:#a5f3fc;max-height:175px;">${escapeHtml(wireTls.hex_dump)}</div>`
+              : ''
+            }
+          </div>
+        `
+        : '';
+
       wrap.innerHTML = `
         <div class="result-hero">
           <div class="grade-card">
@@ -1426,6 +1501,7 @@
         </div>
 
         ${whatIfHtml}
+        ${wireCardHtml}
         ${cveCardHtml}
 
         <div class="grid-2">
@@ -2594,6 +2670,8 @@ Content: ${escapeHtml(v.token)}</div>
         runLiveScan(false);
       } else if (action === 'download-client-md' && state.currentScan) {
         downloadClientMarkdown(state.currentScan);
+      } else if (action === 'copy-wire-hex' && state.currentScan && state.currentScan.details && state.currentScan.details.wire && state.currentScan.details.wire.tls_wire) {
+        copyText(state.currentScan.details.wire.tls_wire.hex_dump || '', 'TLS ServerHello hex dump');
       } else if (action === 'toggle-whatif' && arg) {
         state.whatIfFixes[arg] = !state.whatIfFixes[arg];
         renderLiveResults();

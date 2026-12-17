@@ -98,6 +98,8 @@ class FrontendIntegrityTests(unittest.TestCase):
             "downloadClientMarkdown",
             "the 0utspoken",
             "tbl-wrap",
+            "Wire / JA4S",
+            "copy-wire-hex",
         ):
             self.assertIn(marker, html)
 
@@ -234,6 +236,7 @@ class SecurityAndEngineTests(unittest.TestCase):
             patch.object(engine, "pinned_tls_probe", return_value=perfect_tls),
             patch.object(engine, "_passive_dns_probe", return_value=perfect_dns),
             patch.object(engine, "_passive_hygiene_probe", return_value=perfect_hygiene),
+            patch.object(engine, "probe_wire_telemetry", return_value={"reachable": False}),
         ):
             clean = engine.run_passive_audit("hardened.example")
         self.assertEqual(clean["security_score"], 100)
@@ -305,6 +308,7 @@ class SecurityAndEngineTests(unittest.TestCase):
             patch.object(engine, "pinned_tls_probe", return_value=weak_tls),
             patch.object(engine, "_passive_dns_probe", return_value=weak_dns),
             patch.object(engine, "_passive_hygiene_probe", return_value=weak_hygiene),
+            patch.object(engine, "probe_wire_telemetry", return_value={"reachable": False}),
         ):
             weak = engine.run_passive_audit("weak.example")
         self.assertEqual(weak["grade"], "F")
@@ -524,6 +528,66 @@ class SecurityAndEngineTests(unittest.TestCase):
         unscanned = badge.render_grade_badge("?")
         self.assertIn("unscanned", unscanned)
 
+    def test_wire_tls_ja4s_pqc_h2_settings_and_tcp_info(self) -> None:
+        import struct
+
+        from scopescan import wire
+
+        # 1) Manual TLS ClientHello builder includes SNI + Post-Quantum X25519MLKEM768 (0x11ec)
+        ch = wire.build_tls_client_hello("low-level-labs.org", include_pqc=True)
+        self.assertEqual(ch[0], 0x16)
+        self.assertEqual(ch[5], 0x01)
+        self.assertIn(b"low-level-labs.org", ch)
+        self.assertIn(b"\x11\xec", ch)
+
+        # 2) Binary TLS 1.3 ServerHello dissector with X25519MLKEM768 key_share + JA4S/JA3S + hex dump
+        ext_sv = struct.pack("!HHH", 0x002B, 2, 0x0304)
+        ext_ks = struct.pack("!HHHH", 0x0033, 6, 0x11EC, 2) + b"\xaa\xbb"
+        exts = ext_sv + ext_ks
+        sh_body = (
+            struct.pack("!H", 0x0303)
+            + b"\x11" * 32
+            + b"\x00"
+            + struct.pack("!HB", 0x1301, 0)
+            + struct.pack("!H", len(exts))
+            + exts
+        )
+        hs = struct.pack("!B", 0x02) + len(sh_body).to_bytes(3, "big") + sh_body
+        rec = struct.pack("!BHH", 0x16, 0x0303, len(hs)) + hs
+        parsed = wire.parse_tls_server_hello(rec, negotiated_alpn="h2")
+        self.assertTrue(parsed["ok"])
+        self.assertEqual(parsed["negotiated_version"], "TLSv1.3")
+        self.assertEqual(parsed["cipher_hex"], "0x1301")
+        self.assertEqual(parsed["key_share_group"], "X25519MLKEM768")
+        self.assertTrue(parsed["pqc_supported"])
+        self.assertTrue(parsed["ja4s"].startswith("t1302h2_1301_"))
+        self.assertEqual(len(parsed["ja3s"]), 32)
+        self.assertIn("16 03 03", parsed["hex_dump"])
+
+        # 3) RFC 9113 HTTP/2 binary SETTINGS frame dissector
+        h2_payload = struct.pack("!HIHIHI", 0x03, 256, 0x04, 65536, 0x05, 16384)
+        h2_frame = len(h2_payload).to_bytes(3, "big") + struct.pack("!BBI", 0x04, 0x00, 0) + h2_payload
+        h2 = wire.parse_h2_settings_frame(h2_frame)
+        self.assertTrue(h2["ok"])
+        self.assertEqual(h2["max_concurrent_streams"], 256)
+        self.assertEqual(h2["rapid_reset_posture"], "hardened")
+        self.assertEqual(h2["settings"]["INITIAL_WINDOW_SIZE"], 65536)
+
+        # 4) Linux kernel `struct tcp_info` unpacker (104 bytes)
+        u32 = [0] * 24
+        u32[0] = 204000  # rto_us
+        u32[2] = 1448  # snd_mss
+        u32[13] = 1500  # pmtu
+        u32[15] = 7200  # rtt_us = 7.2ms
+        u32[18] = 10  # snd_cwnd
+        raw_tcp = struct.pack("<8B24I", 1, 0, 0, 0, 0, 0x07, 0x77, 0, *u32)
+        ti = wire.parse_linux_tcp_info(raw_tcp)
+        self.assertTrue(ti["available"])
+        self.assertEqual(ti["rtt_us"], 7200)
+        self.assertEqual(ti["snd_mss"], 1448)
+        self.assertEqual(ti["pmtu"], 1500)
+        self.assertEqual(ti["options"], ["TIMESTAMPS", "SACK", "WSCALE"])
+
 
 class WSGISaaSIntegrationTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -553,7 +617,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             "addresses": ["93.184.216.34"],
             "pinned_ip": "93.184.216.34",
             "reachable": True,
-            "modules_run": ["headers", "tls", "dns", "hygiene"],
+            "modules_run": ["headers", "tls", "dns", "hygiene", "wire"],
             "duration_ms": 420,
             "security_score": score,
             "grade": grade,

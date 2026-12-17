@@ -33,7 +33,7 @@ def _mock_scan(domain: str) -> dict[str, object]:
         "addresses": ["93.184.216.34"],
         "pinned_ip": "93.184.216.34",
         "reachable": True,
-        "modules_run": ["headers", "tls", "dns", "hygiene"],
+        "modules_run": ["headers", "tls", "dns", "hygiene", "wire"],
         "duration_ms": 120,
         "security_score": 94,
         "grade": "A",
