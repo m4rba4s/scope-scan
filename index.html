@@ -92,6 +92,7 @@
     .badge.amber { background: rgba(245, 158, 11, 0.15); border-color: rgba(245, 158, 11, 0.45); color: #fde68a; }
     .badge.red { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
     .badge.muted { background: rgba(148, 163, 184, 0.12); border-color: rgba(148, 163, 184, 0.3); color: #cbd5e1; }
+    .badge.mono-raw { text-transform: none; }
 
     /* Navigation Tabs */
     .nav-tabs {
@@ -379,6 +380,12 @@
       line-height: 1.5;
       max-height: 440px;
       overflow-y: auto;
+    }
+    .code-box.hex-box {
+      white-space: pre;
+      word-break: normal;
+      overflow-x: auto;
+      max-width: 100%;
     }
 
     /* History & Feed Table */
@@ -1413,9 +1420,9 @@
             <div class="section-title">
               <span>Low-Level Wire Inspector (RFC 8446 TLS &bull; JA4S &bull; RFC 9113 HTTP/2 &bull; Linux Kernel TCP_INFO)</span>
               <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                ${wireTls.ok ? `<span class="badge">JA4S ${escapeHtml(wireTls.ja4s)}</span>` : ''}
-                ${wireTls.ok ? (wireTls.pqc_supported ? `<span class="badge green">PQC: ${escapeHtml(wireTls.key_share_group)}</span>` : `<span class="badge muted">Classical: ${escapeHtml(wireTls.key_share_group)}</span>`) : ''}
-                ${wireH2.alpn && wireH2.alpn !== 'none' ? `<span class="badge">ALPN: ${escapeHtml(wireH2.alpn)}</span>` : ''}
+                ${wireTls.ok ? `<span class="badge mono-raw">JA4S ${escapeHtml(String(wireTls.ja4s || '').toLowerCase())}</span>` : ''}
+                ${wireTls.ok ? (wireTls.pqc_supported ? `<span class="badge green mono-raw">PQC: ${escapeHtml(wireTls.key_share_group)}</span>` : `<span class="badge muted mono-raw">Classical: ${escapeHtml(wireTls.key_share_group)}</span>`) : ''}
+                ${wireH2.alpn && wireH2.alpn !== 'none' ? `<span class="badge mono-raw">ALPN: ${escapeHtml(wireH2.alpn)}</span>` : ''}
                 ${wireTls.hex_dump ? '<button class="btn sm" data-action="copy-wire-hex">Copy Hex Dump</button>' : ''}
               </div>
             </div>
@@ -1423,15 +1430,15 @@
               <div class="meta-box">
                 <div class="meta-lbl">TLS ServerHello Wire</div>
                 <div class="meta-val">${wireTls.ok ? escapeHtml(`${wireTls.negotiated_version} • ${wireTls.cipher_hex} (${wireTls.wire_bytes}B)`) : escapeHtml(wireTls.error || 'Unavailable')}</div>
-                <div style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);margin-top:3px;">
-                  ${wireTls.ok ? escapeHtml(`JA3S: ${wireTls.ja3s} • ${wireTls.extension_count} ext`) : ''}
+                <div style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;">
+                  ${wireTls.ok ? `<span style="white-space:nowrap;">${escapeHtml(`JA3S: ${wireTls.ja3s}`)}</span><span style="white-space:nowrap;">&bull; ${escapeHtml(String(wireTls.extension_count))}&nbsp;ext</span>` : ''}
                 </div>
               </div>
               <div class="meta-box">
                 <div class="meta-lbl">Kernel TCP_INFO (L4)</div>
                 <div class="meta-val">${wireTcp.available ? escapeHtml(`RTT ${wireTcp.rtt_ms}ms (${wireTcp.rtt_us}µs) • MSS ${wireTcp.snd_mss} / PMTU ${wireTcp.pmtu}`) : 'Unavailable'}</div>
-                <div style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);margin-top:3px;">
-                  ${wireTcp.available ? escapeHtml(`CWND ${wireTcp.snd_cwnd} • WScale ${wireTcp.snd_wscale}/${wireTcp.rcv_wscale} • ${(wireTcp.options || []).join(', ') || 'none'}`) : ''}
+                <div style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;">
+                  ${wireTcp.available ? `<span style="white-space:nowrap;">${escapeHtml(`CWND ${wireTcp.snd_cwnd}`)}</span><span style="white-space:nowrap;">&bull; ${escapeHtml(`WScale ${wireTcp.snd_wscale}/${wireTcp.rcv_wscale}`)}</span><span style="white-space:nowrap;">&bull; ${escapeHtml((wireTcp.options || []).join(', ') || 'none')}</span>` : ''}
                 </div>
               </div>
               <div class="meta-box">
@@ -1458,7 +1465,7 @@
             }
             ${wireTls.hex_dump
               ? `<div style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);margin-top:10px;margin-bottom:4px;">Raw TLS ServerHello Wire Dump (${wireTls.wire_bytes} bytes captured from pinned IP ${escapeHtml(wire.pinned_ip || '')}):</div>
-                 <div class="code-box" style="color:#a5f3fc;max-height:175px;">${escapeHtml(wireTls.hex_dump)}</div>`
+                 <pre class="code-box hex-box" style="margin:0;color:#a5f3fc;max-height:175px;">${escapeHtml(wireTls.hex_dump)}</pre>`
               : ''
             }
           </div>

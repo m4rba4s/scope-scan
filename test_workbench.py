@@ -101,6 +101,8 @@ class FrontendIntegrityTests(unittest.TestCase):
             "Wire / JA4S",
             "copy-wire-hex",
             "detectDefaultPatchStack",
+            "mono-raw",
+            "hex-box",
         ):
             self.assertIn(marker, html)
 

@@ -1022,11 +1022,16 @@ def run_passive_audit(
                     _check(
                         "wire-h2-rapid-reset",
                         "tls",
-                        "HTTP/2 MAX_CONCURRENT_STREAMS Elevated (Rapid Reset Risk)",
+                        "HTTP/2 MAX_CONCURRENT_STREAMS Elevated (Burst Surface)",
                         "warn",
                         "low",
                         -4,
-                        f"Binary SETTINGS frame advertises MAX_CONCURRENT_STREAMS={max_streams}; cap <= 256 to limit CVE-2023-44487 amplification.",
+                        (
+                            f"Binary SETTINGS frame advertises MAX_CONCURRENT_STREAMS={max_streams}, "
+                            "which widens per-connection burst concurrency. Patched servers primarily mitigate "
+                            "CVE-2023-44487 via RST_STREAM rate limiting; verify patch level, RST_STREAM limits, "
+                            "and consider capping <= 256."
+                        ),
                         "RFC 9113 / CVE-2023-44487",
                         "tls",
                     )
@@ -1036,11 +1041,14 @@ def run_passive_audit(
                     _check(
                         "wire-h2-rapid-reset",
                         "tls",
-                        "HTTP/2 Binary SETTINGS Frame (Rapid Reset Bounded)",
+                        "HTTP/2 Binary SETTINGS Frame (Bounded Stream Concurrency)",
                         "pass",
                         "info",
                         0,
-                        f"HTTP/2 SETTINGS_MAX_CONCURRENT_STREAMS={max_streams} (bounded <= 256 per RFC 9113 / CVE-2023-44487 guidance).",
+                        (
+                            f"HTTP/2 SETTINGS_MAX_CONCURRENT_STREAMS={max_streams} (bounded <= 256; "
+                            "also maintain server RST_STREAM rate limiting for full CVE-2023-44487 defense)."
+                        ),
                         "RFC 9113 / CVE-2023-44487",
                         "tls",
                     )
