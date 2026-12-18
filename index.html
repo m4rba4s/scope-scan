@@ -86,6 +86,17 @@
       font-size: 0.71rem;
       color: var(--muted);
     }
+    .suite-brand {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+    .suite-hex {
+      font-size: 0.58rem;
+      letter-spacing: 0.08em;
+      color: rgba(143, 163, 188, 0.62);
+      margin-top: 2px;
+    }
     .suite-links { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .suite-link {
       color: var(--muted);
@@ -969,7 +980,10 @@
 <body>
   <div class="app">
     <div class="suite-bar" role="navigation" aria-label="Low-Level Labs Suite">
-      <span>LOW-LEVEL-LABS.ORG</span>
+      <div class="suite-brand">
+        <span>LOW-LEVEL-LABS.ORG</span>
+        <span class="suite-hex">6D 65 6C 74 69 6E 67 5F 72 65 61 6C 69 74 79</span>
+      </div>
       <div class="suite-links">
         <span class="suite-link active">&bull; ScopeScan Engine</span>
         <a class="suite-link" href="/labs/aslr/">ASLR Lab</a>
