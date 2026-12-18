@@ -184,7 +184,14 @@ def generate_remediation_kit(
     for key in requested:
         pair = HEADER_VALUES.get(key)
         if pair:
-            cf_lines.append(f'    headers.set("{pair[0]}", "{pair[1]}");')
+            if key == "content-security-policy":
+                cf_lines.extend([
+                    "    // Roll out CSP in Report-Only first and allowlist your actual CDN/API origins before enforcing:",
+                    f'    headers.set("Content-Security-Policy-Report-Only", "{pair[1]}");',
+                    f'    // headers.set("{pair[0]}", "{pair[1]}");',
+                ])
+            else:
+                cf_lines.append(f'    headers.set("{pair[0]}", "{pair[1]}");')
     cf_lines.extend([
         "    return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers });",
         "  }",

@@ -108,6 +108,54 @@ def is_weak_tls_cipher(protocol: str, cipher: str) -> bool:
     return protocol != "TLSv1.3" and "ECDHE" not in upper
 
 
+def detect_cdn_waf(headers: dict[str, str]) -> str | None:
+    """Detect managed CDN/WAF strictly from authoritative edge/proxy headers.
+
+    Never inspect policy/reporting headers such as Content-Security-Policy or Report-To,
+    which often reference third-party CDNs (e.g. cdnjs.cloudflare.com) on direct origins.
+    """
+    server_lower = headers.get("server", "").lower()
+    via_lower = headers.get("via", "").lower()
+    x_cdn_lower = headers.get("x-cdn", "").lower()
+    x_powered_lower = headers.get("x-powered-by", "").lower()
+    edge_markers = (
+        ("cloudflare", "cf-ray" in headers or "cf-cache-status" in headers or "cloudflare" in server_lower),
+        (
+            "cloudfront",
+            "x-amz-cf-id" in headers
+            or "x-amz-cf-pop" in headers
+            or "cloudfront" in via_lower
+            or "cloudfront" in server_lower,
+        ),
+        (
+            "fastly",
+            "x-fastly-request-id" in headers
+            or "fastly-restarts" in headers
+            or "fastly" in via_lower
+            or "fastly" in server_lower,
+        ),
+        (
+            "akamai",
+            "akamai-grn" in headers
+            or "x-akamai-transformed" in headers
+            or "akamai" in server_lower
+            or "akamaighost" in server_lower,
+        ),
+        (
+            "imperva",
+            "x-iinfo" in headers or "imperva" in x_cdn_lower or "incapsula" in x_cdn_lower,
+        ),
+        ("sucuri", "x-sucuri-id" in headers or "sucuri" in server_lower),
+        ("vercel", "x-vercel-id" in headers or "vercel" in server_lower),
+        ("netlify", "x-nf-request-id" in headers or "netlify" in server_lower),
+        ("ddos-guard", "ddos-guard" in server_lower or "ddos-guard" in x_powered_lower),
+    )
+    for name, matched in edge_markers:
+        if matched:
+            return name
+    return None
+
+
 def analyze_header_quality(headers: dict[str, str]) -> list[str]:
     """Audit quality of present security headers per OWASP OSHP & MDN HTTP Observatory."""
     issues: list[str] = []
@@ -533,10 +581,7 @@ def run_passive_audit(
         nginx_match = next((m for m in NGINX_FAMILY_MARKERS if m in server_lower), None)
         is_nginx = nginx_match is not None
         version_disclosed = "/" in server_header and any(ch.isdigit() for ch in server_header.split("/", 1)[1])
-        cdn_detected = next(
-            (hint for hint in CDN_WAF_HINTS if hint in server_lower or hint in str(headers).lower()),
-            None,
-        )
+        cdn_detected = detect_cdn_waf(headers)
         missing_headers = [h for h in SECURITY_HEADERS if h not in headers]
         missing_cross_origin = [h for h in CROSS_ORIGIN_HEADERS if h not in headers]
         header_quality_issues = analyze_header_quality(headers)
@@ -1188,7 +1233,7 @@ def run_passive_audit(
                 checks.append(
                     _check(
                         "wire-h2-rapid-reset",
-                        "tls",
+                        "http2",
                         "HTTP/2 MAX_CONCURRENT_STREAMS Elevated (Burst Surface)",
                         "warn",
                         "low",
@@ -1207,7 +1252,7 @@ def run_passive_audit(
                 checks.append(
                     _check(
                         "wire-h2-rapid-reset",
-                        "tls",
+                        "http2",
                         "HTTP/2 Binary SETTINGS Frame (Bounded Stream Concurrency)",
                         "pass",
                         "info",

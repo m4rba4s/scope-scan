@@ -737,6 +737,100 @@ class SecurityAndEngineTests(unittest.TestCase):
         self.assertIn("MAX_CONCURRENT_STREAMS=512", rr["match_note"])
         self.assertIn("unverified externally", rr["match_note"])
 
+    def test_cdn_detection_ignores_csp_mentions_and_h2_category_and_cf_csp(self) -> None:
+        self.assertIsNone(
+            engine.detect_cdn_waf({
+                "server": "proxygen-bolt",
+                "content-security-policy": "script-src 'self' https://cdnjs.cloudflare.com",
+                "report-to": '{"endpoints":[{"url":"https://example.cloudflare.com/report"}]}',
+            })
+        )
+        self.assertEqual(engine.detect_cdn_waf({"cf-ray": "999999-VIE", "server": "cloudflare"}), "cloudflare")
+        self.assertEqual(engine.detect_cdn_waf({"x-amz-cf-id": "abc123"}), "cloudfront")
+
+        with (
+            patch.object(engine, "resolve_and_validate", return_value=["93.184.216.34"]),
+            patch.object(
+                engine,
+                "_follow_canonical_redirects",
+                return_value=(
+                    "example.com",
+                    "/",
+                    "93.184.216.34",
+                    {
+                        "reachable": True,
+                        "status": 200,
+                        "headers": {
+                            "server": "proxygen-bolt",
+                            "content-security-policy": "script-src 'self' https://cdnjs.cloudflare.com",
+                        },
+                        "cookies": [],
+                        "body_sample": "<html></html>",
+                        "error": None,
+                    },
+                    {"redirect_chain": [], "initial_status": 200, "stopped_reason": ""},
+                ),
+            ),
+            patch.object(
+                engine,
+                "pinned_http_request",
+                side_effect=[
+                    {
+                        "reachable": True,
+                        "status": 200,
+                        "headers": {
+                            "server": "proxygen-bolt",
+                            "content-security-policy": "script-src 'self' https://cdnjs.cloudflare.com",
+                        },
+                        "cookies": [],
+                        "body_sample": "<html></html>",
+                        "error": None,
+                    },
+                    {"reachable": False, "status": 0, "headers": {}, "cookies": [], "error": None},
+                ],
+            ),
+            patch.object(
+                engine,
+                "pinned_tls_probe",
+                return_value={
+                    "reachable": True,
+                    "pinned_ip": "93.184.216.34",
+                    "protocol": "TLSv1.3",
+                    "cipher": "TLS_AES_256_GCM_SHA384",
+                    "cipher_bits": 256,
+                    "issuer": "CN=R3",
+                    "not_before": "Jan 01 00:00:00 2026 GMT",
+                    "not_after": "Jan 01 00:00:00 2028 GMT",
+                    "days_left": 60,
+                    "san_count": 1,
+                    "sans": ["example.com"],
+                    "error": None,
+                },
+            ),
+            patch.object(engine, "probe_wire_telemetry", return_value={
+                "reachable": True,
+                "tls_wire": {"ok": True, "ja4s": "t1302h2_1302_a56c5b993250", "ja3s": "deadbeef", "key_share_group": "X25519MLKEM768", "pqc_supported": True},
+                "http2": {"ok": True, "alpn": "h2", "max_concurrent_streams": 128, "rapid_reset_posture": "hardened", "settings": {}},
+                "tcp_info": {"available": False},
+                "timings": {},
+            }),
+        ):
+            res = engine.run_passive_audit("example.com", modules=["headers", "tls", "wire"])
+        self.assertIsNone(res["cdn_detected"])
+        h2_chk = next(c for c in res["checks"] if c["id"] == "wire-h2-rapid-reset")
+        self.assertEqual(h2_chk["category"], "http2")
+        cf_kit = remediation.generate_remediation_kit(
+            target="example.com",
+            root="example.com",
+            server_header="proxygen-bolt",
+            missing_headers=["content-security-policy"],
+            missing_cross_origin=[],
+            is_nginx=False,
+            cdn_detected=None,
+            dns_info={},
+        )
+        self.assertIn("Content-Security-Policy-Report-Only", cf_kit["cloudflare"])
+
 
 class WSGISaaSIntegrationTests(unittest.TestCase):
     def setUp(self) -> None:

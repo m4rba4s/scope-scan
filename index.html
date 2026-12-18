@@ -929,6 +929,9 @@
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
         padding-bottom: 4px;
+        padding-right: 26px;
+        mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+        -webkit-mask-image: linear-gradient(to right, #000 88%, transparent 100%);
         scrollbar-width: none;
       }
       .nav-tabs::-webkit-scrollbar { display: none; }
@@ -1030,7 +1033,7 @@
         </div>
         <div class="scan-bar">
           <div class="kbd-wrap">
-            <input class="text-input" id="domainInput" type="text" placeholder="Enter domain (e.g. example.com, cloudflare.com)" maxlength="180" />
+            <input class="text-input" id="domainInput" type="text" placeholder="Enter domain (e.g. example.com)" maxlength="180" />
             <span class="kbd-hint" title="Press / to focus">/</span>
           </div>
           <button class="btn primary" id="btnRunScan" data-action="run-scan">Run Live Audit</button>
@@ -1330,7 +1333,7 @@
             <li><strong>SSRF &amp; DNS-Rebinding Guard:</strong> Single-resolve public-routable IP validation blocking RFC1918, loopback, CGNAT, NAT64, and cloud metadata (<code>169.254.169.254</code>), pinning HTTP &amp; TLS sockets directly to the validated IP.</li>
             <li><strong>Zero-Leak SaaS OPSEC:</strong> Cross-tenant feeds (<code>/api/scans</code>, <code>/api/history</code>) and verification tokens are locked down in public SaaS mode; session history stays strictly in your browser.</li>
             <li><strong>Hardened Host &amp; Headers:</strong> SHA-256 hash-locked <code>script-src</code> CSP, <code>HSTS preload</code>, <code>X-Frame-Options: DENY</code>, <code>COOP/CORP</code>, RFC 9116 <code>security.txt</code>, unprivileged <code>scopescan</code> user with <code>ProtectHome=yes</code>, cgroup resource caps, and Nginx <code>limit_req</code>.</li>
-            <li><strong>Verified Quality Gate:</strong> Automated <code>ruff</code>, <code>mypy</code>, <code>bandit</code>, <code>semgrep</code>, 21 unit/integration tests, and 1000-request concurrent TCP stress benchmark (820+ RPS, zero 5xx).</li>
+            <li><strong>Verified Quality Gate:</strong> Automated <code>ruff</code>, <code>mypy</code>, <code>bandit</code>, <code>semgrep</code>, 22 unit/integration tests, and 1000-request concurrent TCP stress benchmark (820+ RPS, zero 5xx).</li>
           </ul>
         </div>
       </div>
@@ -1602,9 +1605,11 @@
       const scansCount = Number(state.stats.total_scans || 0);
       const cvesCount = Number(state.stats.cve_count || 0);
       const kevCount = Number(state.stats.kev_count || 0);
-      document.getElementById('hdrStatsBadge').textContent = scansCount >= 200
-        ? `${scansCount} scans • ${cvesCount} CVEs`
-        : `${cvesCount} CVEs • ${kevCount} CISA KEV`;
+      const statsBadge = document.getElementById('hdrStatsBadge');
+      statsBadge.textContent = scansCount >= 200
+        ? `${scansCount} scans • ${kevCount} CISA KEV`
+        : `${kevCount} CISA KEV • Curated Intel`;
+      statsBadge.title = `Prioritized CISA KEV feed + curated web-stack rules (${cvesCount} total entries; not a raw full-NVD dump)`;
 
       document.getElementById('moduleChips').innerHTML = Object.keys(state.modules).map(key => {
         const on = state.modules[key];
@@ -1826,6 +1831,7 @@
         { id: 'issues', label: `Issues (${(s.summary && s.summary.issues) || 0})` },
         { id: 'headers', label: 'Headers' },
         { id: 'tls', label: 'TLS' },
+        { id: 'http2', label: 'HTTP/2' },
         { id: 'cookies_cors', label: 'Cookies & CORS' },
         { id: 'dns', label: 'DNS & Email' },
         { id: 'hygiene', label: 'Hygiene' }
@@ -2010,8 +2016,9 @@
               <div class="meta-box">
                 <div class="meta-lbl">TLS ServerHello Wire</div>
                 <div class="meta-val">${wireTls.ok ? escapeHtml(`${wireTls.negotiated_version} • ${wireTls.cipher_hex} (${wireTls.wire_bytes}B)`) : escapeHtml(wireTls.error || 'Unavailable')}</div>
-                <div style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;">
-                  ${wireTls.ok ? `<span style="white-space:nowrap;">${escapeHtml(`JA3S: ${wireTls.ja3s}`)}</span><span style="white-space:nowrap;">&bull; ${escapeHtml(String(wireTls.extension_count))}&nbsp;ext</span>` : ''}
+                <div style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);margin-top:3px;display:flex;flex-direction:column;gap:2px;">
+                  ${wireTls.ok ? `<span style="overflow-wrap:anywhere;word-break:break-all;">${escapeHtml(`JA4S: ${String(wireTls.ja4s || '').toLowerCase()}`)}</span>` : ''}
+                  ${wireTls.ok ? `<span style="overflow-wrap:anywhere;word-break:break-all;">${escapeHtml(`JA3S: ${String(wireTls.ja3s || '').toLowerCase()}`)} &bull; ${escapeHtml(String(wireTls.extension_count))}&nbsp;ext</span>` : ''}
                 </div>
               </div>
               <div class="meta-box">
@@ -2111,7 +2118,7 @@
               ${sarifHref ? `<a class="btn sm" href="${escapeHtml(sarifHref)}" download>Download SARIF 2.1.0</a>` : ''}
               <button class="btn sm" data-action="download-json">Download JSON</button>
               <span style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);margin-left:auto;">
-                Scanned: ${escapeHtml((s.scanned_at || '').replace('T', ' ').replace('Z', ' UTC'))}
+                Scanned: ${escapeHtml(s.scanned_at ? `${String(s.scanned_at).slice(0, 19).replace('T', ' ')} UTC` : 'n/a')}
               </span>
             </div>
             ${badgeSnippetHtml}
