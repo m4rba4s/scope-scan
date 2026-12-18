@@ -17,6 +17,7 @@ RUN useradd --create-home --shell /usr/sbin/nologin --uid 10001 scopescan \
 
 WORKDIR /app
 COPY --chown=scopescan:scopescan scopescan ./scopescan
+COPY --chown=scopescan:scopescan assets ./assets
 COPY --chown=scopescan:scopescan server.py index.html ./
 
 USER scopescan

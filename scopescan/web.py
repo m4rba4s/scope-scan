@@ -377,6 +377,25 @@ class ScopeScanWSGIApp:
                 req_id=req_id,
             )
 
+        if path == "/robots.txt":
+            robots_txt = (
+                "User-agent: *\n"
+                "Allow: /\n"
+                "Allow: /labs/aslr/\n"
+                "Allow: /labs/kaslr/\n"
+                "Disallow: /api/\n"
+                "Disallow: /r/\n"
+            ).encode()
+            return self._respond(
+                start_response,
+                "200 OK",
+                "text/plain; charset=utf-8",
+                robots_txt,
+                cache_control="public, max-age=3600",
+                head_only=head_only,
+                req_id=req_id,
+            )
+
         if path == "/abuse":
             base = self.config.public_base_url or "https://low-level-labs.org"
             host_part = base.split("://", 1)[-1].split("/", 1)[0] or "low-level-labs.org"

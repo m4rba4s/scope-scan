@@ -1089,8 +1089,8 @@
               </div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
-              <a class="btn sm primary" id="aslrLabCta" href="/labs/aslr/">Launch ASLR Lab &nearr;</a>
-              <a class="btn sm" href="https://github.com/m4rba4s/ASLR-bypass-simulation" target="_blank" rel="noopener noreferrer">GitHub &nearr;</a>
+              <a class="btn sm primary" id="aslrLabCta" href="/labs/aslr/">Launch ASLR Lab ↗</a>
+              <a class="btn sm" href="https://github.com/m4rba4s/ASLR-bypass-simulation" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
             </div>
           </div>
 
@@ -1118,8 +1118,8 @@
               </div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
-              <a class="btn sm primary" id="kaslrLabCta" href="/labs/kaslr/">Launch KASLR Lab &nearr;</a>
-              <a class="btn sm" href="https://github.com/m4rba4s/KASLR-advantures" target="_blank" rel="noopener noreferrer">GitHub &nearr;</a>
+              <a class="btn sm primary" id="kaslrLabCta" href="/labs/kaslr/">Launch KASLR Lab ↗</a>
+              <a class="btn sm" href="https://github.com/m4rba4s/KASLR-advantures" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
             </div>
           </div>
         </div>
@@ -1250,8 +1250,8 @@
               </div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
-              <a class="btn sm primary" href="/labs/aslr/">Launch ASLR Lab &nearr;</a>
-              <a class="btn sm" href="https://github.com/m4rba4s/ASLR-bypass-simulation" target="_blank" rel="noopener noreferrer">GitHub &nearr;</a>
+              <a class="btn sm primary" href="/labs/aslr/">Launch ASLR Lab ↗</a>
+              <a class="btn sm" href="https://github.com/m4rba4s/ASLR-bypass-simulation" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
             </div>
           </div>
 
@@ -1272,8 +1272,8 @@
               </div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
-              <a class="btn sm primary" href="/labs/kaslr/">Launch KASLR Lab &nearr;</a>
-              <a class="btn sm" href="https://github.com/m4rba4s/KASLR-advantures" target="_blank" rel="noopener noreferrer">GitHub &nearr;</a>
+              <a class="btn sm primary" href="/labs/kaslr/">Launch KASLR Lab ↗</a>
+              <a class="btn sm" href="https://github.com/m4rba4s/KASLR-advantures" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
             </div>
           </div>
         </div>
@@ -1323,7 +1323,7 @@
       <div class="modal-foot">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn sm green" data-action="audit-self-portal">Run Live Self-Audit (low-level-labs.org)</button>
-          <a class="btn sm primary" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">View Source on GitHub &nearr;</a>
+          <a class="btn sm primary" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">View Source on GitHub ↗</a>
         </div>
         <button class="btn sm" data-action="close-arch-modal">Close (Esc)</button>
       </div>
@@ -1921,7 +1921,7 @@
                           <div style="font-family:var(--mono);font-size:0.72rem;color:var(--muted);">
                             Fixed: <code>${escapeHtml(m.fixed_version || 'Vendor advisory')}</code> &bull;
                             ${m.cwe ? escapeHtml(m.cwe) + ' &bull; ' : ''}${escapeHtml(m.mitre_technique || 'T1190')} &bull;
-                            <a class="cve-link" href="${escapeHtml(m.nvd_url || ('https://nvd.nist.gov/vuln/detail/' + m.cve_id))}" target="_blank" rel="noopener noreferrer" data-action="noop">NVD &nearr;</a>
+                            <a class="cve-link" href="${escapeHtml(m.nvd_url || ('https://nvd.nist.gov/vuln/detail/' + m.cve_id))}" target="_blank" rel="noopener noreferrer" data-action="noop">NVD ↗</a>
                           </div>
                           <button class="btn sm primary" data-action="open-cve-dossier" data-arg="${escapeHtml(m.cve_id)}">Inspect Dossier &amp; Code &rarr;</button>
                         </div>
@@ -2125,7 +2125,7 @@
               <div style="display:flex;gap:6px;">
                 <button class="btn sm primary" data-action="copy-patch">Copy</button>
                 <button class="btn sm" data-action="download-patch">Download</button>
-                <button class="btn sm" data-action="open-patch-tab">New Tab &nearr;</button>
+                <button class="btn sm" data-action="open-patch-tab">New Tab ↗</button>
               </div>
             </div>
             <div class="mod-chips" style="margin-top:0;margin-bottom:10px;">
@@ -2403,7 +2403,7 @@ Content: ${escapeHtml(v.token)}</div>
                   ${c.is_kev ? '<span class="badge red">CISA KEV</span>' : ''}
                   ${c.ransomware_use === 'Known' ? '<span class="badge amber">Ransomware</span>' : ''}
                   ${c.cvss ? `<span class="badge muted">CVSS ${Number(c.cvss).toFixed(1)}</span>` : ''}
-                  <a class="cve-link" href="https://nvd.nist.gov/vuln/detail/${escapeHtml(c.cve_id)}" target="_blank" rel="noopener noreferrer" data-action="noop">NVD &nearr;</a>
+                  <a class="cve-link" href="https://nvd.nist.gov/vuln/detail/${escapeHtml(c.cve_id)}" target="_blank" rel="noopener noreferrer" data-action="noop">NVD ↗</a>
                 </div>
               </div>
               <div style="font-size:0.78rem;color:#cbd5e1;">${escapeHtml(c.match_note || c.description || '')}</div>
@@ -2510,7 +2510,7 @@ Content: ${escapeHtml(v.token)}</div>
         sum.is_kev ? '<span class="badge red">CISA KEV</span>' : '',
         sum.ransomware_use === 'Known' ? '<span class="badge amber">Ransomware</span>' : '',
         app.distro_backport_check ? '<span class="badge muted">Distro Backport Check</span>' : '',
-        `<a class="btn sm" href="${escapeHtml(sum.nvd_url || '#')}" target="_blank" rel="noopener noreferrer">NVD &nearr;</a>`
+        `<a class="btn sm" href="${escapeHtml(sum.nvd_url || '#')}" target="_blank" rel="noopener noreferrer">NVD ↗</a>`
       ].join('');
 
       const verHtml = (d.verification_steps || []).map(st => `

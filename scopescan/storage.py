@@ -27,20 +27,33 @@ class Storage:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._write_lock = threading.Lock()
         self._local = threading.local()
+        self._conns: list[sqlite3.Connection] = []
         self._init_db()
 
     def _get_conn(self) -> sqlite3.Connection:
         conn: sqlite3.Connection | None = getattr(self._local, "conn", None)
         if conn is not None:
             return conn
-        conn = sqlite3.connect(self.db_path, timeout=15.0, isolation_level=None)
+        conn = sqlite3.connect(self.db_path, timeout=15.0, isolation_level=None, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout=5000;")
         conn.execute("PRAGMA synchronous=NORMAL;")
         conn.execute("PRAGMA temp_store=MEMORY;")
         conn.execute("PRAGMA foreign_keys=ON;")
         self._local.conn = conn
+        self._conns.append(conn)
         return conn
+
+    def close(self) -> None:
+        """Close all tracked SQLite connections cleanly."""
+        with self._write_lock:
+            self._local.conn = None
+            while self._conns:
+                conn = self._conns.pop()
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
 
     def _init_db(self) -> None:
         with self._write_lock:

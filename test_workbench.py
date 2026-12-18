@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import re
@@ -366,8 +367,10 @@ class SecurityAndEngineTests(unittest.TestCase):
         self.assertGreater(len(sarif["runs"][0]["results"]), 5)
 
     def test_cve_semver_matching_zero_false_positives_and_kev_sync(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            repo = storage.Storage(Path(tmpdir) / "cve.db")
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            contextlib.closing(storage.Storage(Path(tmpdir) / "cve.db")) as repo,
+        ):
             cve_db.ensure_seeded(repo)
 
             # Outdated nginx 1.18.0 MUST match nginx < 1.25.3, < 1.21.0, < 1.23.2, < 1.27.1
@@ -446,8 +449,10 @@ class SecurityAndEngineTests(unittest.TestCase):
             self.assertEqual(added_kev[0]["product_key"], "apache")
 
     def test_cve_pragmatic_filtering_os_backports_cookies_html_and_dossier(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            repo = storage.Storage(Path(tmpdir) / "pragmatic.db")
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            contextlib.closing(storage.Storage(Path(tmpdir) / "pragmatic.db")) as repo,
+        ):
             cve_db.ensure_seeded(repo)
 
             # 1) Apache/2.4.52 (Ubuntu) + PHPSESSID cookie:
@@ -751,6 +756,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.app = web.create_app(self.cfg)
 
     def tearDown(self) -> None:
+        self.app.storage.close()
         self.tmp.cleanup()
 
     def _fake_scan_result(self, domain: str = "demo.example", score: int = 82, grade: str = "B+") -> dict[str, Any]:
@@ -1073,6 +1079,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
                 ui_html_path=REPO_DIR / "index.html",
             )
         )
+        self.addCleanup(local_app.storage.close)
         st, _, raw = _wsgi_call(
             local_app, "POST", "/api/scan", body=json.dumps({"domain": "other.example"}).encode("utf-8")
         )
@@ -1114,6 +1121,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
 
     def test_storage_persists_multiple_history_entries(self) -> None:
         repo = storage.Storage(self.root / "hist.db")
+        self.addCleanup(repo.close)
         r1 = repo.save_scan(self._fake_scan_result("trend.example", score=45, grade="D"))
         r2 = repo.save_scan(self._fake_scan_result("trend.example", score=96, grade="A+"))
         self.assertNotEqual(r1["scan_id"], r2["scan_id"])
@@ -1126,6 +1134,8 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         shared_db = self.root / "shared_workers.db"
         worker_a = storage.Storage(shared_db)
         worker_b = storage.Storage(shared_db)
+        self.addCleanup(worker_a.close)
+        self.addCleanup(worker_b.close)
         for i in range(3):
             ok, _ = worker_a.check_rate_limit("198.51.100.9", f"d{i}.example", limit_per_min=3, target_cooldown_sec=0)
             self.assertTrue(ok)
@@ -1230,9 +1240,15 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(hdr_og.get("cross-origin-resource-policy"), "cross-origin")
         self.assertTrue(raw_og.startswith(b"\x89PNG\r\n\x1a\n"))
 
+        st_robots, hdr_robots, raw_robots = _wsgi_call(self.app, "GET", "/robots.txt")
+        self.assertEqual(st_robots, 200)
+        self.assertIn("text/plain", hdr_robots.get("content-type", ""))
+        self.assertIn(b"Disallow: /api/", raw_robots)
+
         st_root, _, raw_root = _wsgi_call(self.app, "GET", "/")
         self.assertEqual(st_root, 200)
         html = raw_root.decode("utf-8")
+        self.assertNotIn("&nearr;", html)
         for needle in (
             "/favicon.svg",
             'property="og:image"',
