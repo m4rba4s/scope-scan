@@ -13,9 +13,9 @@ A production-hardened **Purple Team Perimeter Grader, Raw TLS/HTTP2/TCP Wire Ins
 ## Architecture & Capabilities
 
 1. **100% Real Parallel Passive Audit (`1. Live Audit`):**
-   - **SSRF & DNS-Rebinding Immune:** Single-resolution public-routable IP validation blocking RFC1918, loopback, CGNAT, NAT64, and `169.254.169.254`, pinning outbound HTTP & TLS sockets directly to the validated IP while preserving `Host` + TLS SNI and following canonical HTTPS redirects cleanly.
+   - **SSRF & DNS-Rebinding Hardened:** Single-resolution public-routable IP validation blocking RFC1918, loopback, CGNAT, NAT64, and `169.254.169.254`, pinning outbound HTTP & TLS sockets directly to the validated IP while preserving `Host` + TLS SNI and following canonical same-root HTTPS redirects only.
    - **Low-Level Wire Inspector (`scopescan/wire.py`):** Hand-crafted binary dissectors on raw sockets (`RFC 8446` TLS `ServerHello`, canonical lowercase **JA4S**, Post-Quantum **X25519MLKEM768** keyshare detection, `RFC 9113` HTTP/2 `SETTINGS` frames, and Linux kernel `TCP_INFO` RTT/PMTU/MSS/WScale telemetry) with copyable hex dumps.
-   - **Transparent A+–F Grading (0–100) & Interactive What-If Patch ROI:** Aligned with **OWASP OSHP 2025/2026**, **Mozilla TLS (Intermediate)**, and **RFC 7208 / 7489 / 8461 / 8659 / 9116**, rendered with an animated SVG Radial Score Gauge and multi-run Regression Sparkline.
+   - **Transparent A+–F Grading (0–100) & Interactive What-If Patch ROI:** Aligned with **OWASP Secure Headers (OSHP)**, **Mozilla TLS (Intermediate)**, and **RFC 7208 / 7489 / 8461 / 8659 / 9116**, rendered with an animated SVG Radial Score Gauge and multi-run Regression Sparkline.
    - **Pragmatic CVE & CISA KEV Matching + Clickable Dossiers:** Fingerprints stack, distro backports (`Ubuntu`, `Debian`, `RHEL`, `Windows`), passive cookies, and HTML markers, scoring CVEs (`0–100%` Fit) and generating copyable Markdown runbooks + Sigma/Suricata/WAF rules.
    - **10-Stack Hardening Patch Kit:** Auto-generates production configs for **Nginx / OpenResty**, **Caddy**, **Apache httpd**, **Cloudflare**, **FastAPI**, **Express.js**, **Go net/http**, **DNS Zone**, **Systemd / Docker**, and **GitHub SARIF CI** — plus one-click `.md` Client Report, `/r/<scan_id>` permalinks, `/badge/<domain>.svg`, and **SARIF 2.1.0**.
 
@@ -24,7 +24,7 @@ A production-hardened **Purple Team Perimeter Grader, Raw TLS/HTTP2/TCP Wire Ins
    - Runs Soft-404-calibrated non-destructive probes (`--path-as-is`) for Nginx off-by-slash (`/static../.env`, `/assets../.env`), exposed dotfiles (`/.env`, `/.git/HEAD`), directory indexing, and `/server-status`.
 
 3. **Purple & CVE Hub, Red Playbook, Junior Guide & Isolated Client Simulator:**
-   - **3. Purple & CVE Hub:** Live CISA KEV sync (`python3 server.py --sync-cves` or `POST /api/cves/sync`) + Sigma YAML / Suricata / Cloudflare WAF / ModSecurity / SOC Log Hunting generator + MITRE ATT&CK matrix.
+   - **3. Purple & CVE Hub:** CISA KEV JSON feed + curated web-stack rules cached in local SQLite WAL (auto-synced daily via systemd timer with graceful cached fallback if CISA is unreachable; manual `POST /api/cves/sync` locked to `--mode local`) + Sigma YAML / Suricata / Cloudflare WAF / ModSecurity / SOC Log Hunting generator + MITRE ATT&CK matrix.
    - **4. Red Playbook:** Adaptive 6-phase PTES/WSTG snippets + persistent operator notes + Markdown export.
    - **5. Junior Red Guide & 6. Simulator [DEMO]:** Step-by-step authorized walkthrough and an explicitly isolated client presentation sandbox.
 
@@ -34,8 +34,10 @@ A production-hardened **Purple Team Perimeter Grader, Raw TLS/HTTP2/TCP Wire Ins
    - Live same-origin progress sync shown directly inside the ScopeScan portal.
 
 ## Hardening Highlights
-- SHA-256 hash-locked `script-src` & `style-src` CSP, `HSTS preload`, `X-Frame-Options: DENY`, `COOP/CORP`, RFC 9116 `/.well-known/security.txt`, `/abuse`, `.gov`/`.mil` & `optout.txt` blocklist.
-- Isolated host runtime under unprivileged `scopescan` user (`/opt/scopescan` read-only + `/var/lib/scopescan` DB), `ProtectHome=yes`, strict systemd syscall/IP/cgroup sandbox (`systemd-analyze security` `1.2 OK`), and Nginx `limit_req` + HTTP method filtering (`405`).
+- SHA-256 hash-locked `script-src` & `style-src` CSP, `HSTS preload`, `X-Frame-Options: DENY`, `COOP/CORP`, RFC 9116 `/.well-known/security.txt`, `/abuse` opt-out policy, `.gov`/`.mil` & `optout.txt` blocklists.
+- 128-bit unguessable `/r/<token>` capability URLs (`X-Robots-Tag: noindex, nofollow`, passive reports only — Level 2 active audits with structured request/response/baseline evidence are never published on `/r/`).
+- Admin/local-only routes (`/api/reports`, `/api/cves/sync`, `/api/scope/add`) return `403 Forbidden` in public `--mode saas`.
+- Isolated host runtime under unprivileged `scopescan` user (`/opt/scopescan` read-only + `/var/lib/scopescan` DB), `ProtectHome=yes`, strict systemd syscall/IP/cgroup sandbox (`systemd-analyze security` `1.2 OK`), SQLite cross-worker rate limits, and Nginx `limit_req` + HTTP method filtering (`405`).
 
 ## Quick Start (Local — Zero `pip install`)
 

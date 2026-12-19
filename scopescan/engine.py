@@ -1,7 +1,7 @@
 """Real-time parallel passive security posture engine with transparent A+..F grading and SARIF 2.1.0 export.
 
 Standards aligned:
-- OWASP Secure Headers Project (OSHP 2025/2026) & MDN HTTP Observatory
+- OWASP Secure Headers Project (OSHP) & MDN HTTP Observatory
 - Mozilla Server Side TLS (Intermediate Profile)
 - RFC 7208 (SPF), RFC 7489 (DMARC), RFC 8461 (MTA-STS), RFC 8659 (CAA), RFC 9116 (security.txt)
 """
@@ -831,7 +831,7 @@ def run_passive_audit(
                         "low",
                         -ded,
                         f"Missing modern isolation headers: {', '.join(missing_cross_origin)}.",
-                        "OWASP OSHP 2025/2026",
+                        "OWASP Secure Headers (OSHP)",
                     )
                 )
             else:
@@ -844,7 +844,7 @@ def run_passive_audit(
                         "info",
                         0,
                         f"COOP={headers['cross-origin-opener-policy']}, CORP={headers['cross-origin-resource-policy']}",
-                        "OWASP OSHP 2025/2026",
+                        "OWASP Secure Headers (OSHP)",
                     )
                 )
 

@@ -1025,8 +1025,8 @@
     <section class="view-section active" id="viewAudit">
       <div class="hero-scan">
         <div class="section-title" style="margin-bottom:4px;">
-          <span>Instant Real-Time Perimeter Security Audit (OWASP OSHP 2026 &bull; Mozilla TLS &bull; RFC 7208/7489/9116)</span>
-          <span class="badge">SSRF-Proof Pinned IP</span>
+          <span>Instant Real-Time Perimeter Security Audit (OWASP Secure Headers (OSHP) &bull; Mozilla TLS &bull; RFC 7208/7489/9116)</span>
+          <span class="badge" title="Single-resolve IP pinning, RFC1918/loopback/CGNAT/metadata blocklist, canonical same-root redirects only — verified by unit tests">SSRF-Hardened &bull; IP-Pinned</span>
         </div>
         <div style="font-size:0.83rem;color:var(--muted);">
           Enter any public domain to run real parallel HTTP/HTTPS, TLS crypto, cookie/CORS, DNS email, and web hygiene checks with transparent A+&ndash;F grading and tailored patches.
@@ -1043,7 +1043,6 @@
         <div class="mod-chips" style="margin-top:9px;">
           <span style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);">Quick demo:</span>
           <button class="chip" data-action="quick-scan" data-arg="low-level-labs.org">low-level-labs.org</button>
-          <button class="chip" data-action="quick-scan" data-arg="cloudflare.com">cloudflare.com</button>
           <button class="chip" data-action="quick-scan" data-arg="example.com">example.com</button>
         </div>
         <div class="mod-chips" id="moduleChips"></div>
@@ -1177,6 +1176,9 @@
             <button class="btn primary sm" id="btnSyncCves" data-action="sync-cves">Sync CISA KEV Feed</button>
           </div>
         </div>
+        <div style="font-size:0.75rem;color:var(--muted);background:rgba(129,140,248,0.08);border:1px solid rgba(129,140,248,0.28);border-radius:9px;padding:8px 11px;margin-bottom:10px;">
+          <strong>Provenance &amp; Cache:</strong> Backed by the official <strong>CISA KEV JSON feed</strong> plus curated web-stack CVE rules in local SQLite WAL. Auto-synced daily via <code>scopescan-cve-sync.timer</code> (15s timeout); audits never call external CVE APIs live and gracefully serve the cached SQLite catalog if CISA is unreachable.
+        </div>
         <div class="scan-bar" style="margin-top:0;">
           <input class="text-input" id="cveSearchInput" type="text" placeholder="Search CVE ID, product (nginx, apache, php, openssl), CWE, or keyword..." maxlength="120" />
           <button class="btn sm" data-action="search-cves">Search Catalog</button>
@@ -1227,6 +1229,7 @@
         <button class="btn sm primary" data-action="open-labs-modal">Interactive Labs</button>
         <button class="btn sm" data-action="open-arch-modal">Architecture &amp; Proof</button>
         <button class="btn sm" data-action="open-contact-modal">Contact</button>
+        <a class="btn sm" href="/abuse" target="_blank" rel="noopener noreferrer">Abuse &amp; Policy</a>
         <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
       </div>
     </footer>
@@ -1316,7 +1319,7 @@
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <span class="badge green">Zero Core Deps</span>
-          <span class="badge">SSRF IP-Pinned</span>
+          <span class="badge">SSRF-Hardened</span>
           <span class="badge green">SHA-256 CSP</span>
         </div>
       </div>
@@ -1330,9 +1333,9 @@
         <div class="dossier-step">
           <strong>Defense-in-Depth &amp; OPSEC Controls</strong>
           <ul style="margin:6px 0 0 18px;font-size:0.79rem;color:#cbd5e1;display:grid;gap:4px;">
-            <li><strong>SSRF &amp; DNS-Rebinding Guard:</strong> Single-resolve public-routable IP validation blocking RFC1918, loopback, CGNAT, NAT64, and cloud metadata (<code>169.254.169.254</code>), pinning HTTP &amp; TLS sockets directly to the validated IP.</li>
-            <li><strong>Zero-Leak SaaS OPSEC:</strong> Cross-tenant feeds (<code>/api/scans</code>, <code>/api/history</code>) and verification tokens are locked down in public SaaS mode; session history stays strictly in your browser.</li>
-            <li><strong>Hardened Host &amp; Headers:</strong> SHA-256 hash-locked <code>script-src</code> CSP, <code>HSTS preload</code>, <code>X-Frame-Options: DENY</code>, <code>COOP/CORP</code>, RFC 9116 <code>security.txt</code>, unprivileged <code>scopescan</code> user with <code>ProtectHome=yes</code>, cgroup resource caps, and Nginx <code>limit_req</code>.</li>
+            <li><strong>SSRF-Hardened &amp; IP-Pinned:</strong> Single-resolve public-routable IP validation blocking RFC1918, loopback, CGNAT, NAT64, and cloud metadata (<code>169.254.169.254</code>), pinning HTTP &amp; TLS sockets directly to the validated IP, and allowing only canonical same-root HTTPS redirects.</li>
+            <li><strong>Zero-Leak SaaS OPSEC &amp; Capability URLs:</strong> Cross-tenant feeds (<code>/api/scans</code>, <code>/api/history</code>), local CLI reports (<code>/api/reports</code>), and manual KEV sync (<code>/api/cves/sync</code>) are disabled in public SaaS mode. Passive share links use 128-bit unguessable <code>/r/&lt;token&gt;</code> IDs with <code>X-Robots-Tag: noindex, nofollow</code>; Level 2 active audits are never published on <code>/r/</code>.</li>
+            <li><strong>Abuse Controls &amp; Hardened Host:</strong> SQLite cross-worker sliding-window rate limits, per-target cooldowns, hourly target caps, <code>.gov/.mil</code> &amp; <code>optout.txt</code> blocklists, Nginx <code>limit_req</code>, SHA-256 CSP, <code>HSTS preload</code>, <code>COOP/CORP</code>, unprivileged <code>scopescan</code> user with <code>ProtectHome=yes</code>, and cgroup limits.</li>
             <li><strong>Verified Quality Gate:</strong> Automated <code>ruff</code>, <code>mypy</code>, <code>bandit</code>, <code>semgrep</code>, 22 unit/integration tests, and 1000-request concurrent TCP stress benchmark (820+ RPS, zero 5xx).</li>
           </ul>
         </div>
@@ -1615,6 +1618,9 @@
         const on = state.modules[key];
         return `<button class="chip ${on ? 'on' : ''}" data-action="toggle-mod" data-arg="${key}">${on ? '✓ ' : ''}${escapeHtml(MODULE_LABELS[key])}</button>`;
       }).join('');
+
+      const btnSyncTop = document.getElementById('btnSyncCves');
+      if (btnSyncTop) btnSyncTop.style.display = state.serverMode === 'local' ? '' : 'none';
 
       const btnScan = document.getElementById('btnRunScan');
       const btnForce = document.getElementById('btnForceScan');
@@ -2297,11 +2303,16 @@
         <div class="check-list">
           ${(a.checks || []).map(chk => {
             const cls = chk.status === 'pass' ? 'green' : chk.status === 'warn' ? 'amber' : 'red';
+            const ev = chk.evidence || null;
+            const evHtml = ev
+              ? `<div class="rt-code" style="margin-top:6px;font-size:0.7rem;color:#bae6fd;">REQ:      ${escapeHtml(ev.request)}\nRESP:     HTTP ${ev.http_status} | Content-Type: ${escapeHtml(ev.content_type)} | ${ev.response_bytes}B\nBASELINE: ${escapeHtml(ev.baseline)}\nVERDICT:  ${escapeHtml(ev.rationale)}</div>`
+              : '';
             return `
               <div class="check-row ${escapeHtml(chk.status)}">
-                <div>
+                <div style="flex:1;min-width:0;">
                   <div class="check-title">${escapeHtml(chk.title)} &mdash; <code>${escapeHtml(chk.path)}</code></div>
                   <div class="check-evidence">${escapeHtml(chk.detail)}</div>
+                  ${evHtml}
                   <div class="check-ref">${escapeHtml(chk.reference)} &bull; Observed HTTP ${chk.http_status}</div>
                 </div>
                 <span class="badge ${cls}">${escapeHtml(chk.status.toUpperCase())}</span>
@@ -2356,10 +2367,13 @@ Content: ${escapeHtml(v.token)}</div>
     function renderPurpleView() {
       const meta = state.cveMeta || {};
       const kevFeed = (meta.feeds || []).find(f => f.feed_name === 'cisa-kev');
-      const syncStamp = kevFeed && kevFeed.synced_at ? ` • KEV synced ${kevFeed.synced_at.slice(0, 10)} (v${kevFeed.catalog_version || '?'})` : ' • CISA KEV not synced yet (click Sync)';
+      const syncStamp = kevFeed && kevFeed.synced_at
+        ? ` • KEV synced ${kevFeed.synced_at.slice(0, 10)} (v${kevFeed.catalog_version || '?'})`
+        : (state.serverMode === 'local' ? ' • CISA KEV not synced yet (click Sync)' : ' • CISA KEV auto-synced daily via timer');
       document.getElementById('cveMetaBadge').textContent = `${meta.total_cves ?? state.stats.cve_count ?? 0} CVEs (${meta.kev_count ?? state.stats.kev_count ?? 0} KEV)${syncStamp}`;
 
       const btnSync = document.getElementById('btnSyncCves');
+      btnSync.style.display = state.serverMode === 'local' ? '' : 'none';
       btnSync.disabled = state.cveSyncing;
       btnSync.textContent = state.cveSyncing ? 'Syncing CISA KEV...' : 'Sync CISA KEV Feed';
 

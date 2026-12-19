@@ -345,11 +345,13 @@ class ScopeScanWSGIApp:
     ) -> list[bytes]:
         # Frontend SPA & Permalink routes (/ and /r/<scan_id>)
         if path in {"/", "/index.html"} or (path.startswith("/r/") and _SCAN_ID_RE.fullmatch(path[3:])):
+            extra = [("X-Robots-Tag", "noindex, nofollow")] if path.startswith("/r/") else None
             return self._respond(
                 start_response,
                 "200 OK",
                 "text/html; charset=utf-8",
                 self._html_bytes,
+                extra_headers=extra,
                 head_only=head_only,
                 req_id=req_id,
             )
@@ -498,14 +500,24 @@ class ScopeScanWSGIApp:
                     start_response,
                     "200 OK",
                     sarif_doc,
-                    extra_headers=[("Content-Disposition", f'attachment; filename="{safe_name}"')],
+                    extra_headers=[
+                        ("Content-Disposition", f'attachment; filename="{safe_name}"'),
+                        ("X-Robots-Tag", "noindex, nofollow"),
+                    ],
                     head_only=head_only,
                     req_id=req_id,
                 )
             scan = self.storage.get_scan(rest)
             if scan is None:
                 return self._json(start_response, "404 Not Found", {"error": "Scan not found"}, head_only=head_only, req_id=req_id)
-            return self._json(start_response, "200 OK", self._attach_urls(scan), head_only=head_only, req_id=req_id)
+            return self._json(
+                start_response,
+                "200 OK",
+                self._attach_urls(scan),
+                extra_headers=[("X-Robots-Tag", "noindex, nofollow")],
+                head_only=head_only,
+                req_id=req_id,
+            )
 
         if path.startswith("/api/history/"):
             raw_domain = unquote(path[len("/api/history/") :])
@@ -636,6 +648,14 @@ class ScopeScanWSGIApp:
             return self._json(start_response, "200 OK", dossier, head_only=head_only, req_id=req_id)
 
         if path == "/api/reports":
+            if self.config.mode != "local":
+                return self._json(
+                    start_response,
+                    "403 Forbidden",
+                    {"error": "Local CLI report browser is disabled in public SaaS mode"},
+                    head_only=head_only,
+                    req_id=req_id,
+                )
             return self._json(
                 start_response,
                 "200 OK",
@@ -645,6 +665,14 @@ class ScopeScanWSGIApp:
             )
 
         if path.startswith("/api/reports/"):
+            if self.config.mode != "local":
+                return self._json(
+                    start_response,
+                    "403 Forbidden",
+                    {"error": "Local CLI report browser is disabled in public SaaS mode"},
+                    head_only=head_only,
+                    req_id=req_id,
+                )
             run_id = unquote(path[len("/api/reports/") :])
             try:
                 doc = load_local_report(run_id, self.config.reports_dir)
@@ -669,6 +697,18 @@ class ScopeScanWSGIApp:
         client_ip = self._client_ip(environ)
 
         if path == "/api/cves/sync":
+            if self.config.mode != "local":
+                return self._json(
+                    start_response,
+                    "403 Forbidden",
+                    {
+                        "error": (
+                            "Manual CISA KEV sync is disabled in public SaaS mode; "
+                            "the catalog auto-syncs daily via systemd timer with SQLite cache fallback"
+                        )
+                    },
+                    req_id=req_id,
+                )
             ok, rl_msg = self.storage.check_rate_limit(
                 client_ip,
                 "cve-sync:cisa-kev",

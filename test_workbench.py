@@ -1003,11 +1003,14 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(feed_doc["scans"], [])
         self.assertEqual(feed_doc["feed_mode"], "private")
 
-        # Permalink HTML route & API fetch
-        status, _, _ = _wsgi_call(self.app, "GET", f"/r/{scan_id}")
+        # Permalink HTML route & API fetch (128-bit capability token + noindex headers)
+        self.assertEqual(len(scan_id), 32)
+        status, perm_hdrs, _ = _wsgi_call(self.app, "GET", f"/r/{scan_id}")
         self.assertEqual(status, 200)
-        status, _, raw_get = _wsgi_call(self.app, "GET", f"/api/scans/{scan_id}")
+        self.assertEqual(perm_hdrs.get("x-robots-tag"), "noindex, nofollow")
+        status, api_scan_hdrs, raw_get = _wsgi_call(self.app, "GET", f"/api/scans/{scan_id}")
         self.assertEqual(status, 200)
+        self.assertEqual(api_scan_hdrs.get("x-robots-tag"), "noindex, nofollow")
         fetched_scan = json.loads(raw_get)
         self.assertEqual(fetched_scan["target"], "demo.example")
         # Auto-hydration fills legacy scans missing cve_intel & purple_pack
@@ -1019,6 +1022,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         status, sarif_hdrs, raw_sarif = _wsgi_call(self.app, "GET", f"/api/scans/{scan_id}/sarif")
         self.assertEqual(status, 200)
         self.assertIn("attachment", sarif_hdrs.get("content-disposition", ""))
+        self.assertEqual(sarif_hdrs.get("x-robots-tag"), "noindex, nofollow")
         self.assertEqual(json.loads(raw_sarif)["version"], "2.1.0")
 
         # Dynamic SVG badge
@@ -1041,12 +1045,31 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertGreaterEqual(cve_data["meta"]["total_cves"], 13)
         self.assertTrue(any(c["cve_id"] == "CVE-2023-44487" for c in cve_data["cves"]))
 
+        # Admin/local-only endpoints MUST return 403 in public SaaS mode
+        st_rep, _, _ = _wsgi_call(self.app, "GET", "/api/reports")
+        self.assertEqual(st_rep, 403)
+        st_rep_id, _, _ = _wsgi_call(self.app, "GET", "/api/reports/run-1")
+        self.assertEqual(st_rep_id, 403)
+        st_sync_saas, _, _ = _wsgi_call(self.app, "POST", "/api/cves/sync", body=b"{}")
+        self.assertEqual(st_sync_saas, 403)
+
+        # Verify manual CISA KEV sync still works in --mode local
+        local_sync_app = web.create_app(
+            AppConfig(
+                mode="local",
+                db_path=self.root / "local_sync.db",
+                scope_path=self.root / "local_sync_scope.txt",
+                reports_dir=self.root / "reports",
+                ui_html_path=REPO_DIR / "index.html",
+            )
+        )
+        self.addCleanup(local_sync_app.storage.close)
         with patch.object(
             web,
             "sync_cisa_kev",
             return_value={"status": "ok", "catalog_version": "2026.12", "synced_count": 10, "total_cves": 20, "kev_count": 10},
         ):
-            st_sync, _, raw_sync = _wsgi_call(self.app, "POST", "/api/cves/sync", body=b"{}")
+            st_sync, _, raw_sync = _wsgi_call(local_sync_app, "POST", "/api/cves/sync", body=b"{}")
         self.assertEqual(st_sync, 200)
         self.assertEqual(json.loads(raw_sync)["synced_count"], 10)
 
@@ -1150,6 +1173,12 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         audit = json.loads(raw_audit)
         self.assertEqual(audit["issues"], 2)
         self.assertNotIn("DB_PASS=redacted", raw_audit.decode("utf-8"))  # Never echoes secrets!
+        env_chk = next(c for c in audit["checks"] if c["id"] == "alias-static-env")
+        self.assertIn("evidence", env_chk)
+        self.assertIn("/static../.env", env_chk["evidence"]["request"])
+        self.assertEqual(env_chk["evidence"]["http_status"], 200)
+        self.assertEqual(env_chk["evidence"]["baseline"], "HTTP 404 (9B)")
+        self.assertIn("text/plain", env_chk["evidence"]["content_type"])
 
     def test_rate_limiting_and_local_scope_mode(self) -> None:
         # Exhaust rate limit (5/min) on force-refreshed scans
@@ -1343,6 +1372,11 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(st_root, 200)
         html = raw_root.decode("utf-8")
         self.assertNotIn("&nearr;", html)
+        self.assertNotIn("SSRF-Proof", html)
+        self.assertNotIn("OSHP 2026", html)
+        self.assertNotIn('data-arg="cloudflare.com"', html)
+        self.assertIn("SSRF-Hardened", html)
+        self.assertIn("/abuse", html)
         for needle in (
             "/favicon.svg",
             'property="og:image"',

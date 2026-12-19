@@ -1,4 +1,4 @@
-"""Real multi-stack hardening patch generator (OWASP OSHP 2025/2026 + Mozilla Server Side TLS)."""
+"""Real multi-stack hardening patch generator (OWASP Secure Headers (OSHP) + Mozilla Server Side TLS)."""
 
 from __future__ import annotations
 

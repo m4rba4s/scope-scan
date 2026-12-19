@@ -201,6 +201,8 @@ def run_verified_config_audit(
             max_bytes=8192,
         )
         verdict, detail = _classify_response(probe_id, resp, baseline_status, baseline_len)
+        resp_headers = resp.get("headers") or {}
+        resp_body = resp.get("body") or ""
         results.append({
             "id": probe_id,
             "title": title,
@@ -209,6 +211,14 @@ def run_verified_config_audit(
             "http_status": resp["status"],
             "status": verdict,
             "detail": detail,
+            "evidence": {
+                "request": f"GET {path} HTTP/1.1 (Host: {target}, pinned IP: {pinned_ip})",
+                "http_status": resp["status"],
+                "content_type": str(resp_headers.get("content-type") or "n/a")[:80],
+                "response_bytes": len(resp_body),
+                "baseline": f"HTTP {baseline_status} ({baseline_len}B)",
+                "rationale": detail,
+            },
         })
 
     passed = sum(1 for r in results if r["status"] == "pass")

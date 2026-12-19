@@ -238,7 +238,7 @@ class Storage:
         return None
 
     def save_scan(self, result: dict[str, Any]) -> dict[str, Any]:
-        scan_id = str(result.get("scan_id") or secrets.token_hex(6))
+        scan_id = str(result.get("scan_id") or secrets.token_hex(16))
         now_dt = datetime.now(UTC)
         created_at = str(result.get("scanned_at") or now_dt.isoformat().replace("+00:00", "Z"))
         result["scan_id"] = scan_id
