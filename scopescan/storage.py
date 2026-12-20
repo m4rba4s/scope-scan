@@ -347,12 +347,14 @@ class Storage:
         )
         cve_count = int(conn.execute("SELECT COUNT(*) FROM cve_catalog").fetchone()[0])
         kev_count = int(conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE is_kev = 1").fetchone()[0])
+        curated_count = int(conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE source = 'curated'").fetchone()[0])
         return {
             "total_scans": total,
             "unique_domains": unique_domains,
             "verified_domains": verified,
             "cve_count": cve_count,
             "kev_count": kev_count,
+            "curated_count": curated_count,
         }
 
     def upsert_cves(self, records: list[dict[str, Any]], *, preserve_curated_bounds: bool = True) -> int:
@@ -725,6 +727,28 @@ class Storage:
                 conn.execute("ROLLBACK")
                 raise
         return audit
+
+    def prune_old_records(self, *, keep_days: int = 30) -> dict[str, int]:
+        """Delete expired scans, rate events, and cooldown rows to bound disk usage."""
+        now_ts = time.time()
+        scan_cutoff = now_ts - max(1, keep_days) * 86400.0
+        rl_cutoff = now_ts - 86400.0
+        with self._write_lock:
+            conn = self._get_conn()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                scans_del = conn.execute("DELETE FROM scans WHERE created_ts < ?", (scan_cutoff,)).rowcount
+                rate_del = conn.execute("DELETE FROM rate_events WHERE created_ts < ?", (rl_cutoff,)).rowcount
+                cool_del = conn.execute("DELETE FROM target_cooldowns WHERE last_ts < ?", (rl_cutoff,)).rowcount
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        return {
+            "scans_deleted": max(0, int(scans_del or 0)),
+            "rate_events_deleted": max(0, int(rate_del or 0)),
+            "cooldowns_deleted": max(0, int(cool_del or 0)),
+        }
 
     def check_integrity(self) -> str:
         """Run SQLite PRAGMA quick_check for health / stress verification."""

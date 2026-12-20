@@ -10,3 +10,5 @@ reports/
 *.db-wal
 *.db-shm
 scope.txt
+deploy/deploy_low_level_labs.sh
+deploy/ops_admin.py

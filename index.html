@@ -272,6 +272,20 @@
       flex-wrap: wrap;
       align-items: center;
     }
+    .nav-divider {
+      width: 1px;
+      height: 22px;
+      background: var(--border);
+      margin: 0 4px;
+      flex-shrink: 0;
+    }
+    .nav-utils {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+    }
 
     .nav-btn {
       font-family: var(--mono);
@@ -1015,9 +1029,12 @@
         <button class="nav-btn" id="navPlaybook" data-action="set-view" data-arg="playbook">4. Red Playbook</button>
         <button class="nav-btn" id="navGuide" data-action="set-view" data-arg="guide">5. Junior Red Guide</button>
         <button class="nav-btn sim-tab" id="navSim" data-action="set-view" data-arg="sim">6. Simulator [DEMO]</button>
-        <button class="nav-btn labs-tab" id="navLabsBtn" data-action="open-labs-modal">Labs &bull; 0/11</button>
-        <button class="btn sm" data-action="open-arch-modal">Architecture</button>
-        <button class="btn sm" data-action="print-pdf">PDF</button>
+        <span class="nav-divider" aria-hidden="true"></span>
+        <div class="nav-utils">
+          <button class="nav-btn labs-tab" id="navLabsBtn" data-action="open-labs-modal">Labs &bull; 0/11</button>
+          <button class="btn sm" data-action="open-arch-modal">Architecture</button>
+          <button class="btn sm" data-action="print-pdf">PDF</button>
+        </div>
       </nav>
     </header>
 
@@ -1336,7 +1353,7 @@
             <li><strong>SSRF-Hardened &amp; IP-Pinned:</strong> Single-resolve public-routable IP validation blocking RFC1918, loopback, CGNAT, NAT64, and cloud metadata (<code>169.254.169.254</code>), pinning HTTP &amp; TLS sockets directly to the validated IP, and allowing only canonical same-root HTTPS redirects.</li>
             <li><strong>Zero-Leak SaaS OPSEC &amp; Capability URLs:</strong> Cross-tenant feeds (<code>/api/scans</code>, <code>/api/history</code>), local CLI reports (<code>/api/reports</code>), and manual KEV sync (<code>/api/cves/sync</code>) are disabled in public SaaS mode. Passive share links use 128-bit unguessable <code>/r/&lt;token&gt;</code> IDs with <code>X-Robots-Tag: noindex, nofollow</code>; Level 2 active audits are never published on <code>/r/</code>.</li>
             <li><strong>Abuse Controls &amp; Hardened Host:</strong> SQLite cross-worker sliding-window rate limits, per-target cooldowns, hourly target caps, <code>.gov/.mil</code> &amp; <code>optout.txt</code> blocklists, Nginx <code>limit_req</code>, SHA-256 CSP, <code>HSTS preload</code>, <code>COOP/CORP</code>, unprivileged <code>scopescan</code> user with <code>ProtectHome=yes</code>, and cgroup limits.</li>
-            <li><strong>Verified Quality Gate:</strong> Automated <code>ruff</code>, <code>mypy</code>, <code>bandit</code>, <code>semgrep</code>, 22 unit/integration tests, and 1000-request concurrent TCP stress benchmark (820+ RPS, zero 5xx).</li>
+            <li><strong>Verified Quality Gate:</strong> Automated <code>ruff</code>, <code>mypy</code>, <code>bandit</code>, <code>semgrep</code>, 23 unit/integration tests, and 1000-request concurrent TCP stress benchmark (820+ RPS, zero 5xx).</li>
           </ul>
         </div>
       </div>
@@ -1605,14 +1622,14 @@
       const modeBadge = document.getElementById('hdrModeBadge');
       modeBadge.textContent = state.serverMode === 'local' ? 'LOCAL SCOPE MODE' : 'PUBLIC SAAS • LIVE ENGINE';
       modeBadge.className = state.serverMode === 'local' ? 'badge amber' : 'badge green';
-      const scansCount = Number(state.stats.total_scans || 0);
       const cvesCount = Number(state.stats.cve_count || 0);
       const kevCount = Number(state.stats.kev_count || 0);
+      const curatedCount = Number(state.stats.curated_count || 0);
       const statsBadge = document.getElementById('hdrStatsBadge');
-      statsBadge.textContent = scansCount >= 200
-        ? `${scansCount} scans • ${kevCount} CISA KEV`
-        : `${kevCount} CISA KEV • Curated Intel`;
-      statsBadge.title = `Prioritized CISA KEV feed + curated web-stack rules (${cvesCount} total entries; not a raw full-NVD dump)`;
+      statsBadge.textContent = curatedCount > 0
+        ? `KEV: ${kevCount.toLocaleString()} | Web Rules: ${curatedCount}`
+        : `KEV: ${kevCount.toLocaleString()} | Catalog: ${cvesCount}`;
+      statsBadge.title = `Full CISA KEV mirror (${kevCount} entries) + curated passive web-stack rules (${curatedCount} rules, ${cvesCount} total catalog rows)`;
 
       document.getElementById('moduleChips').innerHTML = Object.keys(state.modules).map(key => {
         const on = state.modules[key];
@@ -2212,7 +2229,10 @@
 
     function renderHistoryAndRecent() {
       const histWrap = document.getElementById('domainHistoryWrap');
-      document.getElementById('historyDomainLbl').textContent = state.currentScan ? state.currentScan.target : 'select a domain';
+      const activeHistDomain = state.currentScan
+        ? state.currentScan.target
+        : (state.domainHistory[0] && state.domainHistory[0].target) || '';
+      document.getElementById('historyDomainLbl').textContent = activeHistDomain || 'select a domain';
       if (!state.domainHistory.length) {
         histWrap.innerHTML = '<div style="color:var(--muted);">No saved history for this domain yet.</div>';
       } else {
@@ -3112,7 +3132,12 @@ Content: ${escapeHtml(v.token)}</div>
 
     async function loadRecentScans() {
       if (state.serverMode !== 'local') {
-        state.recentScans = readSessionScans().slice(0, 12);
+        const allSess = readSessionScans();
+        state.recentScans = allSess.slice(0, 12);
+        if (!state.currentScan && allSess.length > 0) {
+          const latestDom = allSess[0].target;
+          state.domainHistory = allSess.filter(x => x && x.target === latestDom).slice(0, 15);
+        }
         renderHistoryAndRecent();
         return;
       }
@@ -3121,6 +3146,10 @@ Content: ${escapeHtml(v.token)}</div>
         if (!resp.ok) return;
         const data = await resp.json();
         state.recentScans = Array.isArray(data.scans) ? data.scans : [];
+        if (!state.currentScan && state.recentScans.length > 0) {
+          await loadDomainHistory(state.recentScans[0].target);
+          return;
+        }
         renderHistoryAndRecent();
       } catch (_err) { /* offline */ }
     }

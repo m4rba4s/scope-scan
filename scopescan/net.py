@@ -18,6 +18,7 @@ import shutil
 import socket
 import ssl
 import subprocess  # nosec B404
+import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -52,6 +53,50 @@ _BLOCKED_SAAS_SUFFIXES: tuple[str, ...] = (
     ".internal",
     ".onion",
 )
+
+
+_IP_BLOCKLIST_LOCK = threading.Lock()
+_IP_BLOCKLIST_CACHE: dict[str, tuple[float, list[ipaddress.IPv4Network | ipaddress.IPv6Network]]] = {}
+
+
+def check_ip_blocklist(client_ip: str, *, blocklist_path: Path | None = None) -> bool:
+    """Return True if client_ip matches any IP or CIDR in ip_blocklist.txt (mtime-cached)."""
+    if blocklist_path is None or not client_ip:
+        return False
+    try:
+        addr = ipaddress.ip_address(client_ip.strip())
+    except ValueError:
+        return False
+    if addr.is_loopback:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    try:
+        mtime = blocklist_path.stat().st_mtime
+    except OSError:
+        return False
+    cache_key = str(blocklist_path)
+    with _IP_BLOCKLIST_LOCK:
+        cached = _IP_BLOCKLIST_CACHE.get(cache_key)
+        if cached is not None and cached[0] == mtime:
+            nets = cached[1]
+        else:
+            nets = []
+            try:
+                raw_lines = blocklist_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+            except OSError:
+                return False
+            for raw in raw_lines:
+                entry = raw.split("#", 1)[0].strip()
+                if not entry:
+                    continue
+                try:
+                    net = ipaddress.ip_network(entry, strict=False)
+                except ValueError:
+                    continue
+                nets.append(net)
+            _IP_BLOCKLIST_CACHE[cache_key] = (mtime, nets)
+    return any(addr in net for net in nets)
 
 
 def check_optout_blocklist(domain: str, *, optout_path: Path | None = None) -> tuple[bool, str]:

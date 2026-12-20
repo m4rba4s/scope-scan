@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Verify SHA-256 hash-locked CSP integrity and absence of inline JS handlers (Invariant I6)."""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from scopescan.web import ScopeScanWSGIApp  # noqa: E402
+
+_INLINE_HANDLER_RE = re.compile(r"\bon(?:click|error|load|mouseover|change|submit|input)\s*=", re.IGNORECASE)
+_SCRIPT_RE = re.compile(r"<script>([\s\S]*?)</script>")
+_DANGEROUS_JS_RE = re.compile(r"\b(?:eval|Function)\s*\(")
+
+
+def main() -> int:
+    html_path = ROOT / "index.html"
+    rendered_bytes, http_csp = ScopeScanWSGIApp._load_html(html_path)
+    html = rendered_bytes.decode("utf-8")
+    errors: list[str] = []
+
+    if "script-src 'sha256-" not in http_csp:
+        errors.append("HTTP CSP missing SHA-256 hash in script-src")
+    if "style-src 'sha256-" not in http_csp:
+        errors.append("HTTP CSP missing SHA-256 hash in style-src")
+    if "script-src 'unsafe-inline'" in http_csp or "'unsafe-eval'" in http_csp:
+        errors.append(f"HTTP CSP contains forbidden unsafe script directive: {http_csp}")
+    if "frame-ancestors 'none'" not in http_csp:
+        errors.append("HTTP CSP missing frame-ancestors 'none'")
+    if "base-uri 'none'" not in http_csp:
+        errors.append("HTTP CSP missing base-uri 'none'")
+
+    inline_hits = _INLINE_HANDLER_RE.findall(html)
+    if inline_hits:
+        errors.append(f"Found forbidden inline event handlers: {sorted(set(inline_hits))}")
+
+    for match in _SCRIPT_RE.finditer(html):
+        script = match.group(1)
+        if _DANGEROUS_JS_RE.search(script):
+            errors.append("Found forbidden eval() or Function() call in inline script")
+
+    if errors:
+        for err in errors:
+            sys.stderr.write(f"[csp-check] FAIL: {err}\n")
+        return 1
+
+    print(f"OK: CSP hash-locked & verified ({len(rendered_bytes)} bytes).")
+    print(f"  {http_csp}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

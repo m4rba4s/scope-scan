@@ -1366,7 +1366,8 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         st_robots, hdr_robots, raw_robots = _wsgi_call(self.app, "GET", "/robots.txt")
         self.assertEqual(st_robots, 200)
         self.assertIn("text/plain", hdr_robots.get("content-type", ""))
-        self.assertIn(b"Disallow: /api/", raw_robots)
+        self.assertIn(b"Disallow: /r/", raw_robots)
+        self.assertNotIn(b"Disallow: /api/", raw_robots)
 
         st_root, _, raw_root = _wsgi_call(self.app, "GET", "/")
         self.assertEqual(st_root, 200)
@@ -1390,6 +1391,78 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             "security@low-level-labs.org",
         ):
             self.assertIn(needle, html)
+
+    def test_robots_no_contradiction_ip_blocklist_curated_stats_and_pruning(self) -> None:
+        # 1) P0 #1: robots.txt warning MUST NOT be contradicted by a pass message claiming no leaks
+        with (
+            patch.object(engine, "resolve_and_validate", return_value=["93.184.216.34"]),
+            patch.object(
+                engine,
+                "_follow_canonical_redirects",
+                return_value=(
+                    "hygiene.example",
+                    "/",
+                    "93.184.216.34",
+                    {"reachable": True, "status": 200, "headers": {"server": "nginx"}, "cookies": [], "body": "", "error": None},
+                    {"redirect_chain": [], "initial_status": 200, "stopped_reason": ""},
+                ),
+            ),
+            patch.object(
+                engine,
+                "pinned_http_request",
+                side_effect=[
+                    {"reachable": True, "status": 200, "headers": {"server": "nginx"}, "cookies": [], "body": "", "error": None},
+                    {"reachable": False, "status": 0, "headers": {}, "cookies": [], "body": "", "error": None},
+                ],
+            ),
+            patch.object(
+                engine,
+                "_passive_hygiene_probe",
+                return_value={
+                    "robots_status": 200,
+                    "interesting_disallow": ["/api/"],
+                    "security_txt_present": True,
+                    "security_txt_expired": False,
+                    "security_txt_status": 200,
+                },
+            ),
+        ):
+            res = engine.run_passive_audit("hygiene.example", modules=["headers", "hygiene"])
+        by_id = {c["id"]: c for c in res["checks"]}
+        self.assertIn("hygiene-robots-disclosure", by_id)
+        self.assertNotIn("hygiene-robots-ok", by_id)
+        self.assertIn("hygiene-security-txt-ok", by_id)
+        self.assertNotIn("no sensitive paths leaked in robots.txt", json.dumps(res["checks"]).lower())
+
+        # 2) P0 #2: curated_count exposed separately in get_stats()
+        stats = self.app.storage.get_stats()
+        self.assertIn("curated_count", stats)
+        self.assertGreaterEqual(stats["curated_count"], 1)
+
+        # 3) Instant IP/CIDR blocklist enforcement (exempting loopback /api/health)
+        bl_path = self.root / "ip_blocklist.txt"
+        bl_path.write_text("# test block\n198.51.100.42\n203.0.113.0/24\n", encoding="utf-8")
+        st_ban1, _, _ = _wsgi_call(self.app, "GET", "/", remote_addr="127.0.0.1", extra_env={"HTTP_CF_CONNECTING_IP": "198.51.100.42"})
+        self.assertEqual(st_ban1, 403)
+        st_ban2, _, _ = _wsgi_call(self.app, "GET", "/", remote_addr="127.0.0.1", extra_env={"HTTP_CF_CONNECTING_IP": "203.0.113.99"})
+        self.assertEqual(st_ban2, 403)
+        st_ok, _, _ = _wsgi_call(self.app, "GET", "/", remote_addr="127.0.0.1", extra_env={"HTTP_CF_CONNECTING_IP": "192.0.2.55"})
+        self.assertEqual(st_ok, 200)
+        st_hlth, _, _ = _wsgi_call(self.app, "GET", "/api/health", remote_addr="127.0.0.1")
+        self.assertEqual(st_hlth, 200)
+
+        # 4) Retention pruning removes scans older than keep_days while keeping recent rows
+        import time as _time
+
+        old_rec = self.app.storage.save_scan(self._fake_scan_result("old.example"))
+        self.app.storage.save_scan(self._fake_scan_result("fresh.example"))
+        with self.app.storage._write_lock:
+            conn = self.app.storage._get_conn()
+            conn.execute("UPDATE scans SET created_ts = ? WHERE id = ?", (_time.time() - 45 * 86400.0, old_rec["scan_id"]))
+        pruned = self.app.storage.prune_old_records(keep_days=30)
+        self.assertEqual(pruned["scans_deleted"], 1)
+        self.assertIsNone(self.app.storage.get_scan(old_rec["scan_id"]))
+        self.assertIsNotNone(self.app.storage.get_latest_for_domain("fresh.example"))
 
 
 if __name__ == "__main__":

@@ -83,9 +83,12 @@ def main(argv: list[str] | None = None) -> int:
         store = Storage(config.db_path)
         try:
             summary = sync_cisa_kev(store, timeout=15.0)
+            summary["pruned"] = store.prune_old_records(keep_days=30)
         except Exception as exc:  # noqa: BLE001 — CLI entrypoint reports error and exits 1 cleanly
             sys.stderr.write(f"CISA KEV sync failed: {exc}\n")
             return 1
+        finally:
+            store.close()
         print(json.dumps(summary, indent=2))
         return 0
 

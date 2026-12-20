@@ -29,6 +29,7 @@ from .net import (
     Scope,
     ScopeError,
     add_domain_to_scope,
+    check_ip_blocklist,
     check_optout_blocklist,
     normalize_domain,
 )
@@ -308,6 +309,18 @@ class ScopeScanWSGIApp:
             return start_response(status, headers)
 
         try:
+            client_ip = self._client_ip(environ)
+            peer_raw = str(environ.get("REMOTE_ADDR") or "").strip()
+            is_health_loopback = path == "/api/health" and peer_raw in {"127.0.0.1", "::1"} and client_ip in {"127.0.0.1", "::1"}
+            if not is_health_loopback and check_ip_blocklist(
+                client_ip, blocklist_path=self.config.db_path.parent / "ip_blocklist.txt"
+            ):
+                return self._json(
+                    _wrapped_start_response,
+                    "403 Forbidden",
+                    {"error": "Access denied"},
+                    req_id=req_id,
+                )
             if method in {"GET", "HEAD"}:
                 return self._handle_get(
                     path,
@@ -385,7 +398,6 @@ class ScopeScanWSGIApp:
                 "Allow: /\n"
                 "Allow: /labs/aslr/\n"
                 "Allow: /labs/kaslr/\n"
-                "Disallow: /api/\n"
                 "Disallow: /r/\n"
             ).encode()
             return self._respond(

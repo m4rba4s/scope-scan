@@ -723,7 +723,7 @@ def run_passive_audit(
                             "pass",
                             "info",
                             0,
-                            f"Strict CSP active ({csp_val[:120]})",
+                            f"Strict CSP active ({csp_val if len(csp_val) <= 480 else f'{csp_val[:480]}… ({len(csp_val)}B total)'})",
                             "OWASP OSHP",
                         )
                     )
@@ -1147,6 +1147,20 @@ def run_passive_audit(
                     "hygiene",
                 )
             )
+        else:
+            checks.append(
+                _check(
+                    "hygiene-robots-ok",
+                    "hygiene",
+                    "robots.txt Path Hygiene",
+                    "pass",
+                    "info",
+                    0,
+                    "No sensitive prefixes disclosed in robots.txt.",
+                    "OWASP WSTG-INFO-03",
+                    "hygiene",
+                )
+            )
         if not hygiene.get("security_txt_present"):
             score -= 3
             checks.append(
@@ -1180,13 +1194,13 @@ def run_passive_audit(
         else:
             checks.append(
                 _check(
-                    "hygiene-ok",
+                    "hygiene-security-txt-ok",
                     "hygiene",
-                    "Web Disclosure & Hygiene",
+                    "RFC 9116 security.txt",
                     "pass",
                     "info",
                     0,
-                    "Valid /.well-known/security.txt present and no sensitive paths leaked in robots.txt.",
+                    "Valid /.well-known/security.txt present (RFC 9116).",
                     "RFC 9116",
                     "hygiene",
                 )
