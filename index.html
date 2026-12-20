@@ -90,7 +90,11 @@
       display: flex;
       flex-direction: column;
       line-height: 1.15;
+      color: inherit;
+      text-decoration: none;
+      transition: opacity 0.14s ease;
     }
+    .suite-brand:hover { opacity: 0.85; }
     .suite-hex {
       font-size: 0.58rem;
       letter-spacing: 0.08em;
@@ -240,7 +244,8 @@
       backdrop-filter: blur(8px);
     }
 
-    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; transition: opacity 0.14s ease; }
+    .brand:hover { opacity: 0.9; }
     .brand-icon {
       width: 40px; height: 40px; border-radius: 11px;
       background: linear-gradient(135deg, var(--accent), var(--indigo));
@@ -1618,10 +1623,10 @@
 <body>
   <div class="app">
     <div class="suite-bar" role="navigation" aria-label="Low-Level Labs Suite">
-      <div class="suite-brand">
+      <a class="suite-brand" href="/" title="Return to Home">
         <span>LOW-LEVEL-LABS.ORG</span>
         <span class="suite-hex">6D 65 6C 74 69 6E 67 5F 72 65 61 6C 69 74 79</span>
-      </div>
+      </a>
       <div class="suite-links">
         <button type="button" class="suite-link active" id="suiteScopeScan" data-action="set-view" data-arg="audit">&bull; ScopeScan Engine</button>
         <a class="suite-link" href="/labs/aslr/">ASLR Lab</a>
@@ -1632,7 +1637,7 @@
     </div>
 
     <header class="topbar">
-      <div class="brand">
+      <a class="brand" href="/" title="Return to ScopeScan Engine Home">
         <div class="brand-icon">SC</div>
         <div>
           <h1>
@@ -1642,7 +1647,7 @@
           </h1>
           <div class="sub">Real-Time Web Perimeter Posture, Verified Config Audit &amp; Hardening SaaS</div>
         </div>
-      </div>
+      </a>
 
       <nav class="nav-tabs" aria-label="Primary sections">
         <button class="nav-btn active" id="navAudit" data-action="set-view" data-arg="audit">1. Live Audit</button>
@@ -3728,7 +3733,7 @@
           title: '6. Reverse-Proxy Normalization, Hop-by-Hop & Cache Deception',
           note: 'Test non-destructively whether front-end proxies trust client-supplied routing headers (X-Original-URL, X-Rewrite-URL, X-Forwarded-Host) or cache private responses under fake static extensions.',
           steps: ['Check whether X-Original-URL / X-Rewrite-URL alter access control on a harmless path.', 'Test X-Forwarded-Host reflection in redirects without poisoning shared caches (use unique cache-buster).', 'Inspect Cache-Control and Vary headers on authenticated API/profile paths appended with .css/.js.'],
-          snippet: `# Non-destructive routing-header override checks (unique cache-buster)\ncb="audit-$(date +%s)"\ncurl -s -o /dev/null -w "baseline  -> %{http_code}\\n" "${scheme}://${d}/robots.txt?cb=$cb"\ncurl -s -o /dev/null -w "X-OrigURL -> %{http_code}\\n" -H "X-Original-URL: /admin" "${scheme}://${d}/robots.txt?cb=${cb}a"\ncurl -s -o /dev/null -w "X-RewrURL -> %{http_code}\\n" -H "X-Rewrite-URL: /admin" "${scheme}://${d}/robots.txt?cb=${cb}b"\ncurl -sI -H "X-Forwarded-Host: untrusted-audit.invalid" "${scheme}://${d}/?cb=${cb}c" | grep -iE 'location:|x-cache:|cf-cache-status:|vary:'`,
+          snippet: `# Non-destructive routing-header override checks (unique cache-buster)\ncb="audit-$(date +%s)"\ncurl -s -o /dev/null -w "baseline  -> %{http_code}\\n" "${scheme}://${d}/robots.txt?cb=$cb"\ncurl -s -o /dev/null -w "X-OrigURL -> %{http_code}\\n" -H "X-Original-URL: /admin" "${scheme}://${d}/robots.txt?cb=\${cb}a"\ncurl -s -o /dev/null -w "X-RewrURL -> %{http_code}\\n" -H "X-Rewrite-URL: /admin" "${scheme}://${d}/robots.txt?cb=\${cb}b"\ncurl -sI -H "X-Forwarded-Host: untrusted-audit.invalid" "${scheme}://${d}/?cb=\${cb}c" | grep -iE 'location:|x-cache:|cf-cache-status:|vary:'`,
           check: 'Proxy strips untrusted routing headers, never reflects X-Forwarded-Host, and marks dynamic routes no-store.',
           trap: 'Always attach a unique query cache-buster (?cb=...) when testing proxy headers on live CDNs.'
         },

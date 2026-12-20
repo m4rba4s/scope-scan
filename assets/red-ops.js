@@ -616,7 +616,7 @@
     }
     return el('div', { class: 'card red-pivot-card' },
       el('div', { class: 'section-title' },
-        el('span', { text: `Red Team Attack-Path Preview — ${scan.target} (${paths.length} correlated hypothesis${paths.length === 1 ? '' : 'es'})` }),
+        el('span', { text: `Red Team Attack-Path Preview — ${scan.target} (${paths.length} correlated ${paths.length === 1 ? 'hypothesis' : 'hypotheses'})` }),
         el('button', { type: 'button', class: 'btn sm red-cta-btn', dataset: { action: 'set-view', arg: 'playbook' }, text: 'Open Full Red Ops Console →' })
       ),
       grid

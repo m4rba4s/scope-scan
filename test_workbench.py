@@ -133,6 +133,10 @@ class FrontendIntegrityTests(unittest.TestCase):
             self.assertIn(marker, html)
         self.assertNotIn("11 hands-on", html)
         self.assertNotIn('id="hdrStatsBadge">v2.0<', html)
+        self.assertIn('<a class="brand" href="/"', html)
+        self.assertIn('<a class="suite-brand" href="/"', html)
+        self.assertIn(r"\${cb}a", html)
+        self.assertNotIn("?cb=${cb}a", html)
 
         class TagChecker(HTMLParser):
             void = frozenset({"meta", "input", "br", "hr", "img", "link"})
@@ -324,6 +328,51 @@ console.log('RED_OPS_OK');
         run = subprocess.run([node, "-e", driver, str(ro_path)], text=True, capture_output=True, check=False)
         self.assertEqual(run.returncode, 0, f"{run.stdout}\n{run.stderr}")
         self.assertIn("RED_OPS_OK", run.stdout)
+
+        # Runtime regression test: actually EXECUTE buildAdaptiveRedPlaybook() from index.html in Node.js
+        html = (REPO_DIR / "index.html").read_text(encoding="utf-8")
+        pb_match = re.search(r"(function buildAdaptiveRedPlaybook\(\) \{[\s\S]*?\n    \})", html)
+        self.assertIsNotNone(pb_match, "buildAdaptiveRedPlaybook not found in index.html")
+        assert pb_match is not None
+        pb_driver = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const ro = require(process.argv[1]);
+const fnSrc = fs.readFileSync(0, 'utf8');
+const state = {
+  domain: 'ehs.sk',
+  currentScan: {
+    target: 'ehs.sk',
+    root_domain: 'ehs.sk',
+    server: 'Apache/2.4.52 (Ubuntu)',
+    cdn_detected: '',
+    https_ok: true,
+    addresses: ['188.123.114.11'],
+    missing_headers: ['strict-transport-security'],
+  },
+};
+const window = { location: { origin: 'https://low-level-labs.org' } };
+const buildAdaptiveRedPlaybook = new Function('state', 'window', `${fnSrc}\nreturn buildAdaptiveRedPlaybook();`);
+const items = buildAdaptiveRedPlaybook(state, window);
+assert.equal(items.length, 8);
+assert.ok(items[5].snippet.includes('?cb=${cb}a'), 'Cache-buster bash expansion must stay literal in rendered snippet');
+const mkNode = (tag) => ({
+  tagName: tag, children: [], dataset: {}, className: '', textContent: '', value: '',
+  get firstChild() { return this.children[0] || null; },
+  appendChild(c) { this.children.push(c); return c; },
+  removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); },
+  setAttribute() {}, addEventListener() {},
+});
+global.document = { createElement: mkNode, createTextNode: (t) => ({ text: t }), getElementById: () => null };
+global.window = { location: { origin: 'https://low-level-labs.org' }, localStorage: { getItem: () => null, setItem: () => {} } };
+const wrap = mkNode('div');
+ro.mountRedOpsConsole(wrap, { baseItems: items, scan: state.currentScan, domain: 'ehs.sk', copyText: () => {}, getNote: () => '', saveNote: () => {}, downloadTextFile: () => {} });
+assert.ok(wrap.children.length >= 5, 'mountRedOpsConsole must populate #playbookWrap');
+console.log('PLAYBOOK_RUNTIME_OK');
+"""
+        pb_run = subprocess.run([node, "-e", pb_driver, str(ro_path)], input=pb_match.group(1), text=True, capture_output=True, check=False)
+        self.assertEqual(pb_run.returncode, 0, f"{pb_run.stdout}\n{pb_run.stderr}")
+        self.assertIn("PLAYBOOK_RUNTIME_OK", pb_run.stdout)
 
 
 class SecurityAndEngineTests(unittest.TestCase):
