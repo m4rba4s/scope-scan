@@ -39,6 +39,15 @@ A production-hardened **Purple Team Perimeter Grader, Raw TLS/HTTP2/TCP Wire Ins
 - Admin/local-only routes (`/api/reports`, `/api/cves/sync`, `/api/scope/add`) return `403 Forbidden` in public `--mode saas`.
 - Isolated host runtime under unprivileged `scopescan` user (`/opt/scopescan` read-only + `/var/lib/scopescan` DB), `ProtectHome=yes`, strict systemd syscall/IP/cgroup sandbox (`systemd-analyze security` `1.2 OK`), SQLite cross-worker rate limits, and Nginx `limit_req` + HTTP method filtering (`405`).
 
+## Role-Based Documentation & Field Guides
+
+| Audience | Guide | Focus |
+| --- | --- | --- |
+| **Junior Red / Analysts** | [docs/JUNIOR_FIELD_GUIDE.md](docs/JUNIOR_FIELD_GUIDE.md) | RoE, realistic severity grading, Soft-404 traps, wire telemetry basics, clean reporting, lab path |
+| **Senior Red / AppSec** | [docs/RED_TEAM_GUIDE.md](docs/RED_TEAM_GUIDE.md) | JA4S/PQC/QUIC/ECH fingerprinting, IPv4/IPv6 origin leaks, proxy normalization, Level 2 Verified Audit, API v1 / SSE |
+| **Blue Team / SOC / DevSecOps** | [docs/BLUE_TEAM_GUIDE.md](docs/BLUE_TEAM_GUIDE.md) | Nginx `add_header` pitfalls, Cloudflare Tunnel + Fail2ban real-IP defense, Sigma/Suricata/WAF tuning, backports, SARIF CI gates |
+| **Contributors / Architecture** | [AGENTS.md](AGENTS.md) | Engineering invariants (I1–I12), module boundaries, wire & scoring contracts |
+
 ## Quick Start (Local — Zero `pip install`)
 
 ```bash
@@ -50,6 +59,18 @@ python3 server.py --mode local --port 8088
 ```
 
 Open `http://127.0.0.1:8088/`.
+
+## API v1 & Live SSE Quick Examples
+
+```bash
+# Synchronous passive audit
+curl -fsSL -X POST "https://low-level-labs.org/api/v1/audit" \
+  -H "Content-Type: application/json" \
+  -d '{"domain":"example.com","modules":["headers","tls","dns","hygiene","wire"]}' | jq '{target,grade,security_score}'
+
+# Live Server-Sent Events (SSE) phase stream
+curl -N "https://low-level-labs.org/api/v1/audit/stream?domain=example.com"
+```
 
 ## Production Deployment (Docker)
 

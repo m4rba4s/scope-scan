@@ -22,7 +22,7 @@ def generate_purple_pack(
     """Build target-specific Purple Team detections and ATT&CK coverage matrix."""
     safe_target = target or "example.com"
     rule_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"scopescan-sigma-{safe_target}"))
-    api_base = base_url.rstrip("/") or "https://scopescan.yourdomain.com"
+    api_base = base_url.rstrip("/") or "https://low-level-labs.org"
 
     # 1. Sigma YAML rule for proxy/webserver logs
     sigma_lines = [
@@ -38,6 +38,11 @@ def generate_purple_pack(
         "  category: webserver",
         "detection:",
         "  selection_traversal:",
+        "    cs-uri-stem|contains:",
+        "      - '../'",
+        "      - '..%2f'",
+        "      - '%2e%2e/'",
+        "  selection_traversal_query:",
         "    cs-uri-query|contains:",
         "      - '../'",
         "      - '..%2f'",
@@ -55,7 +60,7 @@ def generate_purple_pack(
         "      - '.phar'",
         "  filter_health:",
         "    cs-uri-stem|startswith: '/.well-known/'",
-        "  condition: (selection_traversal or selection_dotfiles or selection_upload_exec) and not filter_health",
+        "  condition: (selection_traversal or selection_traversal_query or selection_dotfiles or selection_upload_exec) and not filter_health",
         "falsepositives:",
         "  - Authorized Purple Team regression scans from allowlisted SOC IPs",
         "level: high",
@@ -112,8 +117,8 @@ def generate_purple_pack(
         "# 3) Verify live Nginx compiled config has zero trailing-slash alias mismatches or autoindex on",
         "nginx -T 2>/dev/null | grep -nE '(alias |autoindex on|server_tokens)'",
         "",
-        "# 4) Automate continuous Purple Team SARIF gating via ScopeScan API",
-        f'curl -fsSL -X POST "{api_base}/api/scan" -H "Content-Type: application/json" -d \'{{"domain":"{safe_target}","force":true}}\' | jq \'{{target,grade,security_score,cves: .cve_intel.counts}}\'',
+        "# 4) Automate continuous Purple Team SARIF gating via ScopeScan API v1 (or live SSE stream at /api/v1/audit/stream)",
+        f'curl -fsSL -X POST "{api_base}/api/v1/audit" -H "Content-Type: application/json" -d \'{{"domain":"{safe_target}","force":true}}\' | jq \'{{target,grade,security_score,cves: .cve_intel.counts}}\'',
     ]
 
     # 6. MITRE ATT&CK Coverage Matrix built dynamically from real issues + matched CVEs

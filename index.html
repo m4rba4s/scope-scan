@@ -2851,6 +2851,97 @@
       } else {
         studio.appendChild(el('div', { class: 'u-muted-md', text: 'Run a Live Audit in Tab 1 to auto-populate the target-specific MITRE ATT&CK Purple coverage matrix.' }));
       }
+
+      // Blue Team / SOC Defensive Runbook (target-adaptive)
+      const blueItems = buildAdaptiveBlueRunbook();
+      const blueGrid = el('div', { class: 'rt-grid' });
+      blueItems.forEach(item => {
+        const ul = el('ul', { class: 'u-ul' });
+        item.steps.forEach(st => ul.appendChild(el('li', { text: st })));
+        blueGrid.appendChild(el('div', { class: 'rt-card' },
+          el('div', { class: 'rt-head' },
+            el('strong', { class: 'u-text-cyan', text: item.title }),
+            el('div', { class: 'u-row' },
+              el('span', { class: 'badge', text: item.badge }),
+              el('button', { class: 'btn sm', dataset: { action: 'copy-blue-cmd', arg: item.id }, text: 'Copy' })
+            )
+          ),
+          el('div', { class: 'u-text-body-m', text: item.note }),
+          ul,
+          el('div', { class: 'rt-code', text: item.cmd }),
+          el('div', { class: 'u-text-desc u-text-green' }, el('strong', { text: 'Expected Hardened State: ' }), document.createTextNode(item.check))
+        ));
+      });
+      studio.appendChild(el('div', { class: 'section-title u-mt-18' },
+        el('span', { text: `Blue Team / SOC Defensive Runbook (${target})` }),
+        el('span', { class: 'badge', text: '4 Operational Playbooks' })
+      ));
+      studio.appendChild(blueGrid);
+    }
+
+    function buildAdaptiveBlueRunbook() {
+      const s = state.currentScan || {};
+      const d = s.target || state.domain;
+      const rootDom = s.root_domain || (d.split('.').length >= 2 ? d.split('.').slice(-2).join('.') : d);
+      const wire = (s.details && s.details.wire) || {};
+      const h2 = wire.http2 || {};
+      const ds = wire.dual_stack || {};
+      const streamNote = (h2.ok && h2.max_concurrent_streams > 256)
+        ? `Observed HTTP/2 MAX_CONCURRENT_STREAMS=${h2.max_concurrent_streams} (>256): add http2_max_concurrent_streams 128; and verify RST_STREAM rate limiting.`
+        : 'Confirm http2_max_concurrent_streams <= 256 and server RST_STREAM rate limiting for CVE-2023-44487 defense.';
+      const dsNote = ds.status === 'drift'
+        ? `Alert: dual-stack drift detected (${(ds.drifts || []).join('; ')}). Proxy AAAA behind your CDN or firewall origin to CDN CIDRs only.`
+        : 'Verify both IPv4 (A) and IPv6 (AAAA) resolve through the same edge WAF/CDN with identical TLS, HSTS, and CSP headers.';
+      return [
+        {
+          id: 'blue-edge', badge: 'Hardening • CWE-22',
+          title: `1. Edge & Reverse-Proxy Hardening Verification (${d})`,
+          note: `Avoid the Nginx add_header inheritance trap: declaring even one add_header inside a location drops parent server-level CSP/HSTS headers. ${streamNote}`,
+          steps: [
+            'Keep all security headers in one shared snippet and include it in every location that uses add_header.',
+            'Align trailing slashes on location /static/ and alias paths; block dotfiles while preserving /.well-known/.',
+            'Disable server_tokens, autoindex, and unused HTTP methods (allow GET HEAD POST only).'
+          ],
+          cmd: `nginx -T 2>/dev/null | grep -nE '(alias |autoindex on|server_tokens|add_header|http2_max_concurrent_streams)'\ncurl -s -o /dev/null -w "PUT -> HTTP %{http_code} (expect 405)\\n" -X PUT "https://${d}/"\ncurl -s -o /dev/null -w "/.env -> HTTP %{http_code} (expect 403/404)\\n" --path-as-is "https://${d}/.env"`,
+          check: 'Shared header snippet active on every route, PUT returns 405, dotfiles return 403/404.'
+        },
+        {
+          id: 'blue-origin', badge: 'Edge • Origin Shield',
+          title: '2. Origin Shielding, Tunnel & Dual-Stack Parity',
+          note: `${dsNote} Never trust X-Forwarded-For or CF-Connecting-IP unless the peer is loopback (cloudflared) or an official CDN CIDR.`,
+          steps: [
+            'Keep zero open inbound WAN ports (80/443/22) on the origin router when using Cloudflare Tunnel.',
+            'Enable Always Use HTTPS, Minimum TLS 1.2, TLS 1.3, Bot Fight Mode, and WAF rate limiting on /api/scan.',
+            'Publish _dmarc TXT and CAA DNS records to block email spoofing and rogue certificate issuance.'
+          ],
+          cmd: `for t in A AAAA CAA; do echo "=== $t ==="; dig +short "$t" ${rootDom}; done\ndig +short TXT _dmarc.${rootDom}\ncurl -sI "http://${d}/" | grep -iE '^http/|^location:'`,
+          check: 'HTTP:80 redirects (301/308) to HTTPS, CAA and enforcing DMARC published, zero origin IP leaks.'
+        },
+        {
+          id: 'blue-soc', badge: 'SOC • Alert Triage',
+          title: '3. Log Hunting, Fail2ban & Alert-Fatigue Tuning',
+          note: 'Separate benign internet noise (single /favicon.ico 404 or stray wp-login probes) from real exposure (200 OK on dotfiles or traversal bursts). Suricata on physical NICs cannot inspect encrypted cloudflared payloads — rely on Nginx real-IP logs + Fail2ban + Cloudflare WAF.',
+          steps: [
+            'Log real CF-Connecting-IP in a pipe-delimited format (default escaping blocks CRLF log injection).',
+            'Auto-ban sustained 403/404/405/429 bursts (>=15 in 5m) via Fail2ban into Nginx deny snippet + blocklist.',
+            'Allowlist authorized Purple Team / CI runner egress IPs so regression scans never page on-call.'
+          ],
+          cmd: `# Hunt traversal, dotfile & upload script probes\ngrep -E '(\\.\\./|\\.\\.%2f|/\\.env|/\\.git/|/uploads/.*\\.(php|phtml|py|sh))' /var/log/nginx/scopescan_access.log 2>/dev/null | tail -n 25\n# Top noisy IPs returning 403/404/405/429\nawk -F'|' '$6 ~ /^(403|404|405|429)$/ {print $2, $5, $6}' /var/log/nginx/scopescan_access.log 2>/dev/null | sort | uniq -c | sort -nr | head -n 15\nfail2ban-client status scopescan-edge 2>/dev/null || true`,
+          check: 'Zero unexpected 200 OK hits on sensitive paths; Fail2ban jail actively tracks repeat scanners.'
+        },
+        {
+          id: 'blue-rollout', badge: 'DevSecOps • CI Gate',
+          title: '4. Safe Rollout, Backport Check & SARIF Regression Loop',
+          note: 'Never paste HSTS preload blindly or downgrade a working hash-locked CSP to Report-Only. Check distro security backports before scheduling emergency restarts for banner-matched CVEs.',
+          steps: [
+            'Roll out HSTS progressively: max-age=300 -> 31536000; includeSubDomains -> preload only when permanent.',
+            'Verify distro patch status (apt-cache policy / rpm -q --changelog) before reacting to upstream version banners.',
+            'Run ScopeScan API v1 + SARIF 2.1.0 upload on a daily CI schedule to catch header/TLS/DNS regressions early.'
+          ],
+          cmd: `# Check distro backports before emergency restarts\napt-cache policy nginx apache2 2>/dev/null || rpm -q --changelog nginx 2>/dev/null | head -n 20\n# Verify systemd sandbox score (lower is tighter; target <= 1.2 OK)\nsystemd-analyze security scopescan.service 2>/dev/null | grep -E 'UNSAFE|EXPOSED|Overall'`,
+          check: 'Zero regressions across scheduled CI runs, tight systemd score, verified backport posture.'
+        }
+      ];
     }
 
     async function openCveDossier(cveId) {
@@ -3026,49 +3117,73 @@
           id: 'recon', phase: 'recon', badge: 'PTES-1 • T1592 / T1595',
           title: `1. Attack Surface, DNS & TLS Enumeration (${d})`,
           note: `${stackNote} Resolved IP(s): ${addrs}.`,
-          steps: ['Confirm exact domain/CIDR is authorized in RoE before sending active probes.', 'Enumerate subdomains via passive CT logs (crt.sh) and verify live DNS resolution.', 'Inspect TLS protocol, cipher suite, SAN list, and SPF/DMARC/CAA records.'],
+          steps: ['Confirm exact domain/CIDR is authorized in RoE before sending active probes.', 'Enumerate subdomains via passive CT logs (crt.sh) and verify live DNS resolution.', 'Inspect TLS protocol, cipher suite, SAN list, and SPF/DMARC/CAA/HTTPS RR records.'],
           snippet: `# Passive CT logs, DNS & TLS triage for ${d}\ncurl -s "https://crt.sh/?q=%25.${rootDom}&output=json" | jq -r '.[].name_value' | sort -u | head -n 30\nfor t in A AAAA MX TXT CAA HTTPS; do echo "=== $t ==="; dig +short "$t" ${rootDom}; done\ndig +short TXT _dmarc.${rootDom}\nopenssl s_client -connect ${d}:443 -servername ${d} </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName`,
-          check: 'Complete asset inventory: live hosts, TLS SANs, SPF/DMARC/CAA posture, and CDN vs origin.'
+          check: 'Complete asset inventory: live hosts, TLS SANs, SPF/DMARC/CAA posture, and CDN vs origin.',
+          trap: 'Do not assume a subdomain is in scope just because it appears in crt.sh or SANs — verify ownership first.'
+        },
+        {
+          id: 'wire', phase: 'wire', badge: 'RFC 8446 / 9000 • Origin Leak',
+          title: '2. Low-Level Wire, TLS Downgrade, QUIC/ECH & Dual-Stack',
+          note: 'Cluster edge vs origin using JA4S, verify Post-Quantum key share (X25519MLKEM768), check RFC 8446 Downgrade Sentinels, and diff IPv4 vs IPv6 to catch unproxied origin leaks behind CDNs.',
+          steps: ['Compare A and AAAA responses with curl --resolve to detect direct-origin IPv6 exposure.', 'Verify TLS 1.3 negotiation, AEAD ciphers, and PQC group support via openssl s_client.', 'Inspect DNS HTTPS (Type 65) records for ALPN h3 and Encrypted Client Hello (ech=).'],
+          snippet: `# Dual-stack parity diff (replace <v4_ip>/<v6_ip> with dig output)\ndig +short A ${d}; dig +short AAAA ${d}; dig +short HTTPS ${d}\ncurl -sI --resolve "${d}:443:<v4_ip>" "https://${d}/" | grep -iE 'http/|server:|cf-ray|strict-transport|content-security'\ncurl -sI --resolve "${d}:443:<v6_ip>" "https://${d}/" | grep -iE 'http/|server:|cf-ray|strict-transport|content-security'\nopenssl s_client -connect ${d}:443 -servername ${d} -tls1_3 -groups X25519MLKEM768:X25519 </dev/null 2>/dev/null | grep -E 'Protocol|Cipher|Server Temp Key'`,
+          check: 'IPv4 and IPv6 match on edge CDN, TLS 1.3, cert, HSTS, and CSP with zero origin leak.',
+          trap: 'If your testing host lacks IPv6 egress, curl fails locally — never report that as a target misconfiguration.'
         },
         {
           id: 'edge', phase: 'edge', badge: 'WSTG-CONF-05 • T1190 / CWE-22',
-          title: '2. Reverse Proxy, Alias Traversal & Dotfile Checks',
+          title: '3. Reverse Proxy, Alias Traversal & Dotfile Checks',
           note: missingHdrs.length ? `Live audit flagged ${missingHdrs.length} missing header(s): ${missingHdrs.join(', ')}. Verify alias boundaries and hidden dotfiles.` : 'Verify location/alias trailing-slash alignment, X-Forwarded-Host trust, and dotfile denial.',
-          steps: ['Test static asset prefixes (/static, /assets) with --path-as-is for off-by-slash traversal.', 'Probe /.env, /.git/HEAD, and /server-status non-destructively (or use Tab 2 Verified Deep Audit).', 'Audit OWASP OSHP headers (HSTS, CSP, COOP/CORP) and Host header handling.'],
+          steps: ['Test static asset prefixes (/static, /assets) with --path-as-is for off-by-slash traversal.', 'Probe /.env, /.git/HEAD, and /server-status non-destructively (or use Tab 2 Verified Deep Audit).', 'Audit OWASP OSHP headers (HSTS, CSP, COOP/CORP) and canonical redirect chain.'],
           snippet: `# Non-destructive Nginx alias, dotfile & header checks (expect 403/404)\nfor p in "/static../.env" "/assets../.env" "/.env" "/.git/HEAD" "/server-status"; do\n  code=$(curl -s -o /dev/null -w "%{http_code}" --path-as-is "${scheme}://${d}$p")\n  printf "%-20s -> HTTP %s\\n" "$p" "$code"\ndone\ncurl -sIL --max-redirs 5 "${scheme}://${d}/" | grep -iE 'http/|location:|server:|strict-transport|content-security|cross-origin-|x-frame|x-content-type|permissions-policy'`,
-          check: 'Hardened target returns HTTP 403/404 with zero config leakage and clean OWASP headers.'
+          check: 'Hardened target returns HTTP 403/404 with zero config leakage and clean OWASP headers.',
+          trap: 'HTTP 200 on /.env in an SPA is usually a Soft-404 HTML shell — verify Content-Type and KEY=VALUE / ref: signatures.'
         },
         {
           id: 'auth', phase: 'auth', badge: 'WSTG-SESS-02 • T1552 / CWE-384',
-          title: '3. Auth, Session Cookies, JWT & CORS Boundaries',
+          title: '4. Auth, Session Cookies, JWT & CORS Boundaries',
           note: 'Validate session cookie flags (Secure, HttpOnly, SameSite, __Host-), CORS reflection, and protected route access control.',
           steps: ['Send untrusted Origin header to detect wildcard or reflected Access-Control-Allow-Origin.', 'Inspect Set-Cookie flags on login and session refresh endpoints.', 'Verify admin routes reject unauthenticated or forged tokens with 401/403.'],
           snippet: `# Passive CORS reflection & Set-Cookie inspection\ncurl -sI -H "Origin: https://untrusted-audit.example" "${scheme}://${d}/" | grep -iE 'access-control|set-cookie|vary'\nfor m in GET HEAD OPTIONS TRACE; do\n  printf "%-8s -> %s\\n" "$m" "$(curl -s -o /dev/null -w '%{http_code}' -X $m '${scheme}://${d}/admin/')"\ndone`,
-          check: 'Strict CORS allowlist, HttpOnly+Secure+SameSite cookies, and 401/403 on admin routes.'
+          check: 'Strict CORS allowlist, HttpOnly+Secure+SameSite cookies, and 401/403 on admin routes.',
+          trap: 'Access-Control-Allow-Origin: * without Allow-Credentials on public static assets is NOT a vulnerability.'
         },
         {
           id: 'upload', phase: 'upload', badge: 'WSTG-BUSL-08 • T1190 / CWE-434',
-          title: '4. File Upload, API & SSRF Boundary Verification',
+          title: '5. File Upload, API & SSRF Boundary Verification',
           note: 'Ensure upload directories block script execution, enforce magic-byte validation, and filter SSRF metadata ranges.',
-          steps: ['Confirm /uploads/ serves static bytes with X-Content-Type-Options: nosniff.', 'Verify script extensions (.php, .phtml, .py) in upload paths return 403/404.', 'Check URL-fetching features block 127.0.0.1, 169.254.169.254, RFC1918, and IPv6 ::1.'],
+          steps: ['Confirm /uploads/ serves static bytes with X-Content-Type-Options: nosniff.', 'Verify script extensions (.php, .phtml, .py) in upload paths return 403/404.', 'Check URL-fetching features block 127.0.0.1, 169.254.169.254, RFC1918, NAT64, and ::ffff:127.0.0.1.'],
           snippet: `# Verify upload path refuses script execution\ncurl -sI "${scheme}://${d}/uploads/healthcheck.php" | grep -iE 'http/|content-type|x-content-type|content-disposition'\n# Soft-404 calibrated discovery (authorized engagements only)\nffuf -u "${scheme}://${d}/FUZZ" -w wordlist.txt -mc 200,204,301,302,401,403 -ac -rate 20`,
-          check: 'Static-only upload handling and strict outbound IP pinning against SSRF.'
+          check: 'Static-only upload handling and strict outbound IP pinning against SSRF.',
+          trap: 'Do not send PUT/DELETE to production endpoints without explicit written RoE; keep probes read-only.'
+        },
+        {
+          id: 'proxy', phase: 'proxy', badge: 'Proxy Norm • Cache & Headers',
+          title: '6. Reverse-Proxy Normalization, Hop-by-Hop & Cache Deception',
+          note: 'Test non-destructively whether front-end proxies trust client-supplied routing headers (X-Original-URL, X-Rewrite-URL, X-Forwarded-Host) or cache private responses under fake static extensions.',
+          steps: ['Check whether X-Original-URL / X-Rewrite-URL alter access control on a harmless path.', 'Test X-Forwarded-Host reflection in redirects without poisoning shared caches (use unique cache-buster).', 'Inspect Cache-Control and Vary headers on authenticated API/profile paths appended with .css/.js.'],
+          snippet: `# Non-destructive routing-header override checks (unique cache-buster)\ncb="audit-$(date +%s)"\ncurl -s -o /dev/null -w "baseline  -> %{http_code}\\n" "${scheme}://${d}/robots.txt?cb=$cb"\ncurl -s -o /dev/null -w "X-OrigURL -> %{http_code}\\n" -H "X-Original-URL: /admin" "${scheme}://${d}/robots.txt?cb=${cb}a"\ncurl -s -o /dev/null -w "X-RewrURL -> %{http_code}\\n" -H "X-Rewrite-URL: /admin" "${scheme}://${d}/robots.txt?cb=${cb}b"\ncurl -sI -H "X-Forwarded-Host: untrusted-audit.invalid" "${scheme}://${d}/?cb=${cb}c" | grep -iE 'location:|x-cache:|cf-cache-status:|vary:'`,
+          check: 'Proxy strips untrusted routing headers, never reflects X-Forwarded-Host, and marks dynamic routes no-store.',
+          trap: 'Always attach a unique query cache-buster (?cb=...) when testing proxy headers on live CDNs.'
         },
         {
           id: 'host', phase: 'host', badge: 'CIS Linux • T1068 / T1053',
-          title: '5. Host OS, Kernel, SUID, Cron & Systemd Hardening',
+          title: '7. Host OS, Kernel, SUID, Cron & Systemd Hardening',
           note: 'White-box / internal host audit commands for verifying Nginx config, LTS kernel, SUID footprint, and systemd sandboxing.',
-          steps: ['Inspect full compiled Nginx config via nginx -T for alias/autoindex issues.', 'Review SUID binaries and file capabilities (getcap) for privilege-escalation paths.', 'Check systemd service sandboxing and root-only permissions on cron & .env files.'],
-          snippet: `uname -r && grep PRETTY_NAME /etc/os-release\nnginx -T 2>/dev/null | grep -E 'location|alias|server_tokens|autoindex'\nfind / -perm -4000 -type f 2>/dev/null | sort\ngetcap -r / 2>/dev/null\nstat -c '%a %U:%G %n' /etc/crontab /etc/cron.d/* /var/spool/cron/crontabs/* 2>/dev/null\nsystemd-analyze security nginx.service 2>/dev/null | grep -E 'UNSAFE|EXPOSED|Overall'`,
-          check: 'Patched LTS kernel, minimal SUID/cap footprint, 0700 cron jobs, and locked-down Nginx config.'
+          steps: ['Inspect full compiled Nginx config via nginx -T for alias/autoindex/add_header issues.', 'Review SUID binaries and file capabilities (getcap) for privilege-escalation paths.', 'Check systemd service sandboxing (lower = tighter; target <= 1.2 OK) and cron/.env permissions.'],
+          snippet: `uname -r && grep PRETTY_NAME /etc/os-release\nnginx -T 2>/dev/null | grep -E 'location|alias|server_tokens|autoindex|add_header'\nfind / -perm -4000 -type f 2>/dev/null | sort\ngetcap -r / 2>/dev/null\nstat -c '%a %U:%G %n' /etc/crontab /etc/cron.d/* /var/spool/cron/crontabs/* 2>/dev/null\nsystemd-analyze security nginx.service 2>/dev/null | grep -E 'UNSAFE|EXPOSED|Overall'`,
+          check: 'Patched LTS kernel, minimal SUID/cap footprint, 0700 cron jobs, and locked-down Nginx config.',
+          trap: 'Distro packages (Ubuntu/Debian/RHEL) backport CVEs — check apt-cache policy / rpm -q --changelog before flagging.'
         },
         {
           id: 'purple', phase: 'purple', badge: 'Purple Team • Detection & CI',
-          title: '6. Telemetry, SARIF CI Gate & Regression Tracking',
+          title: '8. Telemetry, SARIF CI Gate & Regression Tracking',
           note: 'Export SARIF 2.1.0 from Live Audit, re-scan after deploying patches, and verify score improvement in Domain Score History.',
           steps: ['Download SARIF 2.1.0 from Tab 1 and upload to GitHub Code Scanning.', 'Deploy generated Nginx/Caddy/Cloudflare/DNS patches in staging first.', 'Click "Fresh Re-Scan" in Tab 1 to record the post-patch score delta in SQLite history.'],
-          snippet: `# Inspect Nginx logs for path-traversal or dotfile probes\ngrep -E '\\.\\./|\\.env|\\.git' /var/log/nginx/access.log /var/log/nginx/error.log 2>/dev/null | tail -n 20\n# Automated API audit check in CI\ncurl -sX POST "${window.location.origin}/api/v1/audit" -H "Content-Type: application/json" \\\n  -d '{"domain":"${d}","force":true}' | jq '{target,grade,security_score,summary}'`,
-          check: 'Score rises to A/A+, zero high/medium issues remain, and logs capture unauthorized probes.'
+          snippet: `# Inspect Nginx logs for path-traversal or dotfile probes\ngrep -E '\\.\\./|\\.env|\\.git' /var/log/nginx/access.log /var/log/nginx/error.log 2>/dev/null | tail -n 20\n# Automated API v1 audit check in CI\ncurl -sX POST "${window.location.origin}/api/v1/audit" -H "Content-Type: application/json" \\\n  -d '{"domain":"${d}","force":true}' | jq '{target,grade,security_score,summary}'`,
+          check: 'Score rises to A/A+, zero high/medium issues remain, and logs capture unauthorized probes.',
+          trap: 'Always run Fresh Re-Scan after patching so you do not screenshot a stale 5-minute cached snapshot.'
         }
       ];
     }
@@ -3077,10 +3192,11 @@
       const items = buildAdaptiveRedPlaybook();
       const filtered = state.redPhase === 'all' ? items : items.filter(i => i.phase === state.redPhase);
       const phases = [
-        { id: 'all', label: 'All Phases (6)' }, { id: 'recon', label: '1. Recon' },
-        { id: 'edge', label: '2. Edge & Proxy' }, { id: 'auth', label: '3. Auth & CORS' },
-        { id: 'upload', label: '4. Upload & SSRF' }, { id: 'host', label: '5. Host & OS' },
-        { id: 'purple', label: '6. Purple & CI' }
+        { id: 'all', label: 'All Phases (8)' }, { id: 'recon', label: '1. Recon' },
+        { id: 'wire', label: '2. Wire & Dual-Stack' }, { id: 'edge', label: '3. Edge & Proxy' },
+        { id: 'auth', label: '4. Auth & CORS' }, { id: 'upload', label: '5. Upload & SSRF' },
+        { id: 'proxy', label: '6. Proxy & Cache' }, { id: 'host', label: '7. Host & OS' },
+        { id: 'purple', label: '8. Purple & CI' }
       ];
       const target = (state.currentScan && state.currentScan.target) || state.domain;
       const noteText = getOperatorNote(target);
@@ -3107,7 +3223,8 @@
           el('div', { class: 'u-text-body-m', text: item.note }),
           ul,
           el('div', { class: 'rt-code', text: item.snippet }),
-          el('div', { class: 'u-text-desc u-text-green' }, el('strong', { text: 'Validation Target: ' }), document.createTextNode(item.check))
+          el('div', { class: 'u-text-desc u-text-green' }, el('strong', { text: 'Validation Target: ' }), document.createTextNode(item.check)),
+          item.trap ? el('div', { class: 'guide-tip' }, el('strong', { text: 'False-Positive Trap: ' }), document.createTextNode(item.trap)) : null
         ));
       });
       const ta = el('textarea', { class: 'note-area', id: 'rtNotesArea', placeholder: `Record engagement observations, evidence references, and validation outcomes for ${target}...` });
@@ -3152,13 +3269,14 @@
         ? `Live reading for ${d}: Grade ${s.grade} (${s.security_score}/100), Server="${s.server}", IP="${ipList}", ${s.summary ? s.summary.issues : 0} issue(s) found.`
         : `Run a Live Audit in Tab 1 for ${d} first! This guide adapts dynamically to real HTTP headers, TLS cipher, and DNS records.`;
       return [
-        { id: 'step0', badge: 'STEP 0 • MANDATORY', title: 'Rules of Engagement (RoE) & Scope Safety', why: 'Touching an unauthorized host can terminate an engagement and break the law.', steps: ['Verify written authorization (RoE): domains, IP/CIDR ranges, hours, and contact.', 'Practice on local loopback lab (127.0.0.1:8081 vs 8082).', 'Use Tab 2 only on domains where you control DNS TXT or .well-known.'], cmd: 'docker compose -f lab/docker-compose.yml up -d\ncurl -sI http://127.0.0.1:8081/', tip: 'Always verify scope ownership before active probes.' },
-        { id: 'step1', badge: 'STEP 1 • TRIAGE', title: `Reading Real Audit Output Like an Analyst (${d})`, why: liveInterpretation, steps: ['Server header reveals proxy semantics and WAF posture.', 'Missing headers (HSTS, CSP, COOP/CORP) are defense-in-depth gaps.', 'Missing SPF/DMARC/CAA risks spoofing or rogue cert issuance.'], cmd: `curl -sIL --max-redirs 5 "${scheme}://${d}/"`, tip: 'Rate Low/Info header issues honestly; pair with business impact.' },
-        { id: 'step2', badge: 'STEP 2 • PASSIVE RECON', title: 'Zero-Noise Recon: DNS, Certificates & Subdomains', why: 'Passive recon gathers intelligence without probing target services.', steps: ['Inspect A/AAAA/MX/TXT/CAA/HTTPS records.', 'Check TLS SANs for staging or admin hosts.', 'Query crt.sh for historical subdomains.'], cmd: `for t in A AAAA MX TXT CAA HTTPS; do dig +short "$t" ${rootDom}; done`, tip: 'Forgotten staging subdomains frequently skip WAF controls.' },
-        { id: 'step3', badge: 'STEP 3 • HTTP BASICS', title: 'Decoding Status Codes & Eliminating Soft-404s', why: 'Many SPAs return HTTP 200 OK for missing paths (Soft-404 trap).', steps: ['Compare Content-Type, bytes, and SimHash against 3 random canary paths.', 'Read Location headers on 301/302 responses.', 'Respect 429 rate-limit signals immediately.'], cmd: `for p in "/" "/robots.txt" "/nonexistent-canary-999"; do curl -s -o /dev/null -w "%-28s %s\\n" "${scheme}://${d}$p" "%{http_code}"; done`, tip: 'Tab 2 uses 3-Canary SimHash Soft-404 calibration automatically.' },
-        { id: 'step4', badge: 'STEP 4 • HANDS-ON CHECK', title: 'How Nginx Off-by-Slash Works & Safe Verification', why: 'Missing trailing slash on location /static with alias /path/; allows ../ traversal.', steps: ['Always pass curl --path-as-is to preserve ../ segments.', 'Practice on local lab ports 8081 (vulnerable) vs 8082 (fixed).', 'Stop once exposure is confirmed; redact secrets.'], cmd: 'curl -i --path-as-is http://127.0.0.1:8081/static../.env\ncurl -i --path-as-is http://127.0.0.1:8082/static../.env', tip: 'Browsers normalize ../ locally; always verify via curl --path-as-is.' },
-        { id: 'step5', badge: 'STEP 5 • EVIDENCE', title: 'Writing Clean, Reproducible Engagement Evidence', why: 'Clear evidence cuts remediation turnaround dramatically.', steps: ['Record UTC timestamp, exact URL/IP, command, and CWE/RFC reference.', 'Export SARIF 2.1.0 for CI Code Scanning.', 'Redact cookies, tokens, and Authorization headers.'], cmd: `# Target: ${d} (${ipList})\n# UTC: $(date -u +"%Y-%m-%dT%H:%M:%SZ")\ncurl -sI ${scheme}://${d}/`, tip: 'ScopeScan redacts cookies & secrets automatically in sanitize_evidence().' },
-        { id: 'step6', badge: 'STEP 6 • PURPLE MINDSET', title: 'Shipping Patches & Proving Regression Fixes', why: 'Verify every fix closes the gap and raises the score cleanly.', steps: ['Apply tailored diff-first patches from Tab 1.', 'Validate with nginx -t / caddy validate before reload.', 'Run Fresh Re-Scan to confirm score improvement.'], cmd: 'nginx -t && systemctl reload nginx', tip: 'Pairing proof-of-risk with exact hardened config sets you apart.' }
+        { id: 'step0', badge: 'STEP 0 • MANDATORY', title: 'Rules of Engagement (RoE) & Scope Safety', why: 'Touching an unauthorized host can terminate an engagement and break the law.', steps: ['Verify written authorization (RoE): domains, IP/CIDR ranges, hours, and contact.', 'Practice on local loopback lab (127.0.0.1:8081 vs 8082).', 'Use Tab 2 only on domains where you control DNS TXT or .well-known.'], cmd: 'docker compose -f lab/docker-compose.yml up -d\ncurl -sI http://127.0.0.1:8081/', good: 'Written scope signed, or traffic stays strictly on 127.0.0.1 lab ports.', tip: 'Always verify scope ownership before active probes.' },
+        { id: 'step1', badge: 'STEP 1 • TRIAGE', title: `Reading Real Audit Output Like an Analyst (${d})`, why: liveInterpretation, steps: ['Server header reveals proxy semantics and WAF posture.', 'Missing headers (HSTS, CSP, COOP/CORP) are defense-in-depth gaps.', 'Missing SPF/DMARC/CAA risks spoofing or rogue cert issuance.'], cmd: `curl -sIL --max-redirs 5 "${scheme}://${d}/"`, good: 'Accurate severity: missing headers rated Low/Medium, not inflated to Critical.', tip: 'Rate Low/Info header issues honestly; pair with business impact.' },
+        { id: 'step2', badge: 'STEP 2 • PASSIVE RECON', title: 'Zero-Noise Recon: DNS, Certificates & Subdomains', why: 'Passive recon gathers intelligence without probing target services.', steps: ['Inspect A/AAAA/MX/TXT/CAA/HTTPS records.', 'Check TLS SANs for staging or admin hosts.', 'Query crt.sh for historical subdomains.'], cmd: `for t in A AAAA MX TXT CAA HTTPS; do dig +short "$t" ${rootDom}; done`, good: 'Complete host map with enforcing DMARC (p=quarantine/reject) and CAA present.', tip: 'Forgotten staging subdomains frequently skip WAF controls.' },
+        { id: 'step3', badge: 'STEP 3 • HTTP BASICS', title: 'Decoding Status Codes & Eliminating Soft-404s', why: 'Many SPAs return HTTP 200 OK for missing paths (Soft-404 trap).', steps: ['Compare Content-Type, bytes, and SimHash against 3 random canary paths.', 'Read Location headers on 301/302 responses.', 'Respect 429 rate-limit signals immediately.'], cmd: `for p in "/" "/robots.txt" "/nonexistent-canary-999"; do curl -s -o /dev/null -w "%-28s %s\\n" "${scheme}://${d}$p" "%{http_code}"; done`, good: 'Missing paths return real 404 or match the 3-Canary SimHash baseline.', tip: 'Tab 2 uses 3-Canary SimHash Soft-404 calibration automatically.' },
+        { id: 'step4', badge: 'STEP 4 • HANDS-ON CHECK', title: 'How Nginx Off-by-Slash Works & Safe Verification', why: 'Missing trailing slash on location /static with alias /path/; allows ../ traversal.', steps: ['Always pass curl --path-as-is to preserve ../ segments.', 'Practice on local lab ports 8081 (vulnerable) vs 8082 (fixed).', 'Stop once exposure is confirmed; redact secrets.'], cmd: 'curl -i --path-as-is http://127.0.0.1:8081/static../.env\ncurl -i --path-as-is http://127.0.0.1:8082/static../.env', good: 'Hardened server returns HTTP 404/403 with zero secret leakage.', tip: 'Browsers normalize ../ locally; always verify via curl --path-as-is.' },
+        { id: 'step5', badge: 'STEP 5 • EVIDENCE', title: 'Writing Clean, Reproducible Engagement Evidence', why: 'Clear evidence cuts remediation turnaround dramatically.', steps: ['Record UTC timestamp, exact URL/IP, command, and CWE/RFC reference.', 'Export SARIF 2.1.0 for CI Code Scanning.', 'Redact cookies, tokens, and Authorization headers.'], cmd: `# Target: ${d} (${ipList})\n# UTC: $(date -u +"%Y-%m-%dT%H:%M:%SZ")\ncurl -sI ${scheme}://${d}/`, good: 'Another engineer can reproduce your finding in 30 seconds with zero leaked secrets.', tip: 'ScopeScan redacts cookies & secrets automatically in sanitize_evidence().' },
+        { id: 'step6', badge: 'STEP 6 • PURPLE MINDSET', title: 'Shipping Patches & Proving Regression Fixes', why: 'Verify every fix closes the gap and raises the score cleanly.', steps: ['Apply tailored diff-first patches from Tab 1.', 'Validate with nginx -t / caddy validate before reload.', 'Run Fresh Re-Scan to confirm score improvement.'], cmd: 'nginx -t && systemctl reload nginx', good: 'Score climbs cleanly into A/A+ and regression trend stays flat.', tip: 'Pairing proof-of-risk with exact hardened config sets you apart.' },
+        { id: 'step7', badge: 'STEP 7 • WIRE LEVEL', title: 'Reading TLS 1.3, JA4S, QUIC/ECH & Dual-Stack Parity', why: 'Understanding raw wire bytes lets you verify CDN protection, Post-Quantum readiness, and HTTP/2 burst posture without blind scanners.', steps: ['Click fields in Tab 1 Interactive TLS Hex Dump to see how cipher and key_share bytes sit on the wire.', 'Look for X25519MLKEM768 (0x11ec) and zero Downgrade Sentinels on TLS 1.3.', 'Verify IPv4 and IPv6 return the same CDN, TLS, HSTS, and CSP posture.'], cmd: `dig +short HTTPS ${d}\nopenssl s_client -connect ${d}:443 -servername ${d} -tls1_3 </dev/null 2>/dev/null | grep -E 'Protocol|Cipher|ALPN'`, good: 'TLS 1.3 + AEAD + ML-KEM, HTTP/2 streams <= 256, and IPv4/IPv6 parity verified.', tip: 'Try ASLR (/labs/aslr/) and KASLR (/labs/kaslr/) next to build memory-level intuition.' }
       ];
     }
 
@@ -3170,7 +3288,13 @@
       { term: 'SPF / DMARC / CAA', desc: 'DNS policies preventing email spoofing and unauthorized TLS cert issuance.' },
       { term: '3-Canary SimHash', desc: 'Fingerprints 3 random missing paths to eliminate Soft-404 false positives.' },
       { term: 'QUIC / ECH (RFC 9000/9460)', desc: 'UDP-based HTTP/3 transport and Encrypted Client Hello in DNS HTTPS RR.' },
-      { term: 'SARIF 2.1.0', desc: 'Standard JSON format for uploading security findings to GitHub Code Scanning.' }
+      { term: 'SARIF 2.1.0', desc: 'Standard JSON format for uploading security findings to GitHub Code Scanning.' },
+      { term: 'JA4S / JA3S', desc: 'TLS ServerHello fingerprints identifying server stacks (GREASE filtered in JA4S).' },
+      { term: 'ML-KEM (PQC)', desc: 'NIST FIPS 203 post-quantum key exchange (X25519MLKEM768) resisting future decryption.' },
+      { term: 'HTTP/2 Rapid Reset', desc: 'CVE-2023-44487 DoS via RST_STREAM bursts; mitigated by rate limits and stream caps.' },
+      { term: 'Dual-Stack Origin Leak', desc: 'IPv4 sits behind a CDN/WAF while AAAA points directly to the unprotected origin.' },
+      { term: 'HSTS Preload', desc: 'Permanent browser HTTPS-only list — verify every subdomain before enabling preload.' },
+      { term: 'Hash-Locked CSP', desc: 'CSP allowing only exact SHA-256 hashes of scripts/styles with zero unsafe-inline.' }
     ];
 
     function renderGuideView() {
@@ -3197,6 +3321,7 @@
           el('div', { class: 'u-text-body-m' }, el('strong', { text: 'Why it matters: ' }), document.createTextNode(step.why)),
           ul,
           el('div', { class: 'rt-code', text: step.cmd }),
+          step.good ? el('div', { class: 'u-text-desc u-text-green u-mb-4' }, el('strong', { text: 'What Good Looks Like: ' }), document.createTextNode(step.good)) : null,
           el('div', { class: 'guide-tip' }, el('strong', { text: 'Mentor Tip: ' }), document.createTextNode(step.tip))
         ));
       });
@@ -3727,6 +3852,9 @@
       else if (action === 'copy-rt-snippet') {
         const found = buildAdaptiveRedPlaybook().find(i => i.id === arg);
         if (found) copyText(found.snippet, found.title);
+      } else if (action === 'copy-blue-cmd') {
+        const found = buildAdaptiveBlueRunbook().find(i => i.id === arg);
+        if (found) copyText(found.cmd, found.title);
       } else if (action === 'insert-rt-summary') {
         const s = state.currentScan || {};
         const dom = s.target || state.domain;
