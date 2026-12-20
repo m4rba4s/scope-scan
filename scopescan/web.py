@@ -10,6 +10,7 @@ import base64
 import hashlib
 import ipaddress
 import json
+import queue
 import re
 import secrets
 import sys
@@ -35,6 +36,7 @@ from .net import (
 )
 from .ownership import run_verified_config_audit, verify_domain_ownership
 from .purple import generate_purple_pack
+from .singleflight import Singleflight
 from .storage import Storage
 
 _SCAN_ID_RE = re.compile(r"^[a-zA-Z0-9-]{4,32}$")
@@ -111,6 +113,7 @@ class ScopeScanWSGIApp:
         self._favicon_bytes = (assets_dir / "favicon.svg").read_bytes() if (assets_dir / "favicon.svg").is_file() else b""
         self._og_png_bytes = (assets_dir / "og-card.png").read_bytes() if (assets_dir / "og-card.png").is_file() else b""
         self._outbound_sem = threading.BoundedSemaphore(_MAX_CONCURRENT_OUTBOUND_SCANS)
+        self._singleflight = Singleflight()
 
     @staticmethod
     def _load_html(html_path: Path) -> tuple[bytes, str]:
@@ -119,22 +122,17 @@ class ScopeScanWSGIApp:
         raw = html_path.read_bytes()
         script_match = _INLINE_SCRIPT_RE.search(raw)
         style_match = _INLINE_STYLE_RE.search(raw)
-        if script_match and style_match:
-            script_b64 = base64.b64encode(hashlib.sha256(script_match.group(1)).digest()).decode("ascii")
-            style_b64 = base64.b64encode(hashlib.sha256(style_match.group(1)).digest()).decode("ascii")
-            meta_csp_str = (
-                f"default-src 'none'; connect-src 'self'; "
-                f"style-src 'sha256-{style_b64}'; style-src-attr 'unsafe-inline'; "
-                f"script-src 'sha256-{script_b64}'; img-src data: 'self'; "
-                "base-uri 'none'; form-action 'none';"
-            )
-            http_csp_str = f"{meta_csp_str} frame-ancestors 'none'"
-        else:
-            meta_csp_str = (
-                "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; "
-                "script-src 'unsafe-inline'; img-src data: 'self'; base-uri 'none'; form-action 'none';"
-            )
-            http_csp_str = _FALLBACK_HTTP_CSP
+        if not (script_match and style_match):
+            raise ScopeError(f"UI HTML missing inline <script> or <style> block for strict CSP: {html_path}")
+        script_b64 = base64.b64encode(hashlib.sha256(script_match.group(1)).digest()).decode("ascii")
+        style_b64 = base64.b64encode(hashlib.sha256(style_match.group(1)).digest()).decode("ascii")
+        meta_csp_str = (
+            f"default-src 'none'; connect-src 'self'; "
+            f"style-src 'sha256-{style_b64}'; "
+            f"script-src 'sha256-{script_b64}'; img-src data: 'self'; "
+            "base-uri 'none'; form-action 'none';"
+        )
+        http_csp_str = f"{meta_csp_str} frame-ancestors 'none'"
         offline_csp = (
             b"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
             b"img-src data:; base-uri 'none'; form-action 'none';"
@@ -322,6 +320,13 @@ class ScopeScanWSGIApp:
                     req_id=req_id,
                 )
             if method in {"GET", "HEAD"}:
+                if path in {"/api/scan/stream", "/api/v1/audit/stream"} and method == "GET":
+                    return self._handle_scan_stream(
+                        query,
+                        self._client_ip(environ),
+                        _wrapped_start_response,
+                        req_id=req_id,
+                    )
                 return self._handle_get(
                     path,
                     query,
@@ -416,7 +421,7 @@ class ScopeScanWSGIApp:
             abuse_txt = (
                 "ScopeScan Engine — Scanner Policy & Opt-Out\n"
                 "===========================================\n\n"
-                "User-Agent: ScopeScan-Audit/2.5 (+https://low-level-labs.org/abuse)\n"
+                "User-Agent: ScopeScan-Audit/3.0 (+https://low-level-labs.org/abuse)\n"
                 "Nature of traffic: Strictly read-only, passive perimeter posture checks\n"
                 "(HTTP HEAD/GET /, TLS handshake, DNS TXT/CAA/MX, robots.txt, security.txt).\n"
                 "No brute-force, no fuzzing, no exploitation, no credential testing.\n\n"
@@ -459,7 +464,7 @@ class ScopeScanWSGIApp:
                 req_id=req_id,
             )
 
-        if path == "/api/health":
+        if path in {"/api/health", "/healthz"}:
             return self._json(
                 start_response,
                 "200 OK",
@@ -708,7 +713,7 @@ class ScopeScanWSGIApp:
 
         client_ip = self._client_ip(environ)
 
-        if path == "/api/cves/sync":
+        if path in {"/api/cves/sync", "/api/v1/cves/sync"}:
             if self.config.mode != "local":
                 return self._json(
                     start_response,
@@ -740,7 +745,7 @@ class ScopeScanWSGIApp:
                 )
             return self._json(start_response, "200 OK", sync_res, req_id=req_id)
 
-        if path in {"/api/scan", "/api/check"}:
+        if path in {"/api/scan", "/api/check", "/api/v1/audit"}:
             return self._handle_scan(body, client_ip, start_response, req_id=req_id)
 
         if path == "/api/scope/add":
@@ -765,7 +770,7 @@ class ScopeScanWSGIApp:
                 req_id=req_id,
             )
 
-        if path == "/api/verify/init":
+        if path in {"/api/verify/init", "/api/v1/verify/start"}:
             raw_domain = str(body.get("domain") or "").strip()
             try:
                 target = normalize_domain(raw_domain)
@@ -785,7 +790,7 @@ class ScopeScanWSGIApp:
             issued["well_known_url"] = f"https://{target}/.well-known/scopescan-verify.txt"
             return self._json(start_response, "200 OK", issued, req_id=req_id)
 
-        if path == "/api/verify/check":
+        if path in {"/api/verify/check", "/api/v1/verify/complete"}:
             raw_domain = str(body.get("domain") or "").strip()
             try:
                 target = normalize_domain(raw_domain)
@@ -812,7 +817,7 @@ class ScopeScanWSGIApp:
             )
             return self._json(start_response, "200 OK" if res.get("verified") else "400 Bad Request", res, req_id=req_id)
 
-        if path == "/api/audit/verified":
+        if path in {"/api/audit/verified", "/api/v1/deep-audit"}:
             raw_domain = str(body.get("domain") or "").strip()
             try:
                 target = normalize_domain(raw_domain)
@@ -950,13 +955,18 @@ class ScopeScanWSGIApp:
                 req_id=req_id,
             )
         try:
-            result = run_passive_audit(
-                target,
-                scope=scope,
-                modules=selected,
-                timeout=timeout_val,
-                storage=self.storage,
-            )
+            def _do_scan() -> dict[str, Any]:
+                res = run_passive_audit(
+                    target,
+                    scope=scope,
+                    modules=selected,
+                    timeout=timeout_val,
+                    storage=self.storage,
+                )
+                return self.storage.save_scan(res)
+
+            sf_key = (target, tuple(sorted(selected)), self.config.mode, force_refresh)
+            saved, _coalesced = self._singleflight.do(sf_key, _do_scan, wait_timeout=max(10.0, timeout_val + 8.0))
         except ScopeError as exc:
             return self._json(
                 start_response,
@@ -964,11 +974,154 @@ class ScopeScanWSGIApp:
                 {"error": str(exc), "out_of_scope": False, "target": ""},
                 req_id=req_id,
             )
+        except TimeoutError as exc:
+            return self._json(
+                start_response,
+                "504 Gateway Timeout",
+                {"error": str(exc)},
+                req_id=req_id,
+            )
         finally:
             self._outbound_sem.release()
 
-        saved = self.storage.save_scan(result)
         return self._json(start_response, "200 OK", self._attach_urls(saved), req_id=req_id)
+
+    @staticmethod
+    def _sse_event(event: str, payload: dict[str, Any]) -> bytes:
+        data = json.dumps(payload, ensure_ascii=False)
+        return f"event: {event}\ndata: {data}\n\n".encode("utf-8")
+
+    def _handle_scan_stream(
+        self,
+        query: dict[str, list[str]],
+        client_ip: str,
+        start_response: StartResponse,
+        *,
+        req_id: str = "",
+    ) -> Iterable[bytes]:
+        raw_domain = str((query.get("domain") or [""])[0]).strip()
+        if not raw_domain:
+            return self._json(start_response, "400 Bad Request", {"error": "Domain is required"}, req_id=req_id)
+        try:
+            target = normalize_domain(raw_domain)
+        except ScopeError as exc:
+            return self._json(start_response, "400 Bad Request", {"error": str(exc)}, req_id=req_id)
+
+        raw_mods = str((query.get("modules") or [""])[0]).strip()
+        selected = (
+            [m.strip() for m in raw_mods.split(",") if m.strip() in ALL_MODULES]
+            if raw_mods
+            else list(ALL_MODULES)
+        ) or ["headers"]
+        force_refresh = str((query.get("force") or [""])[0]).strip().lower() in {"1", "true", "yes"}
+
+        if self.config.mode != "local":
+            optout_path = self.config.db_path.parent / "optout.txt"
+            blocked, reason = check_optout_blocklist(target, optout_path=optout_path)
+            if blocked:
+                return self._json(start_response, "403 Forbidden", {"error": reason, "opted_out": True}, req_id=req_id)
+
+        scope: Scope | None = None
+        if self.config.mode == "local":
+            try:
+                scope = Scope.load(self.config.scope_path)
+                scope.require(target)
+            except ScopeError as exc:
+                return self._json(start_response, "403 Forbidden", {"error": str(exc)}, req_id=req_id)
+
+        if not force_refresh and self.config.cache_ttl_sec > 0:
+            cached = self.storage.get_cached_scan(target, selected, self.config.cache_ttl_sec)
+            if cached is not None:
+                attached = self._attach_urls(cached)
+                start_response(
+                    "200 OK",
+                    [
+                        ("Content-Type", "text/event-stream; charset=utf-8"),
+                        ("Cache-Control", "no-cache"),
+                        ("X-Accel-Buffering", "no"),
+                        ("X-Request-Id", req_id),
+                        *self._security_headers(cache_control="no-cache"),
+                    ],
+                )
+                return [
+                    self._sse_event("phase", {"phase": "cache", "status": "done", "detail": "Served cached snapshot"}),
+                    self._sse_event("result", attached),
+                ]
+
+        ok, rl_msg = self.storage.check_rate_limit(
+            client_ip,
+            target,
+            limit_per_min=self.config.rate_limit_per_min,
+            target_cooldown_sec=self.config.target_cooldown_sec,
+            bypass_target_cooldown=(self.config.mode == "local"),
+            max_target_per_hour=(6 if self.config.mode != "local" and self.config.target_cooldown_sec > 0 else 0),
+        )
+        if not ok:
+            return self._json(start_response, "429 Too Many Requests", {"error": rl_msg}, req_id=req_id)
+
+        if not self._outbound_sem.acquire(timeout=2.0):
+            return self._json(
+                start_response,
+                "503 Service Unavailable",
+                {"error": "Scanner capacity saturated; please retry in a few seconds."},
+                extra_headers=[("Retry-After", "3")],
+                req_id=req_id,
+            )
+
+        events: queue.Queue[tuple[str, dict[str, Any]] | None] = queue.Queue()
+
+        def _worker() -> None:
+            try:
+                def _on_phase(phase: str, status: str, detail: str) -> None:
+                    events.put(("phase", {"phase": phase, "status": status, "detail": detail}))
+
+                result = run_passive_audit(
+                    target,
+                    scope=scope,
+                    modules=selected,
+                    timeout=self.config.default_timeout_sec,
+                    storage=self.storage,
+                    on_progress=_on_phase,
+                )
+                saved = self.storage.save_scan(result)
+                events.put(("result", self._attach_urls(saved)))
+            except ScopeError as exc:
+                events.put(("error", {"error": str(exc)}))
+            except Exception as exc:  # noqa: BLE001 — SSE stream emits clean error event
+                events.put(("error", {"error": f"{type(exc).__name__}: {exc}"}))
+            finally:
+                events.put(None)
+
+        start_response(
+            "200 OK",
+            [
+                ("Content-Type", "text/event-stream; charset=utf-8"),
+                ("Cache-Control", "no-cache"),
+                ("X-Accel-Buffering", "no"),
+                ("X-Request-Id", req_id),
+                *self._security_headers(cache_control="no-cache"),
+            ],
+        )
+
+        def _gen() -> Iterable[bytes]:
+            thread = threading.Thread(target=_worker, daemon=True)
+            thread.start()
+            try:
+                while True:
+                    try:
+                        item = events.get(timeout=20.0)
+                    except queue.Empty:
+                        yield self._sse_event("error", {"error": "Audit stream timed out"})
+                        break
+                    if item is None:
+                        break
+                    ev_name, payload = item
+                    yield self._sse_event(ev_name, payload)
+            finally:
+                thread.join(timeout=1.0)
+                self._outbound_sem.release()
+
+        return _gen()
 
 
 def create_app(config: AppConfig | None = None) -> ScopeScanWSGIApp:

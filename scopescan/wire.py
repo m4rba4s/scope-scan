@@ -19,6 +19,7 @@ import os
 import socket
 import ssl
 import struct
+import sys
 import time
 from typing import Any
 
@@ -112,14 +113,21 @@ _TCPI_OPT_FLAGS: tuple[tuple[int, str], ...] = (
 )
 
 
+def _is_grease(val: int) -> bool:
+    """Return True if 16-bit TLS identifier is an RFC 8701 GREASE value (0x?a?a)."""
+    return (val & 0x0F0F) == 0x0A0A and (val >> 8) == (val & 0xFF)
+
+
 def format_hex_dump(data: bytes, *, max_bytes: int = 256) -> str:
     """Format raw wire bytes as a classic 16-byte Wireshark/xxd Hex + ASCII dump."""
     chunk = data[:max_bytes]
     lines: list[str] = []
     for off in range(0, len(chunk), 16):
         row = chunk[off : off + 16]
-        hex_left = " ".join(f"{b:02x}" for b in row[:8])
-        hex_right = " ".join(f"{b:02x}" for b in row[8:])
+        hex_str = row.hex()
+        pairs = [hex_str[i : i + 2] for i in range(0, len(hex_str), 2)]
+        hex_left = " ".join(pairs[:8])
+        hex_right = " ".join(pairs[8:])
         hex_part = f"{hex_left:<23}  {hex_right:<23}"
         ascii_part = "".join(chr(b) if 32 <= b < 127 else "." for b in row)
         lines.append(f"{off:04x}  {hex_part}  |{ascii_part}|")
@@ -156,20 +164,23 @@ def parse_linux_tcp_info(raw: bytes) -> dict[str, Any]:
         "rtt_ms": round(rtt_us / 1000.0, 2),
         "rttvar_ms": round(rttvar_us / 1000.0, 2),
         "snd_cwnd": u32[18],
+        "bdp_bytes": int(u32[18] * u32[2]),
         "advmss": u32[19],
         "total_retrans": u32[23],
     }
 
 
 def _read_tcp_info(sock: socket.socket) -> dict[str, Any]:
+    if sys.platform != "linux":
+        return {"available": False, "reason": "linux-only"}
     tcp_info_opt = getattr(socket, "TCP_INFO", None)
     if tcp_info_opt is None:
-        return {"available": False}
+        return {"available": False, "reason": "linux-only"}
     try:
         raw = sock.getsockopt(socket.IPPROTO_TCP, tcp_info_opt, 104)
         return parse_linux_tcp_info(raw)
     except (OSError, struct.error):
-        return {"available": False}
+        return {"available": False, "reason": "getsockopt-failed"}
 
 
 def _build_dummy_mlkem768_x25519_keyshare() -> bytes:
@@ -306,58 +317,118 @@ def parse_tls_server_hello(wire_bytes: bytes, *, negotiated_alpn: str = "") -> d
     legacy_ver = struct.unpack("!H", sh[0:2])[0]
     server_random = sh[2:34]
     is_hrr = server_random == _HRR_RANDOM
-    downgrade_canary = server_random[-8:] in {b"DOWNGRD\x01", b"DOWNGRD\x00"}
+    downgrade_tail = server_random[-8:]
+    if downgrade_tail == b"DOWNGRD\x01":
+        downgrade_sentinel = "tls12-sentinel"
+    elif downgrade_tail == b"DOWNGRD\x00":
+        downgrade_sentinel = "tls11-sentinel"
+    else:
+        downgrade_sentinel = ""
+    downgrade_canary = bool(downgrade_sentinel)
 
     off = 34
     sid_len = sh[off]
+    sid_wire_off = 9 + off
     off += 1 + sid_len
     if off + 3 > len(sh):
         return {"ok": False, "error": "Malformed ServerHello session_id"}
 
+    cipher_off_in_sh = off
     cipher_id = struct.unpack("!H", sh[off : off + 2])[0]
     compression_method = sh[off + 2]
     off += 3
+
+    raw_sh_record = wire_bytes[: min(len(wire_bytes), 5 + record_len)]
+    rec_limit = len(raw_sh_record)
+    spans: list[dict[str, Any]] = [
+        {"id": "record-hdr", "label": "TLS Record Header", "offset": 0, "length": min(5, rec_limit), "kind": "record"},
+        {"id": "hs-hdr", "label": "Handshake Header (ServerHello)", "offset": 5, "length": min(4, max(0, rec_limit - 5)), "kind": "handshake"},
+        {"id": "legacy-ver", "label": "Legacy Version", "offset": 9, "length": min(2, max(0, rec_limit - 9)), "kind": "version"},
+        {"id": "random", "label": "Server Random (32B)", "offset": 11, "length": min(32, max(0, rec_limit - 11)), "kind": "random"},
+    ]
+    if downgrade_sentinel and 43 <= rec_limit:
+        spans.append({
+            "id": "downgrade-sentinel",
+            "label": f"RFC 8446 Downgrade Sentinel ({downgrade_sentinel})",
+            "offset": 35,
+            "length": 8,
+            "kind": "alert",
+        })
+    if sid_wire_off + 1 + sid_len <= rec_limit:
+        spans.append({
+            "id": "session-id",
+            "label": f"Session ID ({sid_len}B)",
+            "offset": sid_wire_off,
+            "length": 1 + sid_len,
+            "kind": "sid",
+        })
 
     ext_ids: list[int] = []
     ext_details: list[dict[str, Any]] = []
     negotiated_ver = legacy_ver
     key_share_group_id: int | None = None
     alpn_from_sh = ""
+    cipher_name = TLS_CIPHERS.get(cipher_id, f"0x{cipher_id:04x}")
+    cipher_wire_off = 9 + cipher_off_in_sh
+    if cipher_wire_off + 2 <= rec_limit:
+        spans.append({
+            "id": "cipher",
+            "label": f"Cipher {cipher_name}",
+            "offset": cipher_wire_off,
+            "length": 2,
+            "kind": "cipher",
+        })
 
     if off + 2 <= len(sh):
         ext_total_len = struct.unpack("!H", sh[off : off + 2])[0]
         off += 2
         ext_end = min(len(sh), off + ext_total_len)
         while off + 4 <= ext_end:
+            ext_start_in_sh = off
             eid, elen = struct.unpack("!HH", sh[off : off + 4])
             off += 4
+            if off + elen > ext_end:
+                break
             edata = sh[off : off + elen]
             off += elen
             ext_ids.append(eid)
             ename = TLS_EXTENSIONS.get(eid, f"ext_0x{eid:04x}")
             summary = f"{elen} byte(s)"
+            is_pqc_ext = False
             if eid == 0x002B and len(edata) >= 2:
                 negotiated_ver = struct.unpack("!H", edata[:2])[0]
                 v_label, _ = TLS_VERSIONS.get(negotiated_ver, (f"0x{negotiated_ver:04x}", "00"))
                 summary = v_label
             elif eid == 0x0033 and len(edata) >= 2:
                 key_share_group_id = struct.unpack("!H", edata[:2])[0]
-                g_name, is_pqc = TLS_GROUPS.get(key_share_group_id, (f"group_0x{key_share_group_id:04x}", False))
-                summary = f"{g_name} ({'Post-Quantum' if is_pqc else 'Classical'}, {elen}B)"
+                g_name, is_pqc_ext = TLS_GROUPS.get(key_share_group_id, (f"group_0x{key_share_group_id:04x}", False))
+                summary = f"{g_name} ({'Post-Quantum' if is_pqc_ext else 'Classical'}, {elen}B)"
             elif eid == 0x0010 and len(edata) >= 3:
                 proto_len = edata[2]
                 if 3 + proto_len <= len(edata):
                     alpn_from_sh = edata[3 : 3 + proto_len].decode("ascii", errors="ignore")
                     summary = alpn_from_sh
-            ext_details.append({
+            wire_off = 9 + ext_start_in_sh
+            wire_len = 4 + elen
+            detail_entry: dict[str, Any] = {
                 "id": f"0x{eid:04x}",
                 "name": ename,
                 "length": elen,
                 "summary": summary,
-            })
+            }
+            if wire_off + wire_len <= rec_limit:
+                detail_entry["offset"] = wire_off
+                detail_entry["wire_len"] = wire_len
+                spans.append({
+                    "id": f"ext-{eid:04x}",
+                    "label": f"0x{eid:04x} {ename}: {summary}",
+                    "offset": wire_off,
+                    "length": wire_len,
+                    "kind": "pqc" if (eid == 0x0033 and is_pqc_ext) else "ext",
+                })
+            ext_details.append(detail_entry)
 
     ver_name, ver_ja4 = TLS_VERSIONS.get(negotiated_ver, (f"0x{negotiated_ver:04x}", "00"))
-    cipher_name = TLS_CIPHERS.get(cipher_id, f"0x{cipher_id:04x}")
     effective_alpn = alpn_from_sh or negotiated_alpn
     if effective_alpn == "h2":
         alpn_ja4 = "h2"
@@ -368,11 +439,13 @@ def parse_tls_server_hello(wire_bytes: bytes, *, negotiated_alpn: str = "") -> d
     else:
         alpn_ja4 = "00"
 
-    ext_hex_csv = ",".join(f"{e:04x}" for e in ext_ids)
-    ext_hash = hashlib.sha256(ext_hex_csv.encode("ascii")).hexdigest()[:12] if ext_ids else "000000000000"
-    ja4s = f"t{ver_ja4}{min(len(ext_ids), 99):02d}{alpn_ja4}_{cipher_id:04x}_{ext_hash}"
+    # FoxIO JA4S filters RFC 8701 GREASE identifiers before counting & hashing extensions.
+    ja4_ext_ids = [e for e in ext_ids if not _is_grease(e)]
+    ext_hex_csv = ",".join(f"{e:04x}" for e in ja4_ext_ids)
+    ext_hash = hashlib.sha256(ext_hex_csv.encode("ascii")).hexdigest()[:12] if ja4_ext_ids else "000000000000"
+    ja4s = f"t{ver_ja4}{min(len(ja4_ext_ids), 99):02d}{alpn_ja4}_{cipher_id:04x}_{ext_hash}"
 
-    ja3s_str = f"{legacy_ver},{cipher_id},{'-'.join(str(e) for e in ext_ids)}"
+    ja3s_str = f"{legacy_ver},{cipher_id},{'-'.join(str(e) for e in ja4_ext_ids)}"
     ja3s = hashlib.md5(ja3s_str.encode("ascii"), usedforsecurity=False).hexdigest()
 
     group_name = ""
@@ -380,7 +453,6 @@ def parse_tls_server_hello(wire_bytes: bytes, *, negotiated_alpn: str = "") -> d
     if key_share_group_id is not None:
         group_name, pqc_supported = TLS_GROUPS.get(key_share_group_id, (f"0x{key_share_group_id:04x}", False))
 
-    raw_sh_record = wire_bytes[: min(len(wire_bytes), 5 + record_len)]
     return {
         "ok": True,
         "record_version": TLS_VERSIONS.get(record_ver, (f"0x{record_ver:04x}", "00"))[0],
@@ -390,13 +462,18 @@ def parse_tls_server_hello(wire_bytes: bytes, *, negotiated_alpn: str = "") -> d
         "compression_method": compression_method,
         "hello_retry_request": is_hrr,
         "downgrade_protection_canary": downgrade_canary,
+        "downgrade_sentinel": downgrade_sentinel,
         "key_share_group": group_name or ("ECDHE/RSA (TLS 1.2 ServerKeyExchange)" if negotiated_ver <= 0x0303 else "unknown"),
         "pqc_supported": pqc_supported,
         "alpn": effective_alpn or "none",
         "ja4s": ja4s,
         "ja3s": ja3s,
-        "extension_count": len(ext_ids),
+        "extension_count": len(ja4_ext_ids),
         "extensions": ext_details,
+        "spans": spans,
+        "raw_hex": raw_sh_record[:256].hex(),
+        "truncated": len(raw_sh_record) > 256,
+        "total_len": len(raw_sh_record),
         "wire_bytes": len(raw_sh_record),
         "hex_dump": format_hex_dump(raw_sh_record, max_bytes=256),
     }

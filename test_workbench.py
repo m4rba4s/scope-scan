@@ -935,7 +935,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
 
         st_abuse, _, raw_abuse = _wsgi_call(self.app, "GET", "/abuse")
         self.assertEqual(st_abuse, 200)
-        self.assertIn(b"ScopeScan-Audit/2.5", raw_abuse)
+        self.assertIn(b"ScopeScan-Audit/3.0", raw_abuse)
 
         # Anti-abuse: restricted TLD (.gov) and custom optout.txt blocked with 403 in SaaS mode
         st_gov, _, raw_gov = _wsgi_call(
@@ -1139,7 +1139,9 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         # 3) Run real Soft-404 calibrated active config audit (with mocked network responses)
         fake_responses = [
             {"reachable": True, "status": 200, "headers": {}, "body": "", "error": None},  # HEAD /
-            {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},  # soft-404 baseline
+            {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},  # canary #1
+            {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},  # canary #2
+            {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},  # canary #3
             {
                 "reachable": True,
                 "status": 200,
@@ -1221,6 +1223,8 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         # In --mode local, scope.txt-authorized target bypasses DNS TXT requirement on /api/audit/verified
         local_fake_responses = [
             {"reachable": True, "status": 200, "headers": {}, "body": "", "error": None},
+            {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},
+            {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},
             {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},
             {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},
             {"reachable": True, "status": 404, "headers": {}, "body": "Not Found", "error": None},
@@ -1463,6 +1467,259 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(pruned["scans_deleted"], 1)
         self.assertIsNone(self.app.storage.get_scan(old_rec["scan_id"]))
         self.assertIsNotNone(self.app.storage.get_latest_for_domain("fresh.example"))
+
+    def test_quic_version_negotiation_and_https_rr(self) -> None:
+        from scopescan import wire_quic
+
+        pkt, dcid, scid = wire_quic.build_quic_version_negotiation_probe()
+        self.assertEqual(len(pkt), 1200)
+        self.assertEqual(pkt[0] & 0x80, 0x80)
+        self.assertEqual(pkt[1:5], b"\x1a\x2a\x3a\x4a")
+
+        # Build synthetic RFC 9000 Version Negotiation response (echoes scid as DCID, dcid as SCID)
+        vn_pkt = (
+            bytes([0xD5])
+            + b"\x00\x00\x00\x00"
+            + bytes([len(scid)]) + scid
+            + bytes([len(dcid)]) + dcid
+            + b"\x0a\x0a\x0a\x0a"  # GREASE version must be filtered
+            + b"\x00\x00\x00\x01"  # QUICv1
+            + b"\x6b\x33\x43\xcf"  # QUICv2
+        )
+        parsed = wire_quic.parse_quic_version_negotiation(vn_pkt, expected_dcid=dcid, expected_scid=scid)
+        self.assertTrue(parsed["ok"])
+        self.assertTrue(parsed["quic_v1"])
+        self.assertTrue(parsed["quic_v2"])
+        self.assertTrue(parsed["cid_match"])
+        self.assertEqual(parsed["versions_hex"], ["0x00000001", "0x6b3343cf"])
+
+        bad = wire_quic.parse_quic_version_negotiation(b"\x80\x00\x00")
+        self.assertFalse(bad["ok"])
+
+        rr = wire_quic.parse_https_rr_records([
+            '1 . alpn="h3,h2" ipv4hint=1.1.1.1 ipv6hint=2606:4700::1 ech=AEj+DQBEAAAg'
+        ])
+        self.assertTrue(rr["h3_advertised"])
+        self.assertTrue(rr["ech_present"])
+        self.assertEqual(rr["alpn"], ["h3", "h2"])
+        self.assertEqual(rr["ipv4hint"], ["1.1.1.1"])
+
+        with patch.object(wire_quic.socket, "socket") as mock_sock:
+            mock_sock.return_value.__enter__.return_value.recvfrom.side_effect = TimeoutError("timed out")
+            res = wire_quic.probe_quic_udp("example.com", "93.184.216.34", alt_svc='h3=":443"')
+        self.assertFalse(res["ok"])
+        self.assertFalse(res["udp_reachable"])
+        self.assertTrue(res["alt_svc_h3"])
+
+    def test_tls_wire_spans_grease_and_downgrade_sentinel(self) -> None:
+        import struct
+        from scopescan import wire
+
+        # TLS 1.3 ServerHello with GREASE ext (0x2a2a), supported_versions (0x002b), key_share (0x0033 X25519MLKEM768)
+        pqc_ext_body = struct.pack("!HH", 0x11EC, 8) + (b"\x42" * 8)
+        exts = (
+            struct.pack("!HH", 0x2A2A, 0)
+            + struct.pack("!HH", 0x002B, 2) + struct.pack("!H", 0x0304)
+            + struct.pack("!HH", 0x0033, len(pqc_ext_body)) + pqc_ext_body
+        )
+        server_random = (b"\x11" * 24) + b"DOWNGRD\x01"
+        sh_body = struct.pack("!H", 0x0303) + server_random + b"\x00" + struct.pack("!H", 0x1302) + b"\x00" + struct.pack("!H", len(exts)) + exts
+        hs = bytes([0x02]) + len(sh_body).to_bytes(3, "big") + sh_body
+        rec = struct.pack("!BHH", 0x16, 0x0303, len(hs)) + hs
+
+        parsed = wire.parse_tls_server_hello(rec, negotiated_alpn="h2")
+        self.assertTrue(parsed["ok"])
+        self.assertTrue(parsed["pqc_supported"])
+        self.assertEqual(parsed["downgrade_sentinel"], "tls12-sentinel")
+        self.assertEqual(parsed["extension_count"], 2)  # GREASE 0x2a2a excluded
+        self.assertIn("ja4s", parsed)
+        self.assertTrue(parsed["ja4s"].startswith("t1302h2_1302_"))
+
+        raw_bytes = bytes.fromhex(parsed["raw_hex"])
+        span_map = {sp["id"]: sp for sp in parsed["spans"]}
+        cipher_sp = span_map["cipher"]
+        self.assertEqual(raw_bytes[cipher_sp["offset"] : cipher_sp["offset"] + cipher_sp["length"]], b"\x13\x02")
+        ks_sp = span_map["ext-0033"]
+        self.assertEqual(raw_bytes[ks_sp["offset"] : ks_sp["offset"] + 2], b"\x00\x33")
+        self.assertIn("downgrade-sentinel", span_map)
+        self.assertFalse(wire.parse_tls_server_hello(b"\x16\x03")["ok"])
+
+    def test_dual_stack_parity_and_drift(self) -> None:
+        v4_hdrs = {"server": "cloudflare", "cf-ray": "abc", "strict-transport-security": "max-age=31536000", "content-security-policy": "default-src 'none'"}
+        v4_tls = {"reachable": True, "protocol": "TLSv1.3", "issuer": "LE", "not_after": "2027"}
+
+        # Case 1: origin leak on IPv6
+        with (
+            patch.object(engine, "pinned_http_request", return_value={"reachable": True, "headers": {"server": "nginx"}, "status": 200}),
+            patch.object(engine, "pinned_tls_probe", return_value={"reachable": True, "protocol": "TLSv1.2", "issuer": "Self", "not_after": "2027"}),
+        ):
+            ds_drift = engine._probe_dual_stack_parity("dual.example", ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"], v4_hdrs, v4_tls, "cloudflare", 3.0)
+        self.assertEqual(ds_drift["status"], "drift")
+        self.assertTrue(ds_drift["origin_leak"])
+
+        # Case 2: parity
+        with (
+            patch.object(engine, "pinned_http_request", return_value={"reachable": True, "headers": v4_hdrs, "status": 200}),
+            patch.object(engine, "pinned_tls_probe", return_value=v4_tls),
+        ):
+            ds_ok = engine._probe_dual_stack_parity("dual.example", ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"], v4_hdrs, v4_tls, "cloudflare", 3.0)
+        self.assertEqual(ds_ok["status"], "parity")
+
+        # Case 3: IPv6 unreachable -> graceful unavailable (no penalty)
+        with (
+            patch.object(engine, "pinned_http_request", return_value={"reachable": False, "headers": {}, "status": 0}),
+            patch.object(engine, "pinned_tls_probe", return_value={"reachable": False}),
+        ):
+            ds_un = engine._probe_dual_stack_parity("dual.example", ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"], v4_hdrs, v4_tls, "cloudflare", 3.0)
+        self.assertEqual(ds_un["status"], "unavailable")
+
+    def test_decompression_bomb_guard_and_sanitize_evidence(self) -> None:
+        import gzip
+        import io
+        from scopescan import net
+
+        bomb = gzip.compress(b"A" * (2 * 1024 * 1024))
+
+        class _FakeResp:
+            def __init__(self, payload: bytes) -> None:
+                self._buf = io.BytesIO(payload)
+
+            def read(self, n: int = -1) -> bytes:
+                return self._buf.read(n)
+
+            def getheader(self, name: str) -> str | None:
+                return "gzip" if name.lower() == "content-encoding" else None
+
+        decoded, truncated = net._read_bounded_response(_FakeResp(bomb), max_raw_bytes=262144, max_decoded_bytes=65536)  # type: ignore[arg-type]
+        self.assertTrue(truncated)
+        self.assertLessEqual(len(decoded), 65536)
+
+        cleaned = net.sanitize_evidence("GET /?token=supersecret&key=123\x00\nAuthorization: Bearer xyz\nCookie: sid=abc")
+        self.assertNotIn("supersecret", cleaned)
+        self.assertNotIn("Bearer xyz", cleaned)
+        self.assertNotIn("sid=abc", cleaned)
+        self.assertIn("[REDACTED]", cleaned)
+
+    def test_singleflight_coalescing(self) -> None:
+        import threading
+        import time
+        from scopescan.singleflight import Singleflight
+
+        sf = Singleflight()
+        calls = 0
+        lock = threading.Lock()
+        results: list[tuple[dict[str, int], bool]] = []
+
+        def work() -> dict[str, int]:
+            nonlocal calls
+            with lock:
+                calls += 1
+            time.sleep(0.08)
+            return {"ok": 1}
+
+        def runner() -> None:
+            res = sf.do("same-key", work, wait_timeout=5.0)
+            with lock:
+                results.append(res)
+
+        threads = [threading.Thread(target=runner) for _ in range(10)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(calls, 1)
+        self.assertEqual(len(results), 10)
+        self.assertEqual(sum(1 for _, c in results if c), 9)
+
+    def test_sse_stream_and_v1_aliases(self) -> None:
+        st_hz, _, raw_hz = _wsgi_call(self.app, "GET", "/healthz")
+        self.assertEqual(st_hz, 200)
+        self.assertEqual(json.loads(raw_hz)["status"], "ok")
+
+        fake_scan = self._fake_scan_result("stream.example")
+        def _fake_audit(target: str, **kwargs: object) -> dict[str, object]:
+            cb = kwargs.get("on_progress")
+            if callable(cb):
+                cb("dns", "done", "pinned")
+                cb("done", "done", "ok")
+            return fake_scan
+
+        with patch("scopescan.web.run_passive_audit", side_effect=_fake_audit):
+            st_s, hdrs_s, raw_s = _wsgi_call(self.app, "GET", "/api/scan/stream", query="domain=stream.example&force=1")
+        self.assertEqual(st_s, 200)
+        self.assertIn("text/event-stream", hdrs_s.get("content-type", ""))
+        txt_s = raw_s.decode("utf-8")
+        self.assertIn("event: phase", txt_s)
+        self.assertIn("event: result", txt_s)
+
+        with patch("scopescan.web.run_passive_audit", side_effect=_fake_audit):
+            st_v1, _, raw_v1 = _wsgi_call(self.app, "GET", "/api/v1/audit/stream", query="domain=stream.example")
+        self.assertEqual(st_v1, 200)
+        self.assertIn(b"event: result", raw_v1)
+
+    def test_3canary_simhash_soft404(self) -> None:
+        from scopescan import ownership
+
+        c1_body = "<html><body>Not found /scopescan-canary-aaa 2026-12-20T08:00:00Z req=0123456789abcdef0123</body></html>"
+        c2_body = "<html><body>Not found /static../.env 2026-12-20T08:01:05Z req=fedcba98765432109876</body></html>"
+        can_prof = ownership._build_canary_profile("/scopescan-canary-aaa", {"reachable": True, "status": 200, "headers": {"content-type": "text/html"}, "body": c1_body})
+        v_spa, _ = ownership._classify_response(
+            "alias-static-env",
+            {"reachable": True, "status": 200, "headers": {"content-type": "text/html"}, "body": c2_body, "error": None},
+            200,
+            len(c1_body),
+            canary_profiles=[can_prof],
+            probe_path="/static../.env",
+        )
+        self.assertEqual(v_spa, "pass")
+
+        v_git, _ = ownership._classify_response(
+            "git-head",
+            {"reachable": True, "status": 200, "headers": {"content-type": "text/plain"}, "body": "ref: refs/heads/main\n", "error": None},
+            200,
+            len(c1_body),
+            canary_profiles=[can_prof],
+            probe_path="/.git/HEAD",
+        )
+        self.assertEqual(v_git, "fail")
+
+    def test_diff_first_remediation_kit(self) -> None:
+        from scopescan.remediation import generate_remediation_kit
+
+        kit = generate_remediation_kit(
+            target="hardened.example",
+            root="hardened.example",
+            server_header="nginx",
+            missing_headers=["permissions-policy"],
+            missing_cross_origin=[],
+            is_nginx=True,
+            cdn_detected="cloudflare",
+            dns_info={"spf": ["v=spf1 -all"], "dmarc": [], "caa": [], "mta_sts": []},
+            present_headers={
+                "strict-transport-security": "max-age=63072000; includeSubDomains",
+                "content-security-policy": "default-src 'none'; script-src 'sha256-abc'",
+            },
+            http_redirects_https=False,
+            h2_max_streams=512,
+        )
+        self.assertIn("[ALREADY APPLIED - VERIFIED]", kit["nginx"])
+        self.assertIn("http2_max_concurrent_streams 128;", kit["nginx"])
+        self.assertIn("return 301 https://$host$request_uri;", kit["nginx"])
+        self.assertNotIn("Content-Security-Policy-Report-Only", kit["cloudflare"])
+        self.assertIn("Always Use HTTPS = ON", kit["cloudflare"])
+
+    def test_strict_csp_and_frontend_safety_invariants(self) -> None:
+        st, hdrs, raw = _wsgi_call(self.app, "GET", "/")
+        self.assertEqual(st, 200)
+        csp = hdrs.get("content-security-policy", "")
+        self.assertIn("script-src 'sha256-", csp)
+        self.assertIn("style-src 'sha256-", csp)
+        self.assertNotIn("'unsafe-inline'", csp)
+        self.assertNotIn("style-src-attr", csp)
+        html = raw.decode("utf-8")
+        self.assertNotIn("innerHTML", html)
+        self.assertNotIn("outerHTML", html)
+        self.assertNotIn("insertAdjacentHTML", html)
 
 
 if __name__ == "__main__":

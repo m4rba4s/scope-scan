@@ -105,7 +105,7 @@ def run_stress_suite(*, workers: int = 24, total_requests: int = 1000) -> int:
         seed = app.storage.save_scan(_mock_scan("bench.example"))
         scan_id = str(seed["scan_id"])
 
-        httpd = server_mod._ThreadedWSGIServer(("127.0.0.1", 0), server_mod._QuietHandler)
+        httpd = server_mod._BoundedWSGIServer(("127.0.0.1", 0), server_mod._QuietHandler)
         httpd.set_app(app)
         port = httpd.server_address[1]
         # Suppress stderr access log spam during 1000-req storm

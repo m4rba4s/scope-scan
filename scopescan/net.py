@@ -19,6 +19,7 @@ import socket
 import ssl
 import subprocess  # nosec B404
 import threading
+import zlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,7 +28,7 @@ from urllib.parse import urlparse
 
 _LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _DIG_NAME_RE = re.compile(r"^[a-z0-9_][a-z0-9._-]{0,252}$")
-_ALLOWED_DIG_TYPES = frozenset({"A", "AAAA", "TXT", "CAA", "MX"})
+_ALLOWED_DIG_TYPES = frozenset({"A", "AAAA", "TXT", "CAA", "MX", "HTTPS"})
 _CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
 _METADATA_NET = ipaddress.ip_network("169.254.0.0/16")
 _NAT64_NET = ipaddress.ip_network("64:ff9b::/96")
@@ -35,8 +36,69 @@ _NAT64_NET = ipaddress.ip_network("64:ff9b::/96")
 _MAX_RESPONSE_HEADERS = 128
 _MAX_HEADER_VALUE_LEN = 4096
 _MAX_COOKIES = 32
+_MAX_DECODED_BYTES = 524288
+_CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_SENSITIVE_HDR_RE = re.compile(r"(?i)\b(authorization|proxy-authorization|cookie)\s*:\s*[^\r\n]+")
+_SENSITIVE_QS_RE = re.compile(r"(?i)\b(token|key|sig|secret|apikey|api_key|access_token)=[^&\s]+")
 
-USER_AGENT = "ScopeScan-Audit/2.5 (+https://low-level-labs.org/abuse)"
+USER_AGENT = "ScopeScan-Audit/3.0 (+https://low-level-labs.org/abuse)"
+
+
+def sanitize_evidence(text: str, *, max_len: int = 512) -> str:
+    """Strip control chars, redact secret headers/query params, and cap length."""
+    cleaned = _CTRL_CHARS_RE.sub("", str(text or ""))
+    cleaned = _SENSITIVE_HDR_RE.sub(r"\1: [REDACTED]", cleaned)
+    cleaned = _SENSITIVE_QS_RE.sub(r"\1=[REDACTED]", cleaned)
+    if len(cleaned) > max_len:
+        return cleaned[: max(0, max_len - 1)] + "…"
+    return cleaned
+
+
+def _read_bounded_response(
+    resp: http.client.HTTPResponse,
+    *,
+    max_raw_bytes: int,
+    max_decoded_bytes: int = _MAX_DECODED_BYTES,
+) -> tuple[bytes, bool]:
+    """Stream response bytes with strict raw and gzip/deflate decompression limits."""
+    raw = bytearray()
+    truncated = False
+    while len(raw) < max_raw_bytes:
+        chunk = resp.read(min(16384, max_raw_bytes - len(raw)))
+        if not chunk:
+            break
+        raw.extend(chunk)
+    if len(raw) >= max_raw_bytes:
+        extra = resp.read(1)
+        if extra:
+            truncated = True
+
+    enc = str(resp.getheader("Content-Encoding") or "").lower().strip()
+    if enc in {"gzip", "x-gzip", "deflate"} and raw:
+        wbits = (16 + zlib.MAX_WBITS) if "gzip" in enc else zlib.MAX_WBITS
+        decomp = zlib.decompressobj(wbits)
+        out = bytearray()
+        try:
+            view = memoryview(raw)
+            pos = 0
+            while pos < len(view) and len(out) < max_decoded_bytes:
+                remaining = max_decoded_bytes - len(out)
+                piece = decomp.decompress(view[pos : pos + 16384], max_length=remaining)
+                out.extend(piece)
+                if decomp.unconsumed_tail:
+                    truncated = True
+                    break
+                pos += 16384
+            if len(out) < max_decoded_bytes:
+                tail = decomp.flush(max_decoded_bytes - len(out))
+                out.extend(tail)
+            if decomp.unconsumed_tail or len(out) >= max_decoded_bytes:
+                truncated = True
+            return bytes(out), truncated
+        except zlib.error:
+            return bytes(raw), truncated
+
+    return bytes(raw), truncated
 
 _BLOCKED_SAAS_SUFFIXES: tuple[str, ...] = (
     ".gov",
@@ -365,7 +427,10 @@ def pinned_http_request(
             conn.putheader(key, value)
         conn.endheaders()
         resp = conn.getresponse()
-        body = resp.read(max_bytes) if method == "GET" else resp.read(1024)
+        body, body_truncated = _read_bounded_response(
+            resp,
+            max_raw_bytes=max_bytes if method == "GET" else 1024,
+        )
         headers: dict[str, str] = {}
         cookies: list[str] = []
         for idx, (key, value) in enumerate(resp.getheaders()):
@@ -387,6 +452,7 @@ def pinned_http_request(
             "headers": headers,
             "cookies": cookies,
             "body": body.decode("utf-8", errors="replace"),
+            "body_truncated": body_truncated,
             "error": None,
         }
     except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
@@ -399,6 +465,7 @@ def pinned_http_request(
             "headers": {},
             "cookies": [],
             "body": "",
+            "body_truncated": False,
             "error": f"{type(exc).__name__}: {exc}",
         }
     finally:

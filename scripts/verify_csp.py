@@ -27,8 +27,10 @@ def main() -> int:
         errors.append("HTTP CSP missing SHA-256 hash in script-src")
     if "style-src 'sha256-" not in http_csp:
         errors.append("HTTP CSP missing SHA-256 hash in style-src")
-    if "script-src 'unsafe-inline'" in http_csp or "'unsafe-eval'" in http_csp:
-        errors.append(f"HTTP CSP contains forbidden unsafe script directive: {http_csp}")
+    if "'unsafe-inline'" in http_csp or "'unsafe-eval'" in http_csp:
+        errors.append(f"HTTP CSP contains forbidden unsafe directive: {http_csp}")
+    if "style-src-attr" in http_csp:
+        errors.append(f"HTTP CSP must not permit style-src-attr overrides: {http_csp}")
     if "frame-ancestors 'none'" not in http_csp:
         errors.append("HTTP CSP missing frame-ancestors 'none'")
     if "base-uri 'none'" not in http_csp:

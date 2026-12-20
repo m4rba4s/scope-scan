@@ -14,9 +14,10 @@ import argparse
 import ipaddress
 import json
 import sys
+import threading
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from socketserver import ThreadingMixIn
 from typing import Any
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer
 
@@ -27,9 +28,56 @@ from scopescan.storage import Storage
 from scopescan.web import ScopeScanWSGIApp, create_app
 
 
-class _ThreadedWSGIServer(ThreadingMixIn, WSGIServer):
-    daemon_threads = True
+class _BoundedWSGIServer(WSGIServer):
+    """Bounded thread-pool WSGI server with fast 503 shedding under saturation."""
+
     allow_reuse_address = True
+    request_queue_size = 64
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        handler_class: type[WSGIRequestHandler],
+        *,
+        max_workers: int = 32,
+        max_pending: int = 64,
+    ) -> None:
+        self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="scopescan-http")
+        self._slots = threading.BoundedSemaphore(max_pending)
+        super().__init__(server_address, handler_class)
+
+    def _handle_request_task(self, request: Any, client_address: Any) -> None:
+        try:
+            self.finish_request(request, client_address)
+        except Exception:  # noqa: BLE001 — isolate per-client errors cleanly
+            self.handle_error(request, client_address)
+        finally:
+            self.shutdown_request(request)
+            self._slots.release()
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._slots.acquire(blocking=False):
+            try:
+                request.sendall(
+                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"Retry-After: 2\r\n"
+                    b"Content-Length: 0\r\n"
+                    b"Connection: close\r\n\r\n"
+                )
+            except OSError:
+                pass
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            self._pool.submit(self._handle_request_task, request, client_address)
+        except RuntimeError:
+            self._slots.release()
+            self.shutdown_request(request)
+
+    def server_close(self) -> None:
+        self._pool.shutdown(wait=False, cancel_futures=True)
+        super().server_close()
 
 
 class _QuietHandler(WSGIRequestHandler):
@@ -105,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
         config.scope_path.write_text("# Authorized domains and networks\n127.0.0.1/32\nexample.com\n", encoding="utf-8")
 
     wsgi_app = create_app(config)
-    httpd = _ThreadedWSGIServer((args.host, args.port), _QuietHandler)
+    httpd = _BoundedWSGIServer((args.host, args.port), _QuietHandler)
     httpd.set_app(wsgi_app)
     print(f"ScopeScan Engine v{__version__} ({config.mode.upper()} mode) -> http://{args.host}:{args.port}/", flush=True)
     print(f"SQLite WAL store: {config.db_path}", flush=True)

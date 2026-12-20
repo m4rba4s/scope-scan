@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import shutil
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
@@ -27,11 +28,13 @@ from .net import (
     pinned_tls_probe,
     resolve_and_validate,
     root_domain,
+    sanitize_evidence,
 )
 from .purple import generate_purple_pack
 from .remediation import generate_remediation_kit
 from .storage import Storage
 from .wire import probe_wire_telemetry
+from .wire_quic import parse_https_rr_records, probe_quic_udp
 
 ALL_MODULES = ("headers", "tls", "dns", "hygiene", "wire")
 
@@ -214,18 +217,21 @@ def _passive_dns_probe(domain: str, timeout: float) -> dict[str, Any]:
             "caa": [],
             "mx": [],
             "mta_sts": [],
+            "https_rr": [],
         }
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         f_txt = pool.submit(dig_records, root, "TXT", timeout)
         f_dmarc = pool.submit(dig_records, f"_dmarc.{root}", "TXT", timeout)
         f_caa = pool.submit(dig_records, root, "CAA", timeout)
         f_mx = pool.submit(dig_records, root, "MX", timeout)
         f_sts = pool.submit(dig_records, f"_mta-sts.{root}", "TXT", timeout)
+        f_https_rr = pool.submit(dig_records, domain, "HTTPS", timeout)
         txt_records = f_txt.result()
         dmarc_records = f_dmarc.result()
         caa = f_caa.result()
         mx = f_mx.result()
         mta_sts_raw = f_sts.result()
+        https_rr = f_https_rr.result()
     spf = [r for r in txt_records if r.lower().startswith("v=spf1")]
     dmarc = [r for r in dmarc_records if r.lower().startswith("v=dmarc1")]
     mta_sts = [r for r in mta_sts_raw if "v=stsv1" in r.lower()]
@@ -237,6 +243,7 @@ def _passive_dns_probe(domain: str, timeout: float) -> dict[str, Any]:
         "caa": caa,
         "mx": mx,
         "mta_sts": mta_sts,
+        "https_rr": https_rr,
     }
 
 
@@ -424,6 +431,98 @@ def _follow_canonical_redirects(
     }
 
 
+def _probe_dual_stack_parity(
+    target: str,
+    addresses: list[str],
+    primary_headers: dict[str, str],
+    primary_tls: dict[str, Any],
+    primary_cdn: str | None,
+    timeout: float,
+) -> dict[str, Any]:
+    """Compare IPv4 and IPv6 edge posture to catch origin leaks and security header drift."""
+    ipv4_list = [a for a in addresses if "." in a]
+    ipv6_list = [a for a in addresses if ":" in a]
+    if not ipv4_list or not ipv6_list:
+        return {
+            "checked": False,
+            "status": "single-stack",
+            "ipv4": ipv4_list[:1],
+            "ipv6": ipv6_list[:1],
+        }
+    v4_ip = ipv4_list[0]
+    v6_ip = ipv6_list[0]
+    bounded = min(3.0, max(1.5, timeout))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_v6_http = pool.submit(
+            pinned_http_request,
+            target,
+            v6_ip,
+            "https",
+            method="HEAD",
+            path="/",
+            timeout=bounded,
+        )
+        f_v6_tls = pool.submit(pinned_tls_probe, target, v6_ip, bounded)
+        v6_http = f_v6_http.result()
+        v6_tls = f_v6_tls.result()
+
+    if not v6_http.get("reachable") and not v6_tls.get("reachable"):
+        return {
+            "checked": False,
+            "status": "unavailable",
+            "reason": "ipv6-egress-unavailable",
+            "ipv4": v4_ip,
+            "ipv6": v6_ip,
+        }
+
+    v6_headers = v6_http.get("headers") or {}
+    v6_cdn = detect_cdn_waf(v6_headers)
+    drifts: list[str] = []
+    origin_leak = bool(primary_cdn and not v6_cdn)
+    if origin_leak:
+        drifts.append(f"origin-leak (IPv4 via {primary_cdn}, IPv6 direct/no CDN)")
+    elif primary_cdn != v6_cdn:
+        drifts.append(f"cdn-mismatch (IPv4={primary_cdn or 'direct'}, IPv6={v6_cdn or 'direct'})")
+
+    hsts_match = ("strict-transport-security" in primary_headers) == ("strict-transport-security" in v6_headers)
+    csp_match = ("content-security-policy" in primary_headers) == ("content-security-policy" in v6_headers)
+    if not hsts_match:
+        drifts.append("hsts-mismatch")
+    if not csp_match:
+        drifts.append("csp-mismatch")
+
+    v4_proto = str(primary_tls.get("protocol") or "")
+    v6_proto = str(v6_tls.get("protocol") or "")
+    if v4_proto and v6_proto and v4_proto != v6_proto:
+        drifts.append(f"tls-version-mismatch (IPv4={v4_proto}, IPv6={v6_proto})")
+
+    v4_fp = str(primary_tls.get("cert_sha256") or "")
+    v6_fp = str(v6_tls.get("cert_sha256") or "")
+    if v4_fp and v6_fp:
+        cert_match = v4_fp == v6_fp
+    else:
+        cert_match = (
+            str(primary_tls.get("issuer") or "") == str(v6_tls.get("issuer") or "")
+            and str(primary_tls.get("not_after") or "") == str(v6_tls.get("not_after") or "")
+        )
+    if primary_tls.get("reachable") and v6_tls.get("reachable") and not cert_match:
+        drifts.append("cert-mismatch")
+
+    return {
+        "checked": True,
+        "status": "drift" if drifts else "parity",
+        "ipv4": v4_ip,
+        "ipv6": v6_ip,
+        "v4_cdn": primary_cdn,
+        "v6_cdn": v6_cdn,
+        "hsts_match": hsts_match,
+        "csp_match": csp_match,
+        "cert_match": cert_match,
+        "drifts": drifts,
+        "origin_leak": origin_leak,
+    }
+
+
 def _check(
     check_id: str,
     category: str,
@@ -442,7 +541,7 @@ def _check(
         "status": status,  # pass | warn | fail | info
         "severity": severity,  # critical | high | medium | low | info
         "delta": delta,
-        "evidence": evidence,
+        "evidence": sanitize_evidence(evidence, max_len=512),
         "reference": reference,
         "remediation_topic": remediation_topic,
     }
@@ -455,26 +554,38 @@ def run_passive_audit(
     modules: list[str] | None = None,
     timeout: float = 6.0,
     storage: Storage | None = None,
+    on_progress: Callable[[str, str, str], None] | None = None,
 ) -> dict[str, Any]:
     """Execute a 100% real, SSRF-safe, parallel passive perimeter audit."""
+    def _emit(phase: str, status: str, detail: str = "") -> None:
+        if on_progress is not None:
+            try:
+                on_progress(phase, status, detail)
+            except Exception:  # noqa: BLE001 — progress hook must never break audit
+                pass
+
     started = time.perf_counter()
     target = normalize_domain(domain)
     if scope is not None:
         scope.require(target)
 
+    _emit("dns", "running", f"Resolving and pinning IP for {target}")
     addresses = resolve_and_validate(target, scope=scope)
     pinned_ip = addresses[0]
     bounded_timeout = max(2.0, min(15.0, float(timeout)))
     selected = [m for m in (modules or list(ALL_MODULES)) if m in ALL_MODULES] or ["headers"]
+    _emit("dns", "done", f"Pinned {pinned_ip} ({len(addresses)} address(es))")
 
     # Execute network probes concurrently against the validated pinned IP
     https_probe: dict[str, Any] = {"reachable": False, "status": 0, "headers": {}, "cookies": [], "error": None}
     http_probe: dict[str, Any] = {"reachable": False, "status": 0, "headers": {}, "cookies": [], "error": None}
     tls_info: dict[str, Any] = {"reachable": False, "error": None}
-    dns_info: dict[str, Any] = {"available": False, "root": root_domain(target)}
+    dns_info: dict[str, Any] = {"available": False, "root": root_domain(target), "https_rr": []}
     hygiene: dict[str, Any] = {}
     wire_info: dict[str, Any] = {"reachable": False}
+    quic_info: dict[str, Any] = {"ok": False, "udp_reachable": False, "reason": "not-run"}
 
+    _emit("http", "running", "Probing HTTPS/HTTP, TLS, DNS, Wire, and QUIC/UDP")
     with ThreadPoolExecutor(max_workers=6) as pool:
         f_https = (
             pool.submit(
@@ -510,17 +621,28 @@ def run_passive_audit(
             if "wire" in selected
             else None
         )
+        f_quic = (
+            pool.submit(probe_quic_udp, target, pinned_ip, timeout=min(2.5, bounded_timeout))
+            if "wire" in selected
+            else None
+        )
 
         if f_https is not None:
             https_probe = f_https.result()
+            _emit("http", "done", f"HTTPS {https_probe.get('status') or 'unreachable'}")
         if f_http is not None:
             http_probe = f_http.result()
         if f_tls is not None:
             tls_info = f_tls.result()
+            _emit("tls", "done", str(tls_info.get("protocol") or "unreachable"))
         if f_dns is not None:
             dns_info = f_dns.result()
         if f_wire is not None:
             wire_info = f_wire.result()
+            _emit("wire", "done", f"JA4S={((wire_info.get('tls_wire') or {}).get('ja4s') or 'n/a')}")
+        if f_quic is not None:
+            quic_info = f_quic.result()
+            _emit("quic", "done", f"QUIC={'ok' if quic_info.get('ok') else quic_info.get('reason', 'unavailable')}")
 
     canonical_host = target
     canonical_ip = pinned_ip
@@ -595,7 +717,7 @@ def run_passive_audit(
         cors_wildcard = acao == "*"
         cors_reflected = acao.lower() == "https://audit.scopescan.invalid"
         weak_cookies = [
-            c.split(";", 1)[0].strip()
+            c.split("=", 1)[0].split(";", 1)[0].strip()
             for c in primary["cookies"]
             if "httponly" not in c.lower() or "secure" not in c.lower() or "samesite=" not in c.lower()
         ]
@@ -1207,10 +1329,49 @@ def run_passive_audit(
             )
 
     if "wire" in selected:
+        alt_svc_hdr = str(((module_details.get("headers") or {}).get("response_headers") or {}).get("alt-svc") or "")
+        https_rr_meta = parse_https_rr_records(list(dns_info.get("https_rr") or []))
+        quic_info["alt_svc_h3"] = "h3=" in alt_svc_hdr.lower() or "h3-29=" in alt_svc_hdr.lower()
+        quic_info["https_rr"] = https_rr_meta
+        wire_info["quic"] = quic_info
+
+    dual_stack_info: dict[str, Any] = {"checked": False, "status": "single-stack"}
+    if "headers" in selected and any("." in a for a in addresses) and any(":" in a for a in addresses):
+        _emit("dual-stack", "running", "Checking IPv4 vs IPv6 perimeter parity")
+        dual_stack_info = _probe_dual_stack_parity(
+            canonical_host,
+            addresses,
+            (module_details.get("headers") or {}).get("response_headers") or {},
+            tls_info,
+            cdn_detected,
+            bounded_timeout,
+        )
+        wire_info["dual_stack"] = dual_stack_info
+        _emit("dual-stack", "done", str(dual_stack_info.get("status") or "checked"))
+
+    if "wire" in selected:
         module_details["wire"] = wire_info
         tls_wire = wire_info.get("tls_wire") or {}
         h2_wire = wire_info.get("http2") or {}
         if tls_wire.get("ok"):
+            if tls_wire.get("downgrade_protection_canary") and tls_wire.get("negotiated_version") != "TLSv1.3":
+                score -= 4
+                checks.append(
+                    _check(
+                        "wire-downgrade-sentinel",
+                        "tls",
+                        f"TLS 1.3 Downgrade Sentinel ({tls_wire.get('downgrade_sentinel') or 'canary'})",
+                        "warn",
+                        "low",
+                        -4,
+                        (
+                            f"ServerHello.Random ends with RFC 8446 §4.1.3 sentinel ({tls_wire.get('downgrade_sentinel')}) "
+                            f"while negotiating {tls_wire.get('negotiated_version')}. Verify TLS 1.3 enablement."
+                        ),
+                        "RFC 8446 §4.1.3",
+                        "tls",
+                    )
+                )
             if tls_wire.get("pqc_supported"):
                 checks.append(
                     _check(
@@ -1239,6 +1400,22 @@ def run_passive_audit(
                         "tls",
                     )
                 )
+        if quic_info.get("ok"):
+            vers = ", ".join(quic_info.get("versions") or [])
+            ech_txt = "ECH advertised" if (quic_info.get("https_rr") or {}).get("ech_present") else "no ECH"
+            checks.append(
+                _check(
+                    "wire-quic-h3",
+                    "quic",
+                    "QUIC / HTTP/3 UDP Version Negotiation",
+                    "pass",
+                    "info",
+                    0,
+                    f"UDP/443 active: {vers} | RTT {quic_info.get('udp_rtt_ms', 'n/a')}ms | {ech_txt}.",
+                    "RFC 9000 / RFC 9369 / RFC 9460",
+                    "tls",
+                )
+            )
         if h2_wire.get("ok"):
             max_streams = h2_wire.get("max_concurrent_streams")
             rr_posture = str(h2_wire.get("rapid_reset_posture") or "")
@@ -1279,6 +1456,40 @@ def run_passive_audit(
                         "tls",
                     )
                 )
+    elif dual_stack_info.get("checked"):
+        module_details["wire"] = {"reachable": False, "dual_stack": dual_stack_info}
+
+    if dual_stack_info.get("status") == "drift":
+        score -= 6
+        checks.append(
+            _check(
+                "dual-stack-drift",
+                "wire",
+                "Dual-Stack Perimeter Drift (IPv4 vs IPv6)",
+                "warn",
+                "high" if dual_stack_info.get("origin_leak") else "medium",
+                -6,
+                f"Detected IPv4/IPv6 discrepancy: {'; '.join(dual_stack_info.get('drifts') or [])}.",
+                "RFC 8305 / Origin Shielding",
+                "tls",
+            )
+        )
+    elif dual_stack_info.get("status") == "parity":
+        checks.append(
+            _check(
+                "dual-stack-parity-ok",
+                "wire",
+                "Dual-Stack Perimeter Parity (IPv4 vs IPv6)",
+                "pass",
+                "info",
+                0,
+                f"IPv4 ({dual_stack_info.get('ipv4')}) and IPv6 ({dual_stack_info.get('ipv6')}) match on edge CDN, TLS, HSTS, CSP, and cert.",
+                "RFC 8305 / Origin Shielding",
+                "tls",
+            )
+        )
+
+    _emit("scoring", "running", "Computing deterministic grade, CVE triage, and patch kit")
 
     security_score = max(0, min(100, score))
     grade = "F" if (not reachable and "headers" in selected) else score_to_grade(security_score)
@@ -1293,6 +1504,10 @@ def run_passive_audit(
         else "low"
     )
 
+    h2_wire_info = (wire_info.get("http2") or {}) if isinstance(wire_info, dict) else {}
+    h2_max_streams_val = h2_wire_info.get("max_concurrent_streams") if h2_wire_info.get("ok") else None
+    headers_map = (module_details.get("headers") or {}).get("response_headers") or {}
+
     remediation = generate_remediation_kit(
         target=target,
         root=root_domain(target),
@@ -1303,17 +1518,17 @@ def run_passive_audit(
         is_nginx=is_nginx,
         cdn_detected=cdn_detected,
         dns_info=dns_info,
+        present_headers=headers_map,
+        http_redirects_https=http_redirects_https,
+        h2_max_streams=h2_max_streams_val if isinstance(h2_max_streams_val, int) else None,
     )
 
-    headers_map = (module_details.get("headers") or {}).get("response_headers") or {}
     primary_cookies = (
         canonical_https_probe["cookies"]
         if ("headers" in selected and canonical_https_probe["reachable"])
         else http_probe.get("cookies", [])
     )
     home_html = str(hygiene.pop("home_html", "") or "")
-    h2_wire_info = (wire_info.get("http2") or {}) if isinstance(wire_info, dict) else {}
-    h2_max_streams_val = h2_wire_info.get("max_concurrent_streams") if h2_wire_info.get("ok") else None
     cve_intel = match_target_cves(
         storage,
         server_header=server_header,
