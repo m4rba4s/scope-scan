@@ -122,10 +122,15 @@ class FrontendIntegrityTests(unittest.TestCase):
             "viewEbpf",
             "navEbpf",
             "ebpfLabRoot",
+            "suiteScopeScan",
+            "suiteEbpf",
+            "open-ebpf-from-contact",
             "/assets/ebpf-engine.js",
             "/assets/ebpf-lab.js",
         ):
             self.assertIn(marker, html)
+        self.assertNotIn("11 hands-on", html)
+        self.assertNotIn('id="hdrStatsBadge">v2.0<', html)
 
         class TagChecker(HTMLParser):
             void = frozenset({"meta", "input", "br", "hr", "img", "link"})
@@ -175,17 +180,31 @@ const e = require(process.argv[1]);
 assert.equal(e.EBPF_MISSIONS.length, 6, 'Expected 6 eBPF missions');
 
 for (const m of e.EBPF_MISSIONS) {
+  assert.ok(m.cEquivalent && m.cEquivalent.includes('SEC("xdp")'), `${m.code} missing cEquivalent`);
+  assert.ok(m.takeaway && m.takeaway.length > 15, `${m.code} missing takeaway`);
   const sv = e.verifyProgram(m.starterCode);
   assert.equal(sv.ok, false, `${m.code} starter must fail verifier`);
   assert.ok(sv.error && sv.error.length > 5, `${m.code} starter must return diagnostic`);
+  assert.ok(sv.diag && sv.diag.kernelFn && sv.diag.whyItMatters && sv.diag.fixHint, `${m.code} starter missing structured diag`);
   if (m.expectedRejectPattern) {
     assert.match(sv.error, new RegExp(m.expectedRejectPattern, 'i'), `${m.code} unexpected error: ${sv.error}`);
   }
   const rv = e.verifyProgram(m.solutionCode);
   assert.equal(rv.ok, true, `${m.code} solution must verify OK: ${rv.error}`);
+  assert.equal(rv.diag, null);
   const rx = e.runXdpProgram(m.solutionCode, m.packets, m.mapStore);
   assert.equal(rx.allPassed, true, `${m.code} solution failed XDP packets: ${JSON.stringify(rx.results)}`);
 }
+
+// formatPacketHex produces accurate byte regions for IPv4 UDP packets
+const udpPkt = e.buildPacket({ ethType: 0x0800, proto: 17, dstPort: 53, length: 64 });
+const hexRows = e.formatPacketHex(udpPkt);
+const flat = hexRows.flatMap(r => r.cells);
+assert.equal(flat.length, 64);
+assert.equal(flat[12].region, 'ethtype');
+assert.equal(flat[23].region, 'proto');
+assert.equal(flat[26].region, 'srcip');
+assert.equal(flat[36].region, 'l4');
 
 // Back-edge infinite loop must be rejected cleanly
 const loopRes = e.verifyProgram('mov r0, 0\nloop:\nadd r0, 1\nja loop\nexit');

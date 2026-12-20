@@ -1113,11 +1113,101 @@
         error: `Assembly error (line ${first.line}): ${first.message}`,
         errorLine: first.line,
         errorPc: -1,
+        diag: {
+          kernelFn: 'bpf_parse_asm()',
+          category: 'ISA / Syntax Validation',
+          summary: first.message,
+          whyItMatters: 'The kernel only loads well-formed fixed-width 64-bit eBPF instructions; invalid opcodes, operands, or undefined jump targets are rejected before verification begins.',
+          fixHint: `Inspect line ${first.line} and verify mnemonic, register names (R0-R10), memory brackets [rS + off], and label spelling.`,
+        },
         errors: errs,
         log: errs.map(e => `line ${e.line}: ${e.message}`),
         steps: [],
         exploredInsns: 0,
         branchStates: 0,
+      };
+    }
+
+    function buildDiagnostic(msg) {
+      const m = String(msg || '');
+      if (/read-only/i.test(m)) {
+        return {
+          kernelFn: 'check_reg_arg()',
+          category: 'ABI / Stack Isolation',
+          summary: m,
+          whyItMatters: 'R10 is the read-only frame pointer that anchors the 512-byte kernel stack; modifying it would break stack boundary isolation across helper calls.',
+          fixHint: 'Write return values to R0 and temporary values to R2-R9. Never use R10 as an ALU or load destination.',
+        };
+      }
+      if (/ALU32\/ALU64 trap/i.test(m)) {
+        return {
+          kernelFn: 'adjust_ptr_min_max_vals()',
+          category: 'Sub-Register Bounds (CVE-2020-8835 / CVE-2021-3490 class)',
+          summary: m,
+          whyItMatters: 'Trusting a 32-bit bound (u32_max) during 64-bit pointer arithmetic lets an attacker set the upper 32 bits non-zero (e.g., 0x1_00000005), bypassing bounds checks for out-of-bounds kernel memory R/W.',
+          fixHint: 'Use a full 64-bit unsigned comparison (`jgt`) to reject upper-32-bit poison, or explicitly zero-extend/mask (`and64` / `mov32`) when truncation is intended.',
+        };
+      }
+      if (/negative/i.test(m)) {
+        return {
+          kernelFn: 'adjust_ptr_min_max_vals()',
+          category: 'Signed vs Unsigned Interval',
+          summary: m,
+          whyItMatters: 'A negative signed offset added to a map or packet pointer walks backward before the base of the allocation, leaking or corrupting adjacent kernel memory.',
+          fixHint: 'Replace signed `jsgt` with unsigned `jgt` so the verifier proves both smin >= 0 and umax <= limit in one branch.',
+        };
+      }
+      if (/invalid access to packet/i.test(m)) {
+        return {
+          kernelFn: 'check_packet_access()',
+          category: 'Packet Bounds Proof',
+          summary: m,
+          whyItMatters: 'NIC DMA ring buffers deliver frames of arbitrary runtime length; reading past `data_end` on a truncated runt packet triggers an out-of-bounds kernel read.',
+          fixHint: 'Compute `ptr = data + needed_bytes`, compare `jgt ptr, data_end, drop`, and only read within the proven `[data, data_end)` window.',
+        };
+      }
+      if (/map_value_or_null/i.test(m)) {
+        return {
+          kernelFn: 'check_mem_access()',
+          category: 'Nullable Pointer Refinement',
+          summary: m,
+          whyItMatters: 'bpf_map_lookup_elem() returns NULL on a key miss; dereferencing the pointer without a NULL branch causes an immediate kernel NULL pointer dereference oops.',
+          fixHint: 'Immediately guard with `jeq r0, 0, allow` (or `jne r0, 0, hit`) so the verifier promotes R0 to PTR_TO_MAP_VALUE.',
+        };
+      }
+      if (/back-edge|loop/i.test(m)) {
+        return {
+          kernelFn: 'check_cfg()',
+          category: 'DAG Termination Guarantee',
+          summary: m,
+          whyItMatters: 'XDP programs run in softirq/NAPI context with preemption disabled; an unbounded backward jump would hang the CPU core and drop all network traffic.',
+          fixHint: 'Remove the backward jump or unroll bounded header parsing into a directed acyclic graph (DAG).',
+        };
+      }
+      if (/!read_ok/i.test(m)) {
+        return {
+          kernelFn: 'check_reg_arg()',
+          category: 'Uninitialized / Clobbered Register',
+          summary: m,
+          whyItMatters: 'Reading an uninitialized register or caller-saved R1-R5 after a helper call leaks undefined kernel state or dereferences garbage pointers.',
+          fixHint: 'Initialize R0 before `exit`, and keep pointers that must survive `call bpf_map_lookup_elem` in callee-saved R6-R9.',
+        };
+      }
+      if (/uninitialized key|invalid indirect read from stack/i.test(m)) {
+        return {
+          kernelFn: 'check_stack_range_initialized()',
+          category: 'Stack Key Initialization',
+          summary: m,
+          whyItMatters: 'Passing uninitialized stack bytes to a BPF helper leaks stale kernel stack contents into map lookups or side channels.',
+          fixHint: 'Store a full 4-byte key to `[r10 - 4]` with `stxw` before calling `bpf_map_lookup_elem`.',
+        };
+      }
+      return {
+        kernelFn: 'do_check()',
+        category: 'Verifier Safety Check',
+        summary: m,
+        whyItMatters: 'The Linux eBPF verifier statically rejects any path whose memory safety, type discipline, or termination cannot be proven.',
+        fixHint: 'Inspect the highlighted trace instruction and R0-R10 bounds table to locate the violated invariant.',
       };
     }
 
@@ -1163,6 +1253,7 @@
         error: `Insn #${pc} (line ${insn.line}): ${msg}`,
         errorLine: insn.line,
         errorPc: pc,
+        diag: buildDiagnostic(msg),
         errors: [{ line: insn.line, text: insn.text, message: msg }],
         log,
         steps: traceSteps,
@@ -1568,6 +1659,7 @@
       error: null,
       errorLine: -1,
       errorPc: -1,
+      diag: null,
       errors: [],
       log,
       steps: traceSteps,
@@ -1854,6 +1946,37 @@
     };
   }
 
+  function byteRegion(offset, len) {
+    if (offset >= 12 && offset <= 13) return 'ethtype';
+    if (offset < 14) return 'eth';
+    if (len >= 34 && offset === 23) return 'proto';
+    if (len >= 34 && offset >= 26 && offset <= 29) return 'srcip';
+    if (len >= 38 && offset >= 34 && offset <= 37) return 'l4';
+    if (len >= 22 && offset < 34) return 'l3';
+    return 'payload';
+  }
+
+  function formatPacketHex(bytes) {
+    const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+    const rows = [];
+    for (let off = 0; off < arr.length; off += 16) {
+      const cells = [];
+      for (let i = 0; i < 16 && off + i < arr.length; i += 1) {
+        const idx = off + i;
+        cells.push({
+          offset: idx,
+          hex: arr[idx].toString(16).padStart(2, '0'),
+          region: byteRegion(idx, arr.length),
+        });
+      }
+      rows.push({
+        offset: off.toString(16).padStart(4, '0'),
+        cells,
+      });
+    }
+    return rows;
+  }
+
   // 6 Progressive Hands-On eBPF Verifier & XDP Missions
   const BLOCKED_IP = '198.51.100.66';
   const BLOCKED_IP_KEY = String(ip4ToLeU32(BLOCKED_IP));
@@ -1869,6 +1992,13 @@
       mechanic: 'eBPF exposes 11 64-bit registers: R0 (return value), R1-R5 (args/caller-saved), R6-R9 (callee-saved), and R10 (read-only frame pointer). Every register except R1 and R10 starts as NOT_INIT.',
       pitfall: 'Writing to R10 is always illegal because it guards stack isolation, and exiting with R0=NOT_INIT leaks undefined stack/register garbage back to the kernel driver.',
       hint: 'Remove `mov r10, 2` and initialize `mov r0, 2` (or `mov r0, XDP_PASS`) before `exit`.',
+      takeaway: 'Every XDP path must exit with a proven scalar verdict in R0 while leaving the frame pointer R10 untouched.',
+      cEquivalent: [
+        'SEC("xdp")',
+        'int xdp_pass_all(struct xdp_md *ctx) {',
+        '    return XDP_PASS; /* lowered to: mov r0, 2; exit */',
+        '}',
+      ].join('\n'),
       expectedRejectPattern: 'read-only|R0 !read_ok',
       mapStore: {},
       starterCode: [
@@ -1901,6 +2031,20 @@
       mechanic: 'Loading xdp_md+0 yields PTR_TO_PACKET with proven range r=0. Comparing (data + 14) against data_end with `jgt` lets the verifier execute try_match_pkt_pointers() and raise r=14 on the fallthrough path.',
       pitfall: 'Network byte order on little-endian x86_64 means wire EtherType 0x0800 (IPv4) reads via ldxh as 0x0008. Reading [r2+12] without proving r=14 fails even on valid frames.',
       hint: 'Before `ldxh r3, [r2 + 12]`, add:\nmov r3, r2\nadd r3, 14\njgt r3, r4, drop',
+      takeaway: 'Every packet dereference must sit strictly inside the proven [data, data + r) window established by comparing against data_end.',
+      cEquivalent: [
+        'SEC("xdp")',
+        'int xdp_ipv4_only(struct xdp_md *ctx) {',
+        '    void *data = (void *)(long)ctx->data;',
+        '    void *data_end = (void *)(long)ctx->data_end;',
+        '    struct ethhdr *eth = data;',
+        '    if ((void *)(eth + 1) > data_end)',
+        '        return XDP_DROP;',
+        '    if (eth->h_proto != bpf_htons(ETH_P_IP))',
+        '        return XDP_DROP;',
+        '    return XDP_PASS;',
+        '}',
+      ].join('\n'),
       expectedRejectPattern: 'invalid access to packet',
       mapStore: {},
       starterCode: [
@@ -1962,6 +2106,18 @@
       mechanic: 'The verifier tracks BOTH signed [smin, smax] and unsigned [umin, umax] intervals. A signed compare `jsgt r3, 31, drop` caps smax=31 on fallthrough but leaves smin=S64_MIN (still possibly negative!).',
       pitfall: 'In C, `int idx = ...; if (idx > 31) return;` looks safe to humans who forget negative numbers — or rely on undefined behavior. Using unsigned `jgt r3, 31, drop` proves both smin >= 0 and umax <= 31 in one instruction.',
       hint: 'Replace `jsgt r3, 31, drop` with unsigned `jgt r3, 31, drop`.',
+      takeaway: 'Always use unsigned comparisons (or bitmasks) before pointer math so smin >= 0 and umax stay provably in bounds.',
+      cEquivalent: [
+        'SEC("xdp")',
+        'int xdp_map_index(struct xdp_md *ctx) {',
+        '    /* ... bounds check data + 22 <= data_end & lookup key=0 ... */',
+        '    __u64 idx = *(__u64 *)(data + 14); /* unsigned, NOT __s64! */',
+        '    if (idx > 31) /* emits unsigned jgt r3, 31, drop */',
+        '        return XDP_DROP;',
+        '    __u8 flag = map_val[idx];',
+        '    return XDP_PASS;',
+        '}',
+      ].join('\n'),
       expectedRejectPattern: 'negative',
       mapStore: {
         '1': { '0': [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2] },
@@ -2046,6 +2202,20 @@
       mechanic: 'Linux eBPF separates 32-bit sub-register bounds (u32_min/max) from 64-bit bounds (umin/umax). Running `jgt32 r3, 15, drop` only constrains bits [31:0]; bits [63:32] remain completely unknown unless zero-extended.',
       pitfall: 'If the verifier trusted `u32_max=15` for a 64-bit `add64 r0, r3` pointer offset, an attacker sending 0x0000000100000005 would pass the 32-bit check and read 4 GiB out-of-bounds in kernel memory. (Do NOT blindly use `mov32 r3, r3` here — that truncates the poisoned upper bits instead of dropping the packet!)',
       hint: 'Replace `jgt32 r3, 15, drop` with full 64-bit unsigned `jgt r3, 15, drop`.',
+      takeaway: 'Never mix 32-bit sub-register bounds checks with 64-bit pointer math — this exact mismatch drove CVE-2020-8835 and CVE-2021-3490.',
+      cEquivalent: [
+        'SEC("xdp")',
+        'int xdp_alu64_bound(struct xdp_md *ctx) {',
+        '    /* ... bounds check data + 22 <= data_end & lookup key=0 ... */',
+        '    __u64 off = *(__u64 *)(data + 14);',
+        '    /* BAD:  if ((__u32)off > 15) return XDP_DROP;  (jgt32) */',
+        '    /* GOOD: check full 64-bit width (jgt) */',
+        '    if (off > 15)',
+        '        return XDP_DROP;',
+        '    volatile __u8 v = map_val[off];',
+        '    return XDP_PASS;',
+        '}',
+      ].join('\n'),
       expectedRejectPattern: 'ALU32/ALU64 trap',
       mapStore: {
         '1': { '0': [2, 2, 2, 2, 2, 2, 2, 2] },
@@ -2129,6 +2299,18 @@
       mechanic: 'Every `call` clobbers R1-R5 to NOT_INIT — only R6-R9 survive. Helper `bpf_map_lookup_elem` returns PTR_TO_MAP_VALUE_OR_NULL, which cannot be dereferenced until `jeq/jne r0, 0` refines it to PTR_TO_MAP_VALUE.',
       pitfall: 'Forgetting the NULL check crashes the kernel with a NULL-ptr dereference. Keeping `data` in R2 across `call` loses the packet pointer.',
       hint: 'Check `jeq r0, 0, allow` right after `call bpf_map_lookup_elem`. Save `data`/`data_end` in R6/R7 and return XDP_DROP if `[r0+0] != 0`.',
+      takeaway: 'Treat helper calls as full R1-R5 clobbers, keep live pointers in R6-R9, and NULL-check every map_value_or_null before reading.',
+      cEquivalent: [
+        'SEC("xdp")',
+        'int xdp_ip_blocklist(struct xdp_md *ctx) {',
+        '    /* ... prove Eth (14B) + IPv4 (34B) ... */',
+        '    __u32 src_ip = iph->saddr;',
+        '    __u8 *action = bpf_map_lookup_elem(&blocked_ips, &src_ip);',
+        '    if (action && *action != 0)',
+        '        return XDP_DROP;',
+        '    return XDP_PASS;',
+        '}',
+      ].join('\n'),
       expectedRejectPattern: 'map_value_or_null|!read_ok',
       mapStore: {
         '1': {
@@ -2229,6 +2411,24 @@
       mechanic: 'Real XDP DDoS filters use layered packet bounds proofs: first prove 14B Ethernet header, check EtherType == IPv4 (0x0008 LE), then prove 38B (14B Eth + 20B IPv4 + 4B L4 ports) before inspecting protocol (+23) and UDP dst port (+36).',
       pitfall: 'In little-endian wire layout: UDP port 53 (0x0035) reads via ldxh as 0x3500, and port 123 (0x007b) reads as 0x7b00. Proving only 14B allows reading +12, NOT +23 or +36.',
       hint: 'After checking `jne r3, 0x0008, pass`, add:\nmov r3, r2\nadd r3, 38\njgt r3, r4, drop\nThen read proto at [r2+23] (UDP=17) and dst port at [r2+36] (0x3500, 0x7b00).',
+      takeaway: 'Layered L2 -> L3 -> L4 bounds checks drop amplification floods at NIC driver speed before sk_buff allocation.',
+      cEquivalent: [
+        'SEC("xdp")',
+        'int xdp_ddos_filter(struct xdp_md *ctx) {',
+        '    void *data = (void *)(long)ctx->data;',
+        '    void *end  = (void *)(long)ctx->data_end;',
+        '    struct ethhdr *eth = data;',
+        '    if ((void *)(eth + 1) > end) return XDP_DROP;',
+        '    if (eth->h_proto != bpf_htons(ETH_P_IP)) return XDP_PASS;',
+        '    if (data + 38 > end) return XDP_DROP;',
+        '    struct iphdr *ip = data + sizeof(*eth);',
+        '    if (ip->protocol != IPPROTO_UDP) return XDP_PASS;',
+        '    struct udphdr *udp = (void *)ip + 20;',
+        '    __u16 dport = bpf_ntohs(udp->dest);',
+        '    if (dport == 53 || dport == 123) return XDP_DROP;',
+        '    return XDP_PASS;',
+        '}',
+      ].join('\n'),
       expectedRejectPattern: 'invalid access to packet',
       mapStore: {},
       starterCode: [
@@ -2341,6 +2541,7 @@
     verifyProgram,
     runXdpProgram,
     buildPacket,
+    formatPacketHex,
     ip4ToLeU32,
   };
 });

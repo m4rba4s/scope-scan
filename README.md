@@ -8,7 +8,7 @@
 
 Live Production Portal: **[https://low-level-labs.org](https://low-level-labs.org)** • Engineered by **the 0utspoken**
 
-A production-hardened **Purple Team Perimeter Grader, Raw TLS/HTTP2/TCP Wire Inspector, CISA KEV CVE Intelligence Portal, Verified-Owner Config Auditor, 10-Stack Hardening Studio, and Integrated ASLR/KASLR Browser Labs** — built purely on Python 3.11+ standard library + SQLite WAL.
+A production-hardened **Purple Team Perimeter Grader, Raw TLS/HTTP2/TCP Wire Inspector, CISA KEV CVE Intelligence Portal, Verified-Owner Config Auditor, 10-Stack Hardening Studio, and Integrated ASLR/KASLR/eBPF XDP Browser Labs** — built purely on Python 3.11+ standard library + SQLite WAL.
 
 ## Architecture & Capabilities
 

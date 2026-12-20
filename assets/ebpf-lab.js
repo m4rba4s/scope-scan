@@ -11,6 +11,9 @@
     attemptsByMission: {},
     codeByMission: {},
     hintOpen: false,
+    isaOpen: false,
+    cOpen: false,
+    openPktHexIdx: -1,
     lastVerify: null,
     lastXdp: null,
     selectedStepIdx: -1,
@@ -35,6 +38,11 @@
           node.max = Number(v);
         } else if (k === 'spellcheck') {
           node.setAttribute('spellcheck', String(v));
+        } else if (k === 'href') {
+          const s = String(v);
+          if (s.startsWith('/') || s.startsWith('#') || s.startsWith('https://')) {
+            node.setAttribute('href', s);
+          }
         } else if (k.startsWith('aria-') || k === 'title' || k === 'type' || k === 'role' || k === 'placeholder' || k === 'id' || k === 'rows') {
           node.setAttribute(k, String(v));
         }
@@ -138,8 +146,7 @@
     const vRes = eng.verifyProgram(code, { mapSize: 64 });
     labState.lastVerify = vRes;
     if (vRes.steps && vRes.steps.length > 0) {
-      // Focus the error step if rejected, else last step
-      labState.selectedStepIdx = vRes.ok ? vRes.steps.length - 1 : vRes.steps.length - 1;
+      labState.selectedStepIdx = vRes.steps.length - 1;
     } else {
       labState.selectedStepIdx = -1;
     }
@@ -164,6 +171,7 @@
     if (!found) return;
     labState.missionId = found.id;
     labState.hintOpen = false;
+    labState.openPktHexIdx = -1;
     runVerification(false);
   }
 
@@ -191,8 +199,19 @@
     render();
   }
 
+  function syncGutterLines(gutter, code, errLine, activeLine) {
+    if (!gutter) return;
+    clearEl(gutter);
+    const lines = Math.max(1, code.split(/\r?\n/).length);
+    for (let i = 1; i <= lines; i += 1) {
+      const cls = i === errLine ? 'ebpf-g-line err-line' : (i === activeLine ? 'ebpf-g-line active-line' : 'ebpf-g-line');
+      gutter.appendChild(el('div', { class: cls, text: String(i) }));
+    }
+  }
+
   function insertSnippet(snippet) {
     const ta = document.getElementById('ebpfEditor');
+    const gutter = document.getElementById('ebpfGutter');
     const mission = currentMission();
     if (!ta || !mission) return;
     const start = ta.selectionStart || 0;
@@ -204,6 +223,7 @@
     const pos = start + snippet.length;
     ta.selectionStart = pos;
     ta.selectionEnd = pos;
+    syncGutterLines(gutter, next, -1, -1);
     ta.focus();
   }
 
@@ -239,10 +259,8 @@
       'aria-label': `Packet bounds window: ${proven} bytes proven`,
     });
 
-    // Background full frame
     svg.appendChild(svgEl('rect', { x: barX, y: 20, width: barW, height: 22, rx: 4, fill: '#0b1220', stroke: '#223047', 'stroke-width': 1 }));
 
-    // Protocol region guide ticks
     const regions = [
       { end: 14, label: 'Eth 14B' },
       { end: 34, label: 'IPv4 +20B' },
@@ -256,7 +274,6 @@
       svg.appendChild(txt);
     }
 
-    // Proven safe range [0..proven)
     if (proven > 0) {
       svg.appendChild(svgEl('rect', {
         x: barX,
@@ -270,7 +287,6 @@
       }));
     }
 
-    // Accessed slice overlay
     if (acc && accEnd > accStart) {
       const ax = scale(accStart);
       const aw = Math.max(4, scale(accEnd) - ax);
@@ -286,7 +302,6 @@
       }));
     }
 
-    // Bottom legend
     const footLeft = svgEl('text', { x: barX, y: 58, fill: proven > 0 ? '#86efac' : '#94a3b8', 'font-size': 10, 'font-family': 'ui-monospace, monospace' });
     footLeft.textContent = `data (0)  •  proven range r=${proven}B`;
     svg.appendChild(footLeft);
@@ -302,6 +317,130 @@
     svg.appendChild(footRight);
 
     return svg;
+  }
+
+  function buildPipelineBanner(vRes, xRes) {
+    const asmOk = Boolean(vRes && vRes.phase !== 'assemble');
+    const verOk = Boolean(vRes && vRes.ok);
+    const xdpOk = Boolean(verOk && xRes && xRes.allPassed);
+
+    const s1Cls = vRes ? (asmOk ? 'ok' : 'err') : 'idle';
+    const s2Cls = vRes ? (verOk ? 'ok' : (asmOk ? 'err' : 'blocked')) : 'idle';
+    const s3Cls = vRes ? (xdpOk ? 'ok' : (verOk ? 'err' : 'blocked')) : 'idle';
+
+    return el('div', { class: 'ebpf-pipeline', role: 'status', 'aria-label': 'eBPF verification pipeline' },
+      el('div', { class: `ebpf-stage ${s1Cls}` },
+        el('span', { class: 'ebpf-stage-num', text: '1' }),
+        el('span', { class: 'ebpf-stage-name', text: 'Assemble' }),
+        el('span', { class: 'ebpf-stage-state', text: vRes ? (asmOk ? 'OK' : 'SYNTAX ERR') : 'IDLE' })
+      ),
+      el('span', { class: 'ebpf-stage-arrow', text: '→', 'aria-hidden': 'true' }),
+      el('div', { class: `ebpf-stage ${s2Cls}` },
+        el('span', { class: 'ebpf-stage-num', text: '2' }),
+        el('span', { class: 'ebpf-stage-name', text: 'Kernel Verifier' }),
+        el('span', { class: 'ebpf-stage-state', text: vRes ? (verOk ? 'PROVEN SAFE' : (asmOk ? 'REJECTED' : 'BLOCKED')) : 'IDLE' })
+      ),
+      el('span', { class: 'ebpf-stage-arrow', text: '→', 'aria-hidden': 'true' }),
+      el('div', { class: `ebpf-stage ${s3Cls}` },
+        el('span', { class: 'ebpf-stage-num', text: '3' }),
+        el('span', { class: 'ebpf-stage-name', text: 'XDP Packet Bench' }),
+        el('span', { class: 'ebpf-stage-state', text: vRes ? (xdpOk ? 'ALL PASS' : (verOk ? 'VERDICT FAIL' : 'BLOCKED')) : 'IDLE' })
+      )
+    );
+  }
+
+  function buildIsaDrawer() {
+    return el('div', { class: 'ebpf-drawer' },
+      el('div', { class: 'ebpf-isa-grid' },
+        el('div', { class: 'ebpf-isa-col' },
+          el('div', { class: 'ebpf-lbl', text: 'Register ABI & xdp_md' }),
+          el('div', { class: 'ebpf-isa-txt', text: 'R0: return verdict (XDP_DROP=1, XDP_PASS=2)\nR1: ctx (xdp_md: +0 data, +4 data_end, +8 meta)\nR1-R5: caller-saved (clobbered by call)\nR6-R9: callee-saved (survive helper calls)\nR10: read-only frame pointer (fp, 512B stack)' })
+        ),
+        el('div', { class: 'ebpf-isa-col' },
+          el('div', { class: 'ebpf-lbl', text: 'Little-Endian Wire Values' }),
+          el('div', { class: 'ebpf-isa-txt', text: 'IPv4 EtherType (0x0800): ldxh -> 0x0008\nIPv6 EtherType (0x86dd): ldxh -> 0xdd86\nIPv4 proto [+23]: TCP=6, UDP=17\nUDP dst port [+36] DNS 53  -> 0x3500\nUDP dst port [+36] NTP 123 -> 0x7b00\nUDP dst port [+36] QUIC 443 -> 0xbb01' })
+        ),
+        el('div', { class: 'ebpf-isa-col' },
+          el('div', { class: 'ebpf-lbl', text: 'Supported ISA Subset' }),
+          el('div', { class: 'ebpf-isa-txt', text: 'ALU64/32: mov, mov32, add, sub, and, or, xor, lsh, rsh\nMem: ldxb/ldxh/ldxw/ldxdw, stxb/stxh/stxw/stxdw\nBranch: ja, jeq/jne/jgt/jge/jlt/jle (+ s* & *32)\nHelper: call bpf_map_lookup_elem\nEnd: exit' })
+        )
+      )
+    );
+  }
+
+  function buildPacketHexInspector(pktBytes, eng) {
+    if (!eng || typeof eng.formatPacketHex !== 'function') return null;
+    const rows = eng.formatPacketHex(pktBytes);
+    const wrap = el('div', { class: 'ebpf-hex-wrap' },
+      el('div', { class: 'ebpf-hex-legend' },
+        el('span', { class: 'ebpf-hb-tag eth', text: 'Eth 0..11' }),
+        el('span', { class: 'ebpf-hb-tag ethtype', text: 'EtherType 12..13' }),
+        el('span', { class: 'ebpf-hb-tag proto', text: 'Proto 23' }),
+        el('span', { class: 'ebpf-hb-tag srcip', text: 'SrcIP 26..29' }),
+        el('span', { class: 'ebpf-hb-tag l4', text: 'L4 Ports 34..37' })
+      )
+    );
+    const grid = el('div', { class: 'ebpf-hex-grid' });
+    for (const row of rows) {
+      const cellsNode = el('span', { class: 'ebpf-hex-cells' });
+      for (const c of row.cells) {
+        cellsNode.appendChild(el('span', {
+          class: `ebpf-hb ${c.region}`,
+          title: `offset +${c.offset} (0x${c.offset.toString(16)}) • ${c.region}`,
+          text: c.hex,
+        }));
+      }
+      grid.appendChild(el('div', { class: 'ebpf-hex-row' },
+        el('span', { class: 'ebpf-hex-off', text: `${row.offset}:` }),
+        cellsNode
+      ));
+    }
+    wrap.appendChild(grid);
+    return wrap;
+  }
+
+  function buildDiagnosticCard(diag) {
+    if (!diag) return null;
+    return el('div', { class: 'ebpf-diag-card' },
+      el('div', { class: 'ebpf-diag-head' },
+        el('span', { class: 'badge red', text: diag.kernelFn }),
+        el('span', { class: 'badge amber', text: diag.category })
+      ),
+      el('div', { class: 'ebpf-diag-row' },
+        el('strong', { text: 'Why the kernel rejects this: ' }),
+        el('span', { text: diag.whyItMatters })
+      ),
+      el('div', { class: 'ebpf-diag-row fix' },
+        el('strong', { text: 'How to fix: ' }),
+        el('span', { text: diag.fixHint })
+      )
+    );
+  }
+
+  function buildLearningPathStrip() {
+    return el('div', { class: 'card ebpf-path-strip' },
+      el('div', { class: 'section-title' },
+        el('span', { text: 'Complete Low-Level Security Lab Track (17 Missions)' }),
+        el('span', { class: 'badge muted', text: '100% Client-Side • Zero Server Exec' })
+      ),
+      el('div', { class: 'ebpf-path-grid' },
+        el('a', { class: 'ebpf-path-item', href: '/labs/aslr/' },
+          el('span', { class: 'badge', text: 'Part 1 • Userland' }),
+          el('strong', { text: 'ASLR Bypass Simulator →' }),
+          el('span', { class: 'u-muted-xs', text: 'Format strings, partial overwrites, heap spray, GOT + ROP' })
+        ),
+        el('a', { class: 'ebpf-path-item', href: '/labs/kaslr/' },
+          el('span', { class: 'badge red', text: 'Part 2 • Linux Kernel' }),
+          el('strong', { text: 'KASLR Adventures →' }),
+          el('span', { class: 'u-muted-xs', text: 'kallsyms, dmesg, Prefetch timing, Spectre v1, eBPF escape' })
+        ),
+        el('div', { class: 'ebpf-path-item current' },
+          el('span', { class: 'badge green', text: 'Part 3 • Current Lab' }),
+          el('strong', { text: 'eBPF Verifier & XDP' }),
+          el('span', { class: 'u-muted-xs', text: 'R0-R10 bounds, tnum, ALU32/64 traps, packet filtering' })
+        )
+      )
+    );
   }
 
   function render() {
@@ -322,11 +461,13 @@
     const isCleared = labState.completed.has(mission.id);
     const canReveal = isCleared || tries >= 2;
     const nextMission = eng.EBPF_MISSIONS.find(m => m.id === mission.id + 1);
+    const code = getCode(mission);
+    const errLine = vRes && !vRes.ok ? Number(vRes.errorLine || -1) : -1;
+    const activeLine = activeStep ? Number(activeStep.line || -1) : -1;
 
-    // Keep editor caret if user just typed? We only re-render on button/mission clicks.
     clearEl(root);
 
-    // 1. Header Strip
+    // 1. Header Strip + 3-Stage Pipeline
     const hdr = el('div', { class: 'card ebpf-hero' },
       el('div', { class: 'section-title' },
         el('span', { text: 'eBPF Verifier & XDP Packet Filter Lab (Linux Abstract Interpreter)' }),
@@ -343,6 +484,7 @@
         el('span', { class: 'badge green', text: 'Zero Server Execution' }),
         el('span', { class: 'badge green', text: 'Strict CSP' })
       ),
+      buildPipelineBanner(vRes, xRes),
       el('div', { class: 'lab-prog-wrap' },
         el('div', { class: 'lab-prog-meta' },
           el('span', { text: 'Lab Completion' }),
@@ -367,7 +509,7 @@
         },
           el('div', { class: 'ebpf-m-top' },
             el('span', { class: 'ebpf-m-code', text: m.code }),
-            el('span', { class: `badge ${diffClass}`, text: done ? 'CLEARED' : m.difficulty })
+            el('span', { class: `badge ${done ? 'green' : diffClass}`, text: done ? 'CLEARED' : m.difficulty })
           ),
           el('div', { class: 'ebpf-m-title', text: m.title })
         )
@@ -375,13 +517,13 @@
     }
     root.appendChild(mBar);
 
-    // 3. Completion Banner (if current mission cleared and XDP passed)
+    // 3. Completion Banner
     if (vRes && vRes.ok && xRes && xRes.allPassed) {
       root.appendChild(
         el('div', { class: 'ebpf-win-banner' },
           el('div', {},
             el('strong', { text: `${mission.code} CLEARED — Verifier Accepted & All ${xRes.results.length} XDP Packets Passed` }),
-            el('div', { class: 'u-muted-xs', text: `Explored ${vRes.exploredInsns} instructions across ${vRes.branchStates} branch fork(s) with zero safety violations.` })
+            el('div', { class: 'u-muted-xs', text: mission.takeaway || `Explored ${vRes.exploredInsns} instructions across ${vRes.branchStates} branch fork(s) with zero safety violations.` })
           ),
           nextMission
             ? el('button', { type: 'button', class: 'btn sm green', dataset: { ebpfAction: 'select-mission', ebpfArg: String(nextMission.id) }, text: `Next: ${nextMission.code} ${nextMission.title} →` })
@@ -390,11 +532,14 @@
       );
     }
 
-    // 4. Left Column: Brief + Snippets + Editor + Trace
+    // 4. Left Column: Brief + Drawers + Editor (with gutter) + Trace
     const briefCard = el('div', { class: 'card ebpf-card' },
       el('div', { class: 'section-title' },
         el('span', { text: `${mission.code}: ${mission.title}` }),
-        el('span', { class: `badge ${isCleared ? 'green' : 'amber'}`, text: isCleared ? 'CLEARED' : `${mission.difficulty} • Attempt ${tries}` })
+        el('div', { class: 'u-row' },
+          el('button', { type: 'button', class: `btn sm${labState.cOpen ? ' primary' : ''}`, dataset: { ebpfAction: 'toggle-c' }, text: labState.cOpen ? 'Hide C (libbpf)' : 'Equivalent C (libbpf)' }),
+          el('span', { class: `badge ${isCleared ? 'green' : 'amber'}`, text: isCleared ? 'CLEARED' : `${mission.difficulty} • Try ${tries}` })
+        )
       ),
       el('div', { class: 'ebpf-brief-block' },
         el('div', { class: 'ebpf-lbl', text: 'Mission Objective' }),
@@ -410,6 +555,12 @@
           el('p', { class: 'ebpf-p-sm', text: mission.pitfall })
         )
       ),
+      labState.cOpen && mission.cEquivalent
+        ? el('div', { class: 'ebpf-drawer' },
+            el('div', { class: 'ebpf-lbl', text: 'Production libbpf C Equivalent (clang -O2 -target bpf)' }),
+            el('pre', { class: 'ebpf-c-code', text: mission.cEquivalent })
+          )
+        : null,
       labState.hintOpen
         ? el('div', { class: 'ebpf-hint-box' },
             el('strong', { text: 'Hint: ' }),
@@ -432,20 +583,32 @@
       );
     }
 
-    const editorCard = el('div', { class: 'card ebpf-card' },
-      el('div', { class: 'section-title' },
-        el('span', { text: 'eBPF Assembly Editor (XDP Hook)' }),
-        el('span', { class: 'badge muted', text: 'Tab = indent • Ctrl+Enter = Verify' })
-      ),
-      chipBar,
+    const gutter = el('div', { id: 'ebpfGutter', class: 'ebpf-gutter', 'aria-hidden': 'true' });
+    syncGutterLines(gutter, code, errLine, activeLine);
+
+    const editorShell = el('div', { class: 'ebpf-editor-shell' },
+      gutter,
       el('textarea', {
         id: 'ebpfEditor',
         class: 'ebpf-editor',
         rows: 17,
         spellcheck: 'false',
         'aria-label': 'eBPF assembly editor',
-        value: getCode(mission),
-      }),
+        value: code,
+      })
+    );
+
+    const editorCard = el('div', { class: 'card ebpf-card' },
+      el('div', { class: 'section-title' },
+        el('span', { text: 'eBPF Assembly Editor (XDP Hook)' }),
+        el('div', { class: 'u-row' },
+          el('button', { type: 'button', class: `btn sm${labState.isaOpen ? ' primary' : ''}`, dataset: { ebpfAction: 'toggle-isa' }, text: labState.isaOpen ? 'Hide ISA Ref' : 'ISA & Endianness' }),
+          el('span', { class: 'badge muted', text: 'Ctrl+Enter = Verify' })
+        )
+      ),
+      labState.isaOpen ? buildIsaDrawer() : null,
+      chipBar,
+      editorShell,
       el('div', { class: 'ebpf-actions' },
         el('button', { type: 'button', class: 'btn primary sm', dataset: { ebpfAction: 'run' }, text: 'Verify & Run XDP' }),
         el('button', { type: 'button', class: 'btn sm', dataset: { ebpfAction: 'step-prev' }, disabled: !vRes || !vRes.steps.length || labState.selectedStepIdx <= 0, text: '← Step' }),
@@ -463,7 +626,6 @@
       )
     );
 
-    // Verifier Verdict + Clickable Trace
     const traceBanner = vRes
       ? el('div', { class: `ebpf-verdict ${vRes.ok ? 'ok' : 'err'}` },
           el('strong', { text: vRes.ok ? `VERIFIED OK — ${vRes.exploredInsns} insn(s) explored, ${vRes.branchStates} fork(s)` : 'VERIFIER REJECTED' }),
@@ -501,12 +663,13 @@
         el('span', { class: `badge ${vRes && vRes.ok ? 'green' : 'red'}`, text: vRes && vRes.ok ? 'PASS' : 'REJECT' })
       ),
       traceBanner,
+      vRes && !vRes.ok && vRes.diag ? buildDiagnosticCard(vRes.diag) : null,
       traceList
     );
 
     const leftCol = el('div', { class: 'ebpf-col' }, briefCard, editorCard, traceCard);
 
-    // 5. Right Column: Register State Table + Packet Window SVG + XDP Packet Bench
+    // 5. Right Column: Register Table + Packet Window SVG + Expandable XDP Packet Bench
     const regs = activeStep ? activeStep.regsAfter : null;
     const changed = new Set(activeStep ? activeStep.changedRegs : []);
     const tbody = el('tbody');
@@ -569,20 +732,29 @@
       passed: false,
       steps: 0,
     }));
-    for (const r of rows) {
+    rows.forEach((r, idx) => {
+      const isHexOpen = labState.openPktHexIdx === idx;
+      const rawBytes = mission.packets[idx] ? mission.packets[idx].bytes : new Uint8Array(0);
       pktList.appendChild(
-        el('div', { class: `ebpf-pkt-row${xRes ? (r.passed ? ' ok' : ' err') : ''}` },
-          el('div', { class: 'ebpf-pkt-meta' },
-            el('strong', { text: r.name }),
-            el('div', { class: 'u-muted-xs', text: `${r.summary} • ${r.len}B` })
+        el('div', { class: `ebpf-pkt-item${xRes ? (r.passed ? ' ok' : ' err') : ''}` },
+          el('button', {
+            type: 'button',
+            class: 'ebpf-pkt-row',
+            dataset: { ebpfAction: 'toggle-pkt-hex', ebpfArg: String(idx) },
+          },
+            el('div', { class: 'ebpf-pkt-meta' },
+              el('strong', { text: `${isHexOpen ? '▾' : '▸'} ${r.name}` }),
+              el('div', { class: 'u-muted-xs', text: `${r.summary} • ${r.len}B (click for wire hex)` })
+            ),
+            el('div', { class: 'ebpf-pkt-res' },
+              el('span', { class: 'badge muted', text: `exp: ${r.expectedName}` }),
+              el('span', { class: `badge ${xRes ? (r.passed ? 'green' : 'red') : 'amber'}`, text: xRes ? `${r.verdictName} (${r.steps} insns)` : 'BLOCKED' })
+            )
           ),
-          el('div', { class: 'ebpf-pkt-res' },
-            el('span', { class: 'badge muted', text: `exp: ${r.expectedName}` }),
-            el('span', { class: `badge ${xRes ? (r.passed ? 'green' : 'red') : 'amber'}`, text: xRes ? `${r.verdictName} (${r.steps} insns)` : 'BLOCKED' })
-          )
+          isHexOpen ? buildPacketHexInspector(rawBytes, eng) : null
         )
       );
-    }
+    });
 
     const xdpCard = el('div', { class: 'card ebpf-card' },
       el('div', { class: 'section-title' },
@@ -597,12 +769,18 @@
 
     const rightCol = el('div', { class: 'ebpf-col' }, regCard, pktCard, xdpCard);
     root.appendChild(el('div', { class: 'ebpf-grid' }, leftCol, rightCol));
+    root.appendChild(buildLearningPathStrip());
 
-    // Attach editor listeners directly (no inline handlers)
+    // Attach editor listeners directly (no inline handlers, zero .style.)
     const ta = document.getElementById('ebpfEditor');
+    const gut = document.getElementById('ebpfGutter');
     if (ta) {
       ta.addEventListener('input', () => {
         labState.codeByMission[mission.id] = ta.value;
+        syncGutterLines(gut, ta.value, -1, -1);
+      });
+      ta.addEventListener('scroll', () => {
+        if (gut) gut.scrollTop = ta.scrollTop;
       });
       ta.addEventListener('keydown', (evt) => {
         if (evt.key === 'Tab') {
@@ -627,7 +805,13 @@
     else if (action === 'reset-starter') resetStarter();
     else if (action === 'reset-progress') resetAllProgress();
     else if (action === 'toggle-hint') { labState.hintOpen = !labState.hintOpen; render(); }
-    else if (action === 'reveal') revealReference();
+    else if (action === 'toggle-isa') { labState.isaOpen = !labState.isaOpen; render(); }
+    else if (action === 'toggle-c') { labState.cOpen = !labState.cOpen; render(); }
+    else if (action === 'toggle-pkt-hex') {
+      const idx = Number(arg);
+      labState.openPktHexIdx = labState.openPktHexIdx === idx ? -1 : idx;
+      render();
+    } else if (action === 'reveal') revealReference();
     else if (action === 'insert-snippet') insertSnippet(arg);
     else if (action === 'select-step') {
       labState.selectedStepIdx = Number(arg);

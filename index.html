@@ -17,7 +17,7 @@
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="ScopeScan Engine &amp; Low-Level Security Labs" />
-  <meta name="twitter:description" content="Real-time perimeter audit, raw TLS/JA4S &amp; ML-KEM wire telemetry, and ASLR/KASLR labs." />
+  <meta name="twitter:description" content="Real-time perimeter audit, raw TLS/JA4S &amp; ML-KEM wire telemetry, and ASLR/KASLR/eBPF XDP labs." />
   <meta name="twitter:image" content="https://low-level-labs.org/og-card.png" />
   <title>ScopeScan Engine — Real-Time Web Perimeter &amp; Hardening SaaS</title>
   <style>
@@ -1208,6 +1208,181 @@
     .ebpf-pkt-row.err { border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.06); }
     .ebpf-pkt-meta { min-width: 180px; flex: 1; }
     .ebpf-pkt-res { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+    .suite-link.ebpf-active {
+      color: #a7f3d0;
+      border-color: rgba(16, 185, 129, 0.55);
+      background: rgba(16, 185, 129, 0.16);
+      font-weight: 700;
+    }
+    .ebpf-pipeline {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+      margin-bottom: 4px;
+    }
+    .ebpf-stage {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #070b12;
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      color: var(--muted);
+    }
+    .ebpf-stage.ok { border-color: rgba(34, 197, 94, 0.5); background: rgba(34, 197, 94, 0.1); color: #86efac; }
+    .ebpf-stage.err { border-color: rgba(239, 68, 68, 0.55); background: rgba(239, 68, 68, 0.1); color: #fca5a5; }
+    .ebpf-stage.blocked { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.08); color: #fde68a; }
+    .ebpf-stage-num {
+      display: inline-grid;
+      place-items: center;
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      font-weight: 800;
+      font-size: 0.62rem;
+    }
+    .ebpf-stage-name { font-weight: 700; color: var(--text); }
+    .ebpf-stage-state { font-weight: 700; opacity: 0.9; }
+    .ebpf-stage-arrow { color: #475569; font-family: var(--mono); font-size: 0.8rem; }
+    .ebpf-editor-shell {
+      display: flex;
+      background: #05080f;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .ebpf-editor-shell:focus-within {
+      border-color: #10b981;
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.18);
+    }
+    .ebpf-gutter {
+      width: 38px;
+      flex-shrink: 0;
+      padding: 12px 6px 12px 4px;
+      background: #080d17;
+      border-right: 1px solid var(--border-soft);
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      line-height: 1.52;
+      color: #475569;
+      text-align: right;
+      user-select: none;
+      overflow: hidden;
+      max-height: 440px;
+    }
+    .ebpf-g-line { padding-right: 2px; border-radius: 3px; }
+    .ebpf-g-line.err-line { background: rgba(239, 68, 68, 0.25); color: #fca5a5; font-weight: 800; }
+    .ebpf-g-line.active-line { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; font-weight: 700; }
+    .ebpf-editor-shell .ebpf-editor {
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+      max-height: 440px;
+      min-height: 290px;
+      overflow-y: auto;
+    }
+    .ebpf-editor-shell .ebpf-editor:focus { box-shadow: none; }
+    .ebpf-drawer {
+      margin-top: 8px;
+      margin-bottom: 8px;
+      background: #070b12;
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      border-radius: 9px;
+      padding: 10px 12px;
+    }
+    .ebpf-isa-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 780px) { .ebpf-isa-grid { grid-template-columns: 1fr; } }
+    .ebpf-isa-txt, .ebpf-c-code {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      line-height: 1.48;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      overflow-x: auto;
+      margin: 0;
+    }
+    .ebpf-c-code { color: #a7f3d0; }
+    .ebpf-diag-card {
+      background: rgba(239, 68, 68, 0.06);
+      border: 1px solid rgba(239, 68, 68, 0.38);
+      border-radius: 8px;
+      padding: 9px 11px;
+      margin-bottom: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .ebpf-diag-head { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .ebpf-diag-row { font-size: 0.75rem; color: #e2e8f0; line-height: 1.44; }
+    .ebpf-diag-row.fix { color: #bae6fd; }
+    .ebpf-pkt-item {
+      border-radius: 8px;
+      background: #070b12;
+      border: 1px solid var(--border-soft);
+      overflow: hidden;
+    }
+    .ebpf-pkt-item.ok { border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.05); }
+    .ebpf-pkt-item.err { border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.05); }
+    .ebpf-pkt-item .ebpf-pkt-row {
+      width: 100%;
+      background: transparent;
+      border: 0;
+      border-radius: 0;
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .ebpf-pkt-item .ebpf-pkt-row:hover { background: rgba(255, 255, 255, 0.03); }
+    .ebpf-hex-wrap {
+      border-top: 1px solid var(--border-soft);
+      padding: 8px 10px;
+      background: #04070d;
+      overflow-x: auto;
+    }
+    .ebpf-hex-legend { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 6px; }
+    .ebpf-hb-tag {
+      font-family: var(--mono);
+      font-size: 0.62rem;
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border-soft);
+    }
+    .ebpf-hb-tag.eth, .ebpf-hb.eth { color: #94a3b8; }
+    .ebpf-hb-tag.ethtype, .ebpf-hb.ethtype { color: #fde68a; background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.4); }
+    .ebpf-hb-tag.proto, .ebpf-hb.proto { color: #f9a8d4; background: rgba(236, 72, 153, 0.15); border-color: rgba(236, 72, 153, 0.4); }
+    .ebpf-hb-tag.srcip, .ebpf-hb.srcip { color: #7dd3fc; background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.35); }
+    .ebpf-hb-tag.l4, .ebpf-hb.l4 { color: #6ee7b7; background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.42); }
+    .ebpf-hex-grid { font-family: var(--mono); font-size: 0.69rem; display: flex; flex-direction: column; gap: 2px; }
+    .ebpf-hex-row { display: flex; gap: 8px; white-space: pre; }
+    .ebpf-hex-off { color: #475569; min-width: 36px; }
+    .ebpf-hex-cells { display: inline-flex; gap: 4px; flex-wrap: nowrap; }
+    .ebpf-hb { padding: 0 3px; border-radius: 3px; }
+    .ebpf-hb.l3 { color: #cbd5e1; }
+    .ebpf-hb.payload { color: #64748b; }
+    .ebpf-path-strip { margin-top: 14px; border-top: 2px solid rgba(56, 189, 248, 0.4); }
+    .ebpf-path-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 820px) { .ebpf-path-grid { grid-template-columns: 1fr; } }
+    .ebpf-path-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      text-decoration: none;
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #070b12;
+      border: 1px solid var(--border);
+      transition: border-color 0.14s ease;
+    }
+    .ebpf-path-item:hover { border-color: var(--accent); }
+    .ebpf-path-item.current { border-color: rgba(16, 185, 129, 0.65); background: rgba(16, 185, 129, 0.08); }
+    .cve-link-btn { background: transparent; border: 0; padding: 0; cursor: pointer; font-family: inherit; font-size: inherit; }
     .wf-svg { width: 100%; height: 7px; display: block; border-radius: 999px; overflow: hidden; border: 1px solid var(--border-soft); margin-top: 6px; background: #070b12; }
     .spark-svg { width: 100%; height: 56px; display: block; }
     .hx-spans { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; margin-bottom: 6px; }
@@ -1362,10 +1537,10 @@
         <span class="suite-hex">6D 65 6C 74 69 6E 67 5F 72 65 61 6C 69 74 79</span>
       </div>
       <div class="suite-links">
-        <span class="suite-link active">&bull; ScopeScan Engine</span>
+        <button type="button" class="suite-link active" id="suiteScopeScan" data-action="set-view" data-arg="audit">&bull; ScopeScan Engine</button>
         <a class="suite-link" href="/labs/aslr/">ASLR Lab</a>
         <a class="suite-link" href="/labs/kaslr/">KASLR Lab</a>
-        <button type="button" class="suite-link" data-action="set-view" data-arg="ebpf">eBPF &amp; XDP Lab</button>
+        <button type="button" class="suite-link" id="suiteEbpf" data-action="set-view" data-arg="ebpf">eBPF &amp; XDP Lab</button>
       </div>
       <button type="button" class="suite-author-btn" data-action="open-contact-modal" title="Contact &amp; Author Profile">engineered by <strong>the 0utspoken</strong></button>
     </div>
@@ -1377,7 +1552,7 @@
           <h1>
             <span>ScopeScan Engine</span>
             <span class="badge green" id="hdrModeBadge">LIVE REAL ENGINE</span>
-            <span class="badge muted" id="hdrStatsBadge">v2.0</span>
+            <span class="badge muted" id="hdrStatsBadge">v3.0</span>
           </h1>
           <div class="sub">Real-Time Web Perimeter Posture, Verified Config Audit &amp; Hardening SaaS</div>
         </div>
@@ -1635,7 +1810,7 @@
     <footer class="site-footer">
       <div>
         <strong>ScopeScan Engine v3.0</strong> &bull; Engineered by <strong>the 0utspoken</strong> &bull;
-        Zero-Dep Python Stdlib &bull; Raw TLS/JA4S &amp; ML-KEM &bull; HTTP/2 Frames &bull; Kernel TCP_INFO &bull; SHA-256 CSP
+        Zero-Dep Python Stdlib &bull; Raw TLS/JA4S &amp; ML-KEM &bull; QUIC/HTTP3 &bull; HTTP/2 Frames &bull; Kernel TCP_INFO &bull; eBPF XDP Lab &bull; SHA-256 CSP
       </div>
       <div class="footer-links">
         <button class="btn sm green" data-action="audit-self-portal">Audit This Portal</button>
@@ -1655,7 +1830,7 @@
         <div>
           <h2 class="sx-24">Low-Level Security Training Labs &mdash; by the 0utspoken</h2>
           <div class="sx-25">
-            Interactive userland &amp; Linux kernel memory exploitation simulators running 100% safely in your browser
+            Interactive userland, Linux kernel, and eBPF/XDP simulators running 100% safely in your browser
           </div>
         </div>
         <div class="sx-26">
@@ -1762,7 +1937,7 @@
         <div class="dossier-step">
           <strong>Core Engineering Stack</strong>
           <div class="sx-32">
-            Built purely on Python 3.11+ standard library WSGI + SQLite WAL (thread-safe cross-worker rate limiting &amp; scan persistence) + hand-crafted binary wire dissectors (RFC 8446 TLS ServerHello/JA4S/X25519MLKEM768, RFC 9113 HTTP/2 SETTINGS frames, Linux <code>TCP_INFO</code>), fronted by hardened Nginx + Cloudflare Tunnel.
+            Built purely on Python 3.11+ standard library WSGI + SQLite WAL (thread-safe cross-worker rate limiting &amp; scan persistence) + hand-crafted binary wire dissectors (RFC 8446 TLS ServerHello/JA4S/X25519MLKEM768, RFC 9000 QUIC/HTTP3 UDP &amp; ECH, Dual-Stack IPv4/IPv6 drift, RFC 9113 HTTP/2 SETTINGS frames, Linux <code>TCP_INFO</code>) + BigInt eBPF Verifier &amp; XDP lab, fronted by hardened Nginx + Cloudflare Tunnel.
           </div>
         </div>
         <div class="dossier-step">
@@ -1771,7 +1946,7 @@
             <li><strong>SSRF-Hardened &amp; IP-Pinned:</strong> Single-resolve public-routable IP validation blocking RFC1918, loopback, CGNAT, NAT64, and cloud metadata (<code>169.254.169.254</code>), pinning HTTP &amp; TLS sockets directly to the validated IP, and allowing only canonical same-root HTTPS redirects.</li>
             <li><strong>Zero-Leak SaaS OPSEC &amp; Capability URLs:</strong> Cross-tenant feeds (<code>/api/scans</code>, <code>/api/history</code>), local CLI reports (<code>/api/reports</code>), and manual KEV sync (<code>/api/cves/sync</code>) are disabled in public SaaS mode. Passive share links use 128-bit unguessable <code>/r/&lt;token&gt;</code> IDs with <code>X-Robots-Tag: noindex, nofollow</code>; Level 2 active audits are never published on <code>/r/</code>.</li>
             <li><strong>Abuse Controls &amp; Hardened Host:</strong> SQLite cross-worker sliding-window rate limits, per-target cooldowns, hourly target caps, <code>.gov/.mil</code> &amp; <code>optout.txt</code> blocklists, Nginx <code>limit_req</code>, SHA-256 CSP, <code>HSTS preload</code>, <code>COOP/CORP</code>, unprivileged <code>scopescan</code> user with <code>ProtectHome=yes</code>, and cgroup limits.</li>
-            <li><strong>Verified Quality Gate:</strong> Zero-dependency stdlib AST guard, strict SHA-256 CSP (zero <code>'unsafe-inline'</code>), zero unsafe DOM sinks or inline styles frontend guard, 32 offline unit/integration tests (QUIC/UDP, TLS byte spans, Dual-Stack drift, 3-Canary SimHash, Singleflight), and 1000-request concurrent TCP stress benchmark.</li>
+            <li><strong>Verified Quality Gate:</strong> Zero-dependency stdlib AST guard, strict SHA-256 CSP (zero <code>'unsafe-inline'</code>), zero unsafe DOM sinks or inline styles frontend guard across <code>index.html</code> + <code>assets/ebpf-*.js</code>, 34 offline unit/integration tests (QUIC/UDP, TLS byte spans, Dual-Stack drift, 3-Canary SimHash, Singleflight, Node.js eBPF Verifier/XDP harness), and 1000-request concurrent TCP stress benchmark.</li>
           </ul>
         </div>
       </div>
@@ -1826,13 +2001,14 @@
               <a class="cve-link" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">m4rba4s/scope-scan ↗</a>
             </div>
             <div class="sx-37">
-              <strong class="sx-40">ASLR &amp; KASLR Interactive Labs</strong>
+              <strong class="sx-40">ASLR, KASLR &amp; eBPF XDP Interactive Labs</strong>
               <div class="sx-39">
-                11 hands-on userland &amp; Linux kernel memory exploitation challenges (format strings, ROP, Spectre v1, eBPF verifier).
+                17 hands-on userland, Linux kernel, and eBPF verifier/XDP challenges (format strings, ROP, Spectre v1, ALU32/64 traps, XDP DDoS filters).
               </div>
               <div class="sx-41">
                 <a class="cve-link" href="/labs/aslr/">Open ASLR Lab</a>
                 <a class="cve-link" href="/labs/kaslr/">Open KASLR Lab</a>
+                <button type="button" class="cve-link cve-link-btn" data-action="open-ebpf-from-contact">Open eBPF &amp; XDP Lab</button>
                 <a class="cve-link" href="https://github.com/m4rba4s/KASLR-advantures" target="_blank" rel="noopener noreferrer">Repos ↗</a>
               </div>
             </div>
@@ -2079,6 +2255,22 @@
       document.getElementById('navGuide').classList.toggle('active', state.activeView === 'guide');
       document.getElementById('navSim').classList.toggle('active', state.activeView === 'sim');
       document.getElementById('navEbpf').classList.toggle('active', state.activeView === 'ebpf');
+      const suiteSc = document.getElementById('suiteScopeScan');
+      const suiteEb = document.getElementById('suiteEbpf');
+      if (suiteSc && suiteEb) {
+        const isEbpf = state.activeView === 'ebpf';
+        suiteSc.classList.toggle('active', !isEbpf);
+        suiteSc.textContent = isEbpf ? 'ScopeScan Engine' : '• ScopeScan Engine';
+        suiteEb.classList.toggle('ebpf-active', isEbpf);
+        suiteEb.textContent = isEbpf ? '• eBPF & XDP Lab' : 'eBPF & XDP Lab';
+      }
+      if (window.history && window.history.replaceState) {
+        if (state.activeView === 'ebpf' && window.location.hash !== '#ebpf') {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search + '#ebpf');
+        } else if (state.activeView !== 'ebpf' && window.location.hash === '#ebpf') {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+      }
       if (state.activeView === 'verify') {
         const inp = document.getElementById('verifyDomainInput');
         if (!inp.value && state.domain) inp.value = state.domain;
@@ -4033,6 +4225,7 @@
       else if (action === 'open-labs-modal') openLabsModal();
       else if (action === 'close-labs-modal') closeLabsModal();
       else if (action === 'open-ebpf-lab') { closeLabsModal(); setView('ebpf'); }
+      else if (action === 'open-ebpf-from-contact') { closeContactModal(); setView('ebpf'); }
       else if (action === 'audit-self-portal') {
         closeArchModal();
         setView('audit');
