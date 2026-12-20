@@ -112,6 +112,8 @@ class ScopeScanWSGIApp:
         assets_dir = config.ui_html_path.parent / "assets"
         self._favicon_bytes = (assets_dir / "favicon.svg").read_bytes() if (assets_dir / "favicon.svg").is_file() else b""
         self._og_png_bytes = (assets_dir / "og-card.png").read_bytes() if (assets_dir / "og-card.png").is_file() else b""
+        self._ebpf_engine_bytes = (assets_dir / "ebpf-engine.js").read_bytes() if (assets_dir / "ebpf-engine.js").is_file() else b""
+        self._ebpf_lab_bytes = (assets_dir / "ebpf-lab.js").read_bytes() if (assets_dir / "ebpf-lab.js").is_file() else b""
         self._outbound_sem = threading.BoundedSemaphore(_MAX_CONCURRENT_OUTBOUND_SCANS)
         self._singleflight = Singleflight()
 
@@ -129,7 +131,7 @@ class ScopeScanWSGIApp:
         meta_csp_str = (
             f"default-src 'none'; connect-src 'self'; "
             f"style-src 'sha256-{style_b64}'; "
-            f"script-src 'sha256-{script_b64}'; img-src data: 'self'; "
+            f"script-src 'sha256-{script_b64}' 'self'; img-src data: 'self'; "
             "base-uri 'none'; form-action 'none';"
         )
         http_csp_str = f"{meta_csp_str} frame-ancestors 'none'"
@@ -393,6 +395,30 @@ class ScopeScanWSGIApp:
                 self._og_png_bytes,
                 cache_control="public, max-age=86400",
                 corp="cross-origin",
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path == "/assets/ebpf-engine.js" and self._ebpf_engine_bytes:
+            return self._respond(
+                start_response,
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                self._ebpf_engine_bytes,
+                cache_control="public, max-age=3600",
+                corp="same-origin",
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path == "/assets/ebpf-lab.js" and self._ebpf_lab_bytes:
+            return self._respond(
+                start_response,
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                self._ebpf_lab_bytes,
+                cache_control="public, max-age=3600",
+                corp="same-origin",
                 head_only=head_only,
                 req_id=req_id,
             )

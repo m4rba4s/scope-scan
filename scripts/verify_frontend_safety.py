@@ -21,11 +21,9 @@ FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
-def main() -> int:
-    html_path = ROOT / "index.html"
-    content = html_path.read_text(encoding="utf-8")
+def _scan_file(path: Path) -> list[str]:
+    content = path.read_text(encoding="utf-8")
     errors: list[str] = []
-
     for label, pattern in FORBIDDEN_PATTERNS:
         hits = list(pattern.finditer(content))
         # Ignore comment lines mentioning forbidden identifiers
@@ -41,14 +39,30 @@ def main() -> int:
             real_hits.append((content.count("\n", 0, match.start()) + 1, line[:100]))
         if real_hits:
             for lineno, snippet in real_hits[:5]:
-                errors.append(f"{label} at L{lineno}: {snippet}")
+                errors.append(f"{path.name}: {label} at L{lineno}: {snippet}")
+    return errors
+
+
+def main() -> int:
+    targets = [
+        ROOT / "index.html",
+        ROOT / "assets" / "ebpf-engine.js",
+        ROOT / "assets" / "ebpf-lab.js",
+    ]
+    errors: list[str] = []
+    for target in targets:
+        if not target.is_file():
+            errors.append(f"Missing expected frontend file: {target}")
+            continue
+        errors.extend(_scan_file(target))
 
     if errors:
         for err in errors:
             sys.stderr.write(f"[frontend-safety] FAIL: {err}\n")
         return 1
 
-    print(f"OK: {html_path.name} passed zero-innerHTML / zero-inline-style / zero-eval checks.")
+    names = ", ".join(p.name for p in targets)
+    print(f"OK: {names} passed zero-innerHTML / zero-inline-style / zero-eval checks.")
     return 0
 
 

@@ -28,10 +28,11 @@ A production-hardened **Purple Team Perimeter Grader, Raw TLS/HTTP2/TCP Wire Ins
    - **4. Red Playbook:** Adaptive 6-phase PTES/WSTG snippets + persistent operator notes + Markdown export.
    - **5. Junior Red Guide & 6. Simulator [DEMO]:** Step-by-step authorized walkthrough and an explicitly isolated client presentation sandbox.
 
-4. **Integrated Low-Level Security Labs:**
+4. **Integrated Low-Level Security Labs (`17` Total Missions):**
    - **[ASLR Bypass Simulator](https://github.com/m4rba4s/ASLR-bypass-simulation)** (`/labs/aslr/`) — 5 userland BigInt virtual address exploitation challenges (`%n$p`, partial overwrite, heap spray, GOT+ROP).
    - **[Kernel Hunter: KASLR Adventures](https://github.com/m4rba4s/KASLR-advantures)** (`/labs/kaslr/`) — 6 Linux kernel KASLR bypass & mitigation challenges (`kallsyms`, `dmesg`, Prefetch timing, Spectre v1, eBPF verifier).
-   - Live same-origin progress sync shown directly inside the ScopeScan portal.
+   - **eBPF Verifier & XDP Lab** (`Tab 7` / `#ebpf`, `/assets/ebpf-engine.js`, `/assets/ebpf-lab.js`) — 6 in-browser BigInt abstract-interpretation missions covering `R0`–`R10` ABI discipline, `data`/`data_end` packet proofs, signed vs unsigned bounds, the **ALU32/ALU64 sub-register trap**, helper-call clobbering + `PTR_TO_MAP_VALUE_OR_NULL` null checks, and a verified L2/L3/L4 XDP DNS/NTP amplification filter tested against live byte-array packets.
+   - Live same-origin progress sync (`Labs • X/17`) shown directly inside the ScopeScan portal.
 
 ## Hardening Highlights
 - Strict SHA-256 hash-locked `script-src` & `style-src` CSP (**zero `'unsafe-inline'`, zero `style-src-attr`, zero `innerHTML`, zero inline `style=`**), decompression bomb guard (`zlib` 512 KiB cap), `sanitize_evidence()`, in-memory Singleflight coalescing, bounded thread-pool HTTP server (`503` shedding), `HSTS preload`, `X-Frame-Options: DENY`, `COOP/CORP`, RFC 9116 `/.well-known/security.txt`, `/abuse` opt-out policy, `.gov`/`.mil` & `optout.txt` blocklists.

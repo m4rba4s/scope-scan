@@ -63,6 +63,8 @@ class FrontendIntegrityTests(unittest.TestCase):
     def test_english_only_no_cyrillic_and_no_legacy_domain(self) -> None:
         files = [
             REPO_DIR / "index.html",
+            REPO_DIR / "assets" / "ebpf-engine.js",
+            REPO_DIR / "assets" / "ebpf-lab.js",
             REPO_DIR / "server.py",
             REPO_DIR / "README.md",
             REPO_DIR / "deploy" / "DEPLOY_VPS_CLOUDFLARE.md",
@@ -117,6 +119,11 @@ class FrontendIntegrityTests(unittest.TestCase):
             "/labs/aslr/",
             "/labs/kaslr/",
             "open-labs-modal",
+            "viewEbpf",
+            "navEbpf",
+            "ebpfLabRoot",
+            "/assets/ebpf-engine.js",
+            "/assets/ebpf-lab.js",
         ):
             self.assertIn(marker, html)
 
@@ -150,6 +157,68 @@ class FrontendIntegrityTests(unittest.TestCase):
         assert match is not None
         res = subprocess.run([node, "--check"], input=match.group(1), text=True, capture_output=True, check=False)
         self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_ebpf_js_syntax_and_engine_missions(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        engine_path = REPO_DIR / "assets" / "ebpf-engine.js"
+        lab_path = REPO_DIR / "assets" / "ebpf-lab.js"
+        for js_file in (engine_path, lab_path):
+            chk = subprocess.run([node, "--check", str(js_file)], text=True, capture_output=True, check=False)
+            self.assertEqual(chk.returncode, 0, f"{js_file.name}: {chk.stderr}")
+
+        driver = r"""
+const assert = require('node:assert/strict');
+const e = require(process.argv[1]);
+
+assert.equal(e.EBPF_MISSIONS.length, 6, 'Expected 6 eBPF missions');
+
+for (const m of e.EBPF_MISSIONS) {
+  const sv = e.verifyProgram(m.starterCode);
+  assert.equal(sv.ok, false, `${m.code} starter must fail verifier`);
+  assert.ok(sv.error && sv.error.length > 5, `${m.code} starter must return diagnostic`);
+  if (m.expectedRejectPattern) {
+    assert.match(sv.error, new RegExp(m.expectedRejectPattern, 'i'), `${m.code} unexpected error: ${sv.error}`);
+  }
+  const rv = e.verifyProgram(m.solutionCode);
+  assert.equal(rv.ok, true, `${m.code} solution must verify OK: ${rv.error}`);
+  const rx = e.runXdpProgram(m.solutionCode, m.packets, m.mapStore);
+  assert.equal(rx.allPassed, true, `${m.code} solution failed XDP packets: ${JSON.stringify(rx.results)}`);
+}
+
+// Back-edge infinite loop must be rejected cleanly
+const loopRes = e.verifyProgram('mov r0, 0\nloop:\nadd r0, 1\nja loop\nexit');
+assert.equal(loopRes.ok, false);
+assert.match(loopRes.error, /back-edge|loop/i);
+
+// R10 read-only & uninitialized R0 exit must be rejected
+const r10Res = e.verifyProgram('mov r10, 0\nexit');
+assert.equal(r10Res.ok, false);
+assert.match(r10Res.error, /read-only/i);
+const r0Res = e.verifyProgram('exit');
+assert.equal(r0Res.ok, false);
+assert.match(r0Res.error, /!read_ok/i);
+
+// Caller-saved R2 clobber after bpf_map_lookup_elem
+const clobberRes = e.verifyProgram(
+  'ldxw r2, [r1 + 0]\nldxw r3, [r1 + 4]\nmov r4, r2\nadd r4, 14\njgt r4, r3, drop\n' +
+  'stxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\n' +
+  'jeq r0, 0, drop\nldxh r5, [r2 + 12]\nmov r0, 2\nexit\ndrop:\nmov r0, 1\nexit'
+);
+assert.equal(clobberRes.ok, false);
+assert.match(clobberRes.error, /!read_ok/i);
+
+// Oversized & malformed inputs fail closed
+const bigSrc = Array.from({ length: 300 }, () => 'mov r0, 2').join('\n');
+assert.equal(e.assembleProgram(bigSrc).ok, false);
+assert.equal(e.assembleProgram('bogus_op r0, 1').ok, false);
+assert.equal(e.verifyProgram('mov r0, 2\nexit').ok, true);
+console.log('EBPF_OK');
+"""
+        run = subprocess.run([node, "-e", driver, str(engine_path)], text=True, capture_output=True, check=False)
+        self.assertEqual(run.returncode, 0, f"{run.stdout}\n{run.stderr}")
+        self.assertIn("EBPF_OK", run.stdout)
 
 
 class SecurityAndEngineTests(unittest.TestCase):
@@ -1720,6 +1789,21 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertNotIn("innerHTML", html)
         self.assertNotIn("outerHTML", html)
         self.assertNotIn("insertAdjacentHTML", html)
+
+    def test_ebpf_static_assets_and_csp(self) -> None:
+        st_root, hdrs_root, _ = _wsgi_call(self.app, "GET", "/")
+        self.assertEqual(st_root, 200)
+        csp = hdrs_root.get("content-security-policy", "")
+        self.assertIn("script-src 'sha256-", csp)
+        self.assertIn("'self'", csp)
+        self.assertNotIn("'unsafe-inline'", csp)
+        for asset in ("/assets/ebpf-engine.js", "/assets/ebpf-lab.js"):
+            st, hdrs, body = _wsgi_call(self.app, "GET", asset)
+            self.assertEqual(st, 200, asset)
+            self.assertEqual(hdrs.get("content-type"), "application/javascript; charset=utf-8")
+            self.assertEqual(hdrs.get("x-content-type-options"), "nosniff")
+            self.assertEqual(hdrs.get("cross-origin-resource-policy"), "same-origin")
+            self.assertGreater(len(body), 1000)
 
 
 if __name__ == "__main__":
