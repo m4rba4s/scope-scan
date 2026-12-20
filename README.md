@@ -25,7 +25,7 @@ A production-hardened **Purple Team Perimeter Grader, Raw TLS/HTTP2/TCP Wire Ins
 
 3. **Purple & CVE Hub, Red Playbook, Junior Guide & Isolated Client Simulator:**
    - **3. Purple & CVE Hub:** CISA KEV JSON feed + curated web-stack rules cached in local SQLite WAL (auto-synced daily via systemd timer with graceful cached fallback if CISA is unreachable; manual `POST /api/cves/sync` locked to `--mode local`) + Sigma YAML / Suricata / Cloudflare WAF / ModSecurity / SOC Log Hunting generator + MITRE ATT&CK matrix.
-   - **4. Red Playbook:** Adaptive 6-phase PTES/WSTG snippets + persistent operator notes + Markdown export.
+   - **4. Red Ops & Playbook (`assets/red-ops.js`):** Target-correlated **Attack-Path Synthesizer** (also previewed directly inside Tab 1 `Live Audit`), 10-phase checkable PTES/WSTG/API/Cloud playbook with OPSEC noise ratings + Blue/SOC detection mirrors + CLI/Scanner toggles, and an **offline client-side Toolkit** (`JWT Inspector`, `CSP Bypass Analyzer`, `SSRF Filter Matrix`, `Finding Builder .md`).
    - **5. Junior Red Guide & 6. Simulator [DEMO]:** Step-by-step authorized walkthrough and an explicitly isolated client presentation sandbox.
 
 4. **Integrated Low-Level Security Labs (`17` Total Missions):**

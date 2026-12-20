@@ -114,6 +114,7 @@ class ScopeScanWSGIApp:
         self._og_png_bytes = (assets_dir / "og-card.png").read_bytes() if (assets_dir / "og-card.png").is_file() else b""
         self._ebpf_engine_bytes = (assets_dir / "ebpf-engine.js").read_bytes() if (assets_dir / "ebpf-engine.js").is_file() else b""
         self._ebpf_lab_bytes = (assets_dir / "ebpf-lab.js").read_bytes() if (assets_dir / "ebpf-lab.js").is_file() else b""
+        self._red_ops_bytes = (assets_dir / "red-ops.js").read_bytes() if (assets_dir / "red-ops.js").is_file() else b""
         self._outbound_sem = threading.BoundedSemaphore(_MAX_CONCURRENT_OUTBOUND_SCANS)
         self._singleflight = Singleflight()
 
@@ -417,6 +418,18 @@ class ScopeScanWSGIApp:
                 "200 OK",
                 "application/javascript; charset=utf-8",
                 self._ebpf_lab_bytes,
+                cache_control="public, max-age=3600",
+                corp="same-origin",
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path == "/assets/red-ops.js" and self._red_ops_bytes:
+            return self._respond(
+                start_response,
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                self._red_ops_bytes,
                 cache_control="public, max-age=3600",
                 corp="same-origin",
                 head_only=head_only,

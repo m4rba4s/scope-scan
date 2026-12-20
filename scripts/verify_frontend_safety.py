@@ -48,6 +48,7 @@ def main() -> int:
         ROOT / "index.html",
         ROOT / "assets" / "ebpf-engine.js",
         ROOT / "assets" / "ebpf-lab.js",
+        ROOT / "assets" / "red-ops.js",
     ]
     errors: list[str] = []
     for target in targets:

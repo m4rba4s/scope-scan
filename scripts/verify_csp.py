@@ -45,7 +45,7 @@ def main() -> int:
         if _DANGEROUS_JS_RE.search(script):
             errors.append("Found forbidden eval() or Function() call in inline script")
 
-    for js_name in ("ebpf-engine.js", "ebpf-lab.js"):
+    for js_name in ("ebpf-engine.js", "ebpf-lab.js", "red-ops.js"):
         js_path = ROOT / "assets" / js_name
         if js_path.is_file():
             js_src = js_path.read_text(encoding="utf-8")

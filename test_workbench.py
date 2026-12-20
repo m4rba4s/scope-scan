@@ -65,6 +65,7 @@ class FrontendIntegrityTests(unittest.TestCase):
             REPO_DIR / "index.html",
             REPO_DIR / "assets" / "ebpf-engine.js",
             REPO_DIR / "assets" / "ebpf-lab.js",
+            REPO_DIR / "assets" / "red-ops.js",
             REPO_DIR / "server.py",
             REPO_DIR / "README.md",
             REPO_DIR / "deploy" / "DEPLOY_VPS_CLOUDFLARE.md",
@@ -127,6 +128,7 @@ class FrontendIntegrityTests(unittest.TestCase):
             "open-ebpf-from-contact",
             "/assets/ebpf-engine.js",
             "/assets/ebpf-lab.js",
+            "/assets/red-ops.js",
         ):
             self.assertIn(marker, html)
         self.assertNotIn("11 hands-on", html)
@@ -238,6 +240,90 @@ console.log('EBPF_OK');
         run = subprocess.run([node, "-e", driver, str(engine_path)], text=True, capture_output=True, check=False)
         self.assertEqual(run.returncode, 0, f"{run.stdout}\n{run.stderr}")
         self.assertIn("EBPF_OK", run.stdout)
+
+    def test_red_ops_js_syntax_and_analyzers(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        ro_path = REPO_DIR / "assets" / "red-ops.js"
+        chk = subprocess.run([node, "--check", str(ro_path)], text=True, capture_output=True, check=False)
+        self.assertEqual(chk.returncode, 0, f"{ro_path.name}: {chk.stderr}")
+
+        driver = r"""
+const assert = require('node:assert/strict');
+const ro = require(process.argv[1]);
+
+const sampleScan = {
+  target: 'target.example',
+  root_domain: 'target.example',
+  grade: 'D',
+  security_score: 42,
+  server: 'nginx/1.24.0',
+  cdn_detected: '',
+  https_ok: true,
+  missing_headers: ['content-security-policy', 'x-frame-options', 'strict-transport-security'],
+  checks: [{ id: 'robots', title: 'Sensitive Paths in robots.txt', status: 'warn', evidence: '/admin/ disclosed' }],
+  details: {
+    headers: { response_headers: {}, weak_cookies: ['sessionid'] },
+    dns: { spf: [], dmarc: [], caa: [] },
+    tls: { reachable: true, protocol: 'TLSv1.2', days_left: 40 },
+    wire: {
+      dual_stack: { status: 'drift', ipv4: '203.0.113.10', ipv6: '2001:db8::10', drifts: ['missing cf-ray on IPv6'] },
+      http2: { ok: true, max_concurrent_streams: 512, rapid_reset_posture: 'elevated' },
+      tls_wire: { downgrade_sentinel: 'none' },
+    },
+  },
+  cve_intel: { matches: [{ cve_id: 'CVE-2023-44487', relevance_score: 80, is_kev: true }] },
+};
+
+const paths = ro.synthesizeAttackPaths(sampleScan, 'target.example');
+assert.ok(paths.length >= 5, `Expected >=5 correlated paths, got ${paths.length}`);
+for (const p of paths) {
+  assert.ok(p.mitre && p.cwe && p.blueFootprint && p.validationCmd && p.confirmSignal);
+}
+
+// Baseline mode when no scan loaded
+const baseline = ro.synthesizeAttackPaths(null, 'demo.example');
+assert.ok(baseline.length >= 3 && baseline[0].baseline === true);
+
+// JWT offline analyzer
+const badJwt = 'eyJhbGciOiJub25lIiwidHlwIjoiSldUIiwia2lkIjoiZGVmYXVsdCIsImprdSI6Imh0dHBzOi8vZXZpbC5leGFtcGxlL2p3a3MuanNvbiJ9.eyJzdWIiOiJhZG1pbiIsInJvbGUiOiJhZG1pbiJ9.';
+const jwtRes = ro.analyzeJwtOffline(badJwt);
+assert.equal(jwtRes.ok, true);
+assert.ok(jwtRes.findings.some(f => /alg: none/i.test(f.title)));
+assert.ok(jwtRes.findings.some(f => /kid/i.test(f.title)));
+assert.ok(jwtRes.findings.some(f => /jku/i.test(f.title)));
+assert.ok(jwtRes.findings.some(f => /exp/i.test(f.title)));
+assert.equal(ro.analyzeJwtOffline('not-a-jwt').ok, false);
+
+// CSP bypass analyzer
+const weakCsp = ro.analyzeCspRed("default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' * https://cdnjs.cloudflare.com");
+assert.equal(weakCsp.ok, true);
+assert.equal(weakCsp.posture, 'WEAK');
+assert.ok(weakCsp.highCount >= 3);
+assert.ok(weakCsp.findings.some(f => /cdnjs\.cloudflare\.com/i.test(f.title)));
+
+const strictCsp = ro.analyzeCspRed("default-src 'none'; script-src 'sha256-abc123=' 'self'; base-uri 'none'; frame-ancestors 'none'");
+assert.equal(strictCsp.ok, true);
+assert.equal(strictCsp.highCount, 0);
+assert.equal(strictCsp.posture, 'HARDENED');
+
+// SSRF encoding matrix
+const ssrf = ro.buildSsrfEncodingMatrix('169.254.169.254');
+assert.equal(ssrf.ok, true);
+assert.ok(ssrf.rows.some(r => r.value.includes('2852039166')));
+assert.ok(ssrf.rows.some(r => r.value.includes('0xa9fea9fe')));
+assert.ok(ssrf.rows.some(r => r.value.includes('[::ffff:169.254.169.254]')));
+assert.equal(ro.buildSsrfEncodingMatrix('999.1.1.1').ok, false);
+
+// Finding markdown builder
+const md = ro.formatFindingMarkdown(paths[0]);
+assert.ok(md.includes('### [') && md.includes('Blue Team / Detection Footprint'));
+console.log('RED_OPS_OK');
+"""
+        run = subprocess.run([node, "-e", driver, str(ro_path)], text=True, capture_output=True, check=False)
+        self.assertEqual(run.returncode, 0, f"{run.stdout}\n{run.stderr}")
+        self.assertIn("RED_OPS_OK", run.stdout)
 
 
 class SecurityAndEngineTests(unittest.TestCase):
@@ -1816,7 +1902,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertIn("script-src 'sha256-", csp)
         self.assertIn("'self'", csp)
         self.assertNotIn("'unsafe-inline'", csp)
-        for asset in ("/assets/ebpf-engine.js", "/assets/ebpf-lab.js"):
+        for asset in ("/assets/ebpf-engine.js", "/assets/ebpf-lab.js", "/assets/red-ops.js"):
             st, hdrs, body = _wsgi_call(self.app, "GET", asset)
             self.assertEqual(st, 200, asset)
             self.assertEqual(hdrs.get("content-type"), "application/javascript; charset=utf-8")
