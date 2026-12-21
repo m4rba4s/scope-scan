@@ -952,8 +952,12 @@
     .wire-subgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
     @media (max-width: 780px) { .wire-subgrid { grid-template-columns: 1fr; } }
     .wire-subbox { background: #070b12; border: 1px solid var(--border-soft); border-radius: 9px; padding: 9px 11px; }
-    .sess-expand-btn { background: transparent; border: 0; color: var(--text); font-family: var(--mono); font-weight: 700; cursor: pointer; padding: 2px 4px; text-align: left; }
+    .sess-expand-btn { background: transparent; border: 0; color: var(--text); font-family: var(--mono); font-weight: 700; cursor: pointer; padding: 2px 4px; text-align: left; white-space: nowrap; }
     .sess-expand-btn:hover { color: #7dd3fc; }
+    .sess-dom-wrap { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; max-width: 100%; }
+    .sess-runs-pill { display: inline-flex; align-items: center; white-space: nowrap; flex-shrink: 0; font-family: var(--mono); font-size: 0.60rem; font-weight: 700; line-height: 1; padding: 2px 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.12); border: 1px solid rgba(148, 163, 184, 0.28); color: var(--muted); letter-spacing: 0.02em; }
+    .sess-score-wrap { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .sess-act-wrap { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
     .sess-child-row { background: rgba(7, 11, 18, 0.65); }
     .sess-child-row td:first-child { padding-left: 22px; color: var(--muted); }
     .diff-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -3414,19 +3418,28 @@
           const expanded = Boolean(state.expandedSessionDomains[dom]);
           const trendDelta = runs.length > 1 ? (Number(latest.security_score || 0) - Number(oldest.security_score || 0)) : null;
           const scoreCell = el('td', { class: 'u-mono-td' },
-            document.createTextNode(runs.length > 1 ? `${oldest.security_score} → ${latest.security_score} ` : `${latest.security_score}/100 `),
-            trendDelta !== null
-              ? el('span', { class: `badge ${trendDelta > 0 ? 'green' : trendDelta < 0 ? 'red' : 'muted'}`, text: trendDelta > 0 ? `+${trendDelta}` : String(trendDelta) })
-              : null
+            el('span', { class: 'sess-score-wrap' },
+              document.createTextNode(runs.length > 1 ? `${oldest.security_score} → ${latest.security_score}` : `${latest.security_score}/100`),
+              trendDelta !== null
+                ? el('span', { class: `badge ${trendDelta > 0 ? 'green' : trendDelta < 0 ? 'red' : 'muted'}`, text: trendDelta > 0 ? `+${trendDelta}` : String(trendDelta) })
+                : null
+            )
           );
-          const actCell = el('td', { class: 'u-row' },
-            el('button', { class: 'btn sm', dataset: { action: 'open-scan-id', arg: latest.scan_id }, text: 'Load' }),
-            prev ? el('button', { class: 'btn sm', dataset: { action: 'open-diff', arg: `${prev.scan_id}..${latest.scan_id}` }, text: 'Diff' }) : null
+          const actCell = el('td', {},
+            el('div', { class: 'sess-act-wrap' },
+              el('button', { class: 'btn sm', dataset: { action: 'open-scan-id', arg: latest.scan_id }, text: 'Load' }),
+              prev ? el('button', { class: 'btn sm', dataset: { action: 'open-diff', arg: `${prev.scan_id}..${latest.scan_id}` }, text: 'Diff' }) : null
+            )
           );
           const domBtn = runs.length > 1
             ? el('button', { type: 'button', class: 'sess-expand-btn', dataset: { action: 'toggle-sess-group', arg: dom }, text: `${expanded ? '▾' : '▸'} ${dom}` })
             : el('span', { class: 'u-mono-td-b', text: dom });
-          const domTd = el('td', {}, domBtn, runs.length > 1 ? el('span', { class: 'badge muted u-ml-auto', text: `${runs.length} runs` }) : null);
+          const domTd = el('td', {},
+            el('span', { class: 'sess-dom-wrap' },
+              domBtn,
+              runs.length > 1 ? el('span', { class: 'sess-runs-pill', title: `${runs.length} runs`, text: `${runs.length}×` }) : null
+            )
+          );
           tbody.appendChild(el('tr', {},
             domTd,
             el('td', {}, el('span', { class: `badge ${latest.security_score >= 85 ? 'green' : latest.security_score >= 55 ? 'amber' : 'red'}`, text: latest.grade })),
