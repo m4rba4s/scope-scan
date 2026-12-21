@@ -1656,6 +1656,48 @@
     .red-prog-wrap { margin-bottom: 8px; }
     .red-check-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .red-card-done { border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.04); }
+    .red-intel-banner {
+      background: linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(30, 12, 24, 0.62));
+      border: 1px solid rgba(239, 68, 68, 0.32);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+    .red-chain-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .red-chain-hop {
+      font-family: var(--mono);
+      font-size: 0.69rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: #070b12;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #bae6fd;
+    }
+    .red-chain-arrow { color: #64748b; font-family: var(--mono); font-size: 0.75rem; }
+    .red-shell-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .red-cvss-score {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 9px 11px;
+      border-radius: 9px;
+      background: #05080f;
+      border: 1px solid var(--border);
+    }
+    .red-cvss-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    @media (max-width: 780px) { .red-cvss-grid { grid-template-columns: 1fr; } }
+    .red-cvss-row {
+      background: #05080f;
+      border: 1px solid var(--border-soft);
+      border-radius: 8px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
   </style>
   <script src="/assets/red-ops.js" defer></script>
 </head>
@@ -3888,8 +3930,9 @@
 
     function buildAdaptiveRedPlaybook() {
       const s = state.currentScan || {};
-      const d = s.target || state.domain;
-      const rootDom = s.root_domain || (d.split('.').length >= 2 ? d.split('.').slice(-2).join('.') : d);
+      const rawDomain = s.target || state.domain;
+      const d = (s.details && s.details.headers && s.details.headers.final_host) || rawDomain;
+      const rootDom = s.root_domain || (rawDomain.split('.').length >= 2 ? rawDomain.split('.').slice(-2).join('.') : rawDomain);
       const server = s.server || 'nginx (run Live Audit to fingerprint)';
       const scheme = s.https_ok === false ? 'http' : 'https';
       const addrs = (s.addresses || []).join(', ') || 'resolve in scope';
@@ -3935,7 +3978,7 @@
           title: '4. Auth, Session Cookies, JWT & CORS Boundaries',
           note: 'Validate session cookie flags (Secure, HttpOnly, SameSite, __Host-), CORS reflection, and protected route access control.',
           steps: ['Send untrusted Origin header to detect wildcard or reflected Access-Control-Allow-Origin.', 'Inspect Set-Cookie flags on login and session refresh endpoints.', 'Verify admin routes reject unauthenticated or forged tokens with 401/403.'],
-          snippet: `# Passive CORS reflection & Set-Cookie inspection\ncurl -sI -H "Origin: https://untrusted-audit.example" "${scheme}://${d}/" | grep -iE 'access-control|set-cookie|vary'\nfor m in GET HEAD OPTIONS TRACE; do\n  printf "%-8s -> %s\\n" "$m" "$(curl -s -o /dev/null -w '%{http_code}' -X $m '${scheme}://${d}/admin/')"\ndone`,
+          snippet: `# Passive CORS reflection & Set-Cookie inspection (follows canonical redirects)\ncurl -sIL --max-redirs 5 -H "Origin: https://untrusted-audit.example" "${scheme}://${d}/" | grep -iE 'http/|access-control|set-cookie|vary'\nfor m in GET HEAD OPTIONS TRACE; do\n  printf "%-8s -> %s\\n" "$m" "$(curl -sL -o /dev/null -w '%{http_code}' -X $m '${scheme}://${d}/admin/')"\ndone`,
           check: 'Strict CORS allowlist, HttpOnly+Secure+SameSite cookies, and 401/403 on admin routes.',
           trap: 'Access-Control-Allow-Origin: * without Allow-Credentials on public static assets is NOT a vulnerability.'
         },

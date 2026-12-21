@@ -323,9 +323,91 @@ assert.ok(ssrf.rows.some(r => r.value.includes('0xa9fea9fe')));
 assert.ok(ssrf.rows.some(r => r.value.includes('[::ffff:169.254.169.254]')));
 assert.equal(ro.buildSsrfEncodingMatrix('999.1.1.1').ok, false);
 
-// Finding markdown builder
-const md = ro.formatFindingMarkdown(paths[0]);
-assert.ok(md.includes('### [') && md.includes('Blue Team / Detection Footprint'));
+// Finding markdown builder (with CVSS v3.1 & fish shell dialect)
+const md = ro.formatFindingMarkdown({ ...paths[0], shell: 'fish' });
+assert.ok(md.includes('### [') && md.includes('Blue Team / Detection Footprint') && md.includes('CVSS v3.1') && md.includes('```fish'));
+
+// Architecture fingerprinting & zero-FP correlation on Cloudflare -> Fastly/Varnish -> GitHub Pages
+const multiCdnScan = {
+  target: 'demo.example',
+  root_domain: 'demo.example',
+  grade: 'F',
+  security_score: 32,
+  server: 'cloudflare',
+  cdn_detected: 'cloudflare',
+  https_ok: true,
+  missing_headers: ['strict-transport-security', 'content-security-policy', 'x-frame-options'],
+  checks: [
+    { id: 'cors-permissive', title: 'Permissive CORS Policy', status: 'warn', evidence: "Access-Control-Allow-Origin returned '*'." },
+    { id: 'robots', title: 'Sensitive Paths in robots.txt', status: 'warn', evidence: 'Disallowed sensitive prefixes listed: /api/.' },
+  ],
+  details: {
+    headers: {
+      final_host: 'www.demo.example',
+      final_url: 'https://www.demo.example/',
+      weak_cookies: [],
+      response_headers: {
+        server: 'cloudflare',
+        'cf-ray': 'abc-VIE',
+        'cf-cache-status': 'DYNAMIC',
+        via: '1.1 varnish',
+        'x-cache': 'HIT',
+        age: '205',
+        vary: 'Accept-Encoding',
+        'x-fastly-request-id': 'fbad1234',
+        'x-github-request-id': '234E:1B7FFB',
+        'x-github-edge-region': 'switzerlandnorth',
+        'access-control-allow-origin': '*',
+      },
+    },
+    tls: { reachable: true, protocol: 'TLSv1.3', days_left: 68, sans: ['demo.example', 'trust.demo.example', '*.trust.demo.example'] },
+    dns: { spf: ['v=spf1 -all'], dmarc: ['v=DMARC1; p=reject'], caa: [] },
+    hygiene: { interesting_disallow: ['/api/'] },
+    wire: { dual_stack: { status: 'ipv6-egress-unavailable', dns_dual_stack: true }, http2: { ok: true, max_concurrent_streams: 256 }, tls_wire: { ok: true, ja4s: 't1302h2_1302_234ea6891581' } },
+  },
+  cve_intel: { matches: [] },
+};
+const arch = ro.fingerprintTargetArchitecture(multiCdnScan, 'demo.example');
+assert.equal(arch.canonicalHost, 'www.demo.example');
+assert.equal(arch.isMultiCdn, true);
+assert.equal(arch.isManagedStaticOrigin, true);
+assert.equal(arch.isNginxFamily, false);
+assert.ok(arch.extraSubdomains.includes('trust.demo.example'));
+assert.ok(arch.wildcardSans.includes('*.trust.demo.example'));
+assert.ok(arch.robotsPaths.includes('/api/'));
+
+const mcPaths = ro.synthesizeAttackPaths(multiCdnScan, 'demo.example');
+assert.ok(!mcPaths.some(p => p.id === 'edge-alias-dotfiles'), 'Must NOT emit Nginx off-by-slash FP on GitHub Pages');
+assert.ok(mcPaths.some(p => p.id === 'multi-cdn-cache-desync'), 'Must detect Multi-CDN / Varnish split-cache posture');
+assert.ok(mcPaths.some(p => p.id === 'san-subdomain-hygiene' && p.validationCmd.includes('trust.demo.example')));
+assert.ok(mcPaths.some(p => p.id === 'robots-route-triage' && p.validationCmd.includes('www.demo.example')));
+const corsPath = mcPaths.find(p => p.id === 'session-cors-boundary');
+assert.ok(corsPath && corsPath.severity === 'LOW' && corsPath.validationCmd.includes('www.demo.example'));
+
+// Fish shell transpiler validation
+const bashSample = 'cb="audit-$(date +%s)"\nfor p in "/a" "/b"; do\n  code=$(curl -s "https://www.demo.example$p?cb=${cb}a")\n  [ -n "$code" ] && echo "$code"\ndone';
+const fishOut = ro.transpileToFish(bashSample);
+assert.ok(fishOut.includes('set cb "audit-"(date +%s)'), fishOut);
+assert.ok(fishOut.includes('set code (curl -s "https://www.demo.example$p?cb={$cb}a")'), fishOut);
+assert.ok(fishOut.includes('test -n "$code"; and echo "$code"'), fishOut);
+assert.ok(fishOut.includes('\nend'), fishOut);
+assert.ok(!fishOut.includes('; do') && !fishOut.includes('$('), fishOut);
+
+// CVSS v3.1 reference vectors
+const cCrit = ro.computeCvss31({ AV: 'N', AC: 'L', PR: 'N', UI: 'N', S: 'U', C: 'H', I: 'H', A: 'H' });
+assert.equal(cCrit.score, 9.8);
+assert.equal(cCrit.rating, 'CRITICAL');
+const cMed = ro.computeCvss31({ AV: 'N', AC: 'L', PR: 'N', UI: 'R', S: 'C', C: 'L', I: 'L', A: 'N' });
+assert.equal(cMed.score, 6.1);
+assert.equal(cMed.rating, 'MEDIUM');
+const cNone = ro.computeCvss31({ AV: 'N', AC: 'L', PR: 'N', UI: 'N', S: 'U', C: 'N', I: 'N', A: 'N' });
+assert.equal(cNone.score, 0.0);
+
+// HTTP header & cache analyzer
+const hdrRes = ro.analyzeHttpHeadersRed(multiCdnScan.details.headers.response_headers);
+assert.equal(hdrRes.ok, true);
+assert.ok(hdrRes.platforms.length >= 3);
+assert.ok(hdrRes.findings.some(f => /Split Cache Posture/i.test(f.title)));
 console.log('RED_OPS_OK');
 """
         run = subprocess.run([node, "-e", driver, str(ro_path)], text=True, capture_output=True, check=False)
