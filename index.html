@@ -1733,7 +1733,7 @@
           <h1>
             <span>ScopeScan Engine</span>
             <span class="badge green" id="hdrModeBadge">LIVE ENGINE</span>
-            <span class="badge muted" id="hdrStatsBadge">v3.2</span>
+            <span class="badge muted" id="hdrStatsBadge">v3.3</span>
           </h1>
           <div class="sub">Real-Time Web Perimeter Telemetry, Verified Config Audit &amp; Hardening Engine</div>
         </div>
@@ -2124,7 +2124,23 @@
             <li><strong>Zero-Leak SaaS OPSEC &amp; Capability URLs:</strong> Cross-tenant feeds (<code>/api/scans</code>, <code>/api/history</code>), local CLI reports (<code>/api/reports</code>), and manual KEV sync (<code>/api/cves/sync</code>) are disabled in public SaaS mode. Passive share links use 128-bit unguessable <code>/r/&lt;token&gt;</code> IDs with <code>X-Robots-Tag: noindex, nofollow</code>; Level 2 active audits are never published on <code>/r/</code>.</li>
             <li><strong>Abuse Controls &amp; Hardened Host:</strong> SQLite cross-worker sliding-window rate limits, per-target cooldowns, hourly target caps, <code>.gov/.mil</code> &amp; <code>optout.txt</code> blocklists, Nginx <code>limit_req</code>, SHA-256 CSP, <code>HSTS preload</code>, <code>COOP/CORP</code>, unprivileged <code>scopescan</code> user with <code>ProtectHome=yes</code>, and cgroup limits.</li>
             <li><strong>Hardened Multi-Feed Intel &amp; Dossier Sanitization:</strong> Daily <code>scopescan-cve-sync.timer</code> (<code>systemd-analyze security 1.2 OK</code>) merges CISA KEV, FIRST EPSS, and NVD API 2.0 strictly over host-allowlisted HTTPS with bounded gzip decompression and sanity thresholds. Dossier query parameters enforce strict hostname/character validation to prevent reflected shell/Markdown injection; zero PoC code is ever fetched or executed.</li>
-            <li><strong>Verified Quality Gate:</strong> Zero-dependency stdlib AST guard, strict SHA-256 CSP (zero <code>'unsafe-inline'</code>), zero unsafe DOM sinks or inline styles frontend guard across all frontend bundles, 45+ offline unit/integration tests (QUIC/UDP, TLS byte spans, Dual-Stack drift, 3-Canary SimHash, Singleflight, multi-feed KEV/EPSS/NVD &amp; dossier security, Node.js Red Ops + eBPF harnesses), and 1000-request concurrent TCP stress benchmark.</li>
+            <li><strong>Verified Quality Gate:</strong> Zero-dependency stdlib AST guard, strict SHA-256 CSP (zero <code>'unsafe-inline'</code>), zero unsafe DOM sinks or inline styles frontend guard across all frontend bundles, 43 offline unit/integration tests (QUIC/UDP, TLS byte spans, Dual-Stack drift, 3-Canary SimHash, Singleflight, multi-feed KEV/EPSS/NVD &amp; dossier security, Node.js Red Ops + eBPF harnesses), and 1000-request concurrent TCP stress benchmark.</li>
+          </ul>
+        </div>
+        <div class="dossier-step">
+          <strong>Engineering Decisions (ADR &mdash; Why, Tradeoffs &amp; Known Limits)</strong>
+          <ul class="sx-33">
+            <li><strong>Raw Socket Protocol Dissectors vs Third-Party Libs:</strong> Hand-rolled RFC 8446 TLS <code>ServerHello</code>, RFC 9113 HTTP/2 <code>SETTINGS</code>, RFC 9000 QUIC UDP, and Linux <code>TCP_INFO</code> dissectors run purely on Python stdlib &mdash; eliminating transitive supply-chain CVEs and giving byte-exact span offsets and single-resolve IP pinning. <em>Tradeoff / Limit:</em> Scanner egress on the current Mullvad host is IPv4-only, so IPv6 parity is transparently split into DNS AAAA Advertisement vs L3/L4 Reachability.</li>
+            <li><strong>Metadata-Only Multi-Feed Intel vs Auto-PoC Execution:</strong> Public perimeter scanners that pull and run third-party PoC/YAML payloads create unacceptable RCE and abuse exposure. ScopeScan pairs CISA KEV + FIRST EPSS + NVD API 2.0 metadata with CWE-tailored Sigma/Suricata/WAF rules and read-only white-box audit commands &mdash; zero exploit payloads are ever fetched or executed.</li>
+            <li><strong>Zero-Unsafe-Inline CSP &amp; Pure DOM Rendering:</strong> All HTML/JS bundles forbid unsafe HTML-string DOM sinks, inline handlers, and inline styles, enforced by CI AST/regex gates and SHA-256 CSP hashes, preventing reflected/stored XSS even if upstream feeds or scanned target banners contain hostile strings.</li>
+          </ul>
+        </div>
+        <div class="dossier-step">
+          <strong>Reproducible Benchmarks &amp; Measured Security Metrics</strong>
+          <ul class="sx-33">
+            <li><strong>HTTP Concurrency &amp; Fuzz Gate (<code>python3 stress_test.py</code>):</strong> 24 concurrent TCP workers &times; 1,000 mixed requests on Fedora Linux (Python stdlib bounded WSGI + SQLite WAL) &rarr; <strong>917&ndash;960 RPS</strong>, <code>p50 18.7ms</code>, <code>p95 60.7ms</code>, <code>p99 72.7ms</code>, <code>1000/1000 HTTP 200</code>; rate-limit enforcement <code>30&times;200 / 30&times;429</code>; fuzz matrix <code>60&times;400 / 30&times;404 / 15&times;405 / 15&times;403</code>; <code>PRAGMA integrity_check = ok</code>.</li>
+            <li><strong>Multi-Feed Threat Intel Sync (<code>server.py --sync-cves</code>):</strong> Full CISA KEV + FIRST EPSS (<code>.csv.gz</code> stream) + NVD API 2.0 (<code>?hasKev</code>) enrichment of <strong>1,872 CVEs (100% EPSS &amp; CVSS coverage)</strong> completes in <strong>5.89s</strong> with <strong>146.1 MiB peak RSS</strong> (inside a <code>256 MiB</code> systemd cgroup ceiling).</li>
+            <li><strong>Host Isolation &amp; Test Suite:</strong> <code>systemd-analyze security</code> scores <strong>1.2 OK</strong> (<code>scopescan-cve-sync.service</code>) / <strong>1.4 OK</strong> (<code>scopescan.service</code>); <strong>43/43</strong> offline unit/integration tests pass under <code>-W error::ResourceWarning</code> plus real <code>fish -n</code> transpiler syntax verification.</li>
           </ul>
         </div>
       </div>
@@ -2145,7 +2161,7 @@
         <div>
           <h2 class="sx-24">the 0utspoken &mdash; Security Engineering &amp; Low-Level Systems</h2>
           <div class="sx-25">
-            Purple Team Automation &bull; Linux Kernel &amp; Memory Exploitation Research &bull; Infrastructure Hardening
+            Independent Security &amp; Systems Engineer &bull; Low-Level Defensive Tooling, Network Telemetry &amp; Linux Kernel Research
           </div>
         </div>
         <div class="sx-26">
