@@ -10,9 +10,11 @@
     </linearGradient>
   </defs>
   <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bgGrad)" stroke="url(#edgeGrad)" stroke-width="2.5"/>
-  <rect x="10" y="10" width="44" height="44" rx="10" fill="none" stroke="rgba(56,189,248,0.18)" stroke-width="1"/>
-  <text x="32" y="31" text-anchor="middle" font-family="ui-monospace, Menlo, Consolas, monospace" font-weight="800" font-size="21" letter-spacing="-0.8" fill="#f0f9ff">SC</text>
-  <path d="M17 45.5 L26.5 45.5 L30 39.5 L33.5 50 L37 44.5 L44 44.5" fill="none" stroke="#a5f3fc" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M40.8 41.2 L45.6 44.5 L40.8 47.8" fill="none" stroke="#a5f3fc" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M13 21 L13 15 Q13 13 15 13 L21 13" fill="none" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M43 13 L49 13 Q51 13 51 15 L51 21" fill="none" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M13 43 L13 49 Q13 51 15 51 L21 51" fill="none" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M43 51 L49 51 Q51 51 51 49 L51 43" fill="none" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M15 32 L24 32 L28.5 21.5 L34 42.5 L38 32 L46.5 32" fill="none" stroke="#f0f9ff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M42.5 27.2 L48.5 32 L42.5 36.8" fill="none" stroke="#a5f3fc" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
   <circle cx="50" cy="14" r="3" fill="#22c55e"/>
 </svg>
