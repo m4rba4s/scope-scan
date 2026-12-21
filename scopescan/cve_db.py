@@ -1,30 +1,59 @@
-"""Updatable CVE & CISA KEV Intelligence Engine with pragmatic relevance scoring & Purple dossiers.
+"""Updatable Multi-Feed CVE, CISA KEV, FIRST EPSS & NVD Intelligence Engine.
 
-All matching is strictly passive and advisory-oriented:
-- Disclosed software versions are compared numerically against upstream fixed releases
-  (`version-match`), noting Linux distribution security backports (Ubuntu/Debian/RHEL).
-- Conditional modules (e.g. `ngx_http_mp4_module`), OS-exclusive flaws (e.g. Windows-only
-  PHP-CGI on Ubuntu), and CDN edge mitigations are factored into relevance scoring so
-  Purple Teams see realistic, noise-free priorities.
-- Clicking any CVE opens a full defensive dossier (root-cause mechanics, safe external +
-  internal package verification commands, step-by-step patching & rollback, and tailored
-  Sigma/Suricata/WAF/SOC detection rules).
+All matching and enrichment is strictly passive, defensive, and metadata-only:
+- Curated high-precision web-edge rules live in declarative JSON (`scopescan/data/curated_cves.json`)
+  and are schema-validated on load.
+- External feeds (CISA KEV, FIRST EPSS, NVD API 2.0) are fetched strictly over HTTPS with
+  explicit host allowlists on every redirect hop, bounded gzip decompression (anti-zip-bomb),
+  and sanity checks before atomic SQLite commits.
+- Zero exploit/PoC code is ever downloaded or executed; only verified advisory/reference URLs,
+  non-destructive package/config verification commands, and CWE-tailored Sigma/Suricata/WAF
+  detection rules are produced.
 """
 
 from __future__ import annotations
 
+import gzip
 import http.client
+import io
 import json
+import os
 import re
 import ssl
+import time
 import uuid
+import zlib
+from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
 from .storage import Storage
 
 CISA_KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
-_MAX_KEV_BYTES = 12 * 1024 * 1024
+EPSS_CSV_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
+EPSS_API_URL = "https://api.first.org/data/v1/epss"
+NVD_KEV_API_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+
+ALLOWED_FEED_HOSTS: frozenset[str] = frozenset(
+    {
+        "www.cisa.gov",
+        "cisa.gov",
+        "epss.empiricalsecurity.com",
+        "epss.cyentia.com",
+        "api.first.org",
+        "services.nvd.nist.gov",
+    }
+)
+
+_MAX_KEV_BYTES = 16 * 1024 * 1024
+_MAX_NVD_BYTES = 24 * 1024 * 1024
+_MAX_EPSS_COMPRESSED_BYTES = 12 * 1024 * 1024
+_MAX_EPSS_DECOMPRESSED_BYTES = 64 * 1024 * 1024
+_CURATED_JSON_PATH = Path(__file__).resolve().parent / "data" / "curated_cves.json"
+
+_CVE_ID_RE = re.compile(r"^CVE-\d{4}-\d{4,}$")
+_HOST_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_META_SAFE_RE = re.compile(r"[^A-Za-z0-9._:/() +-]+")
 _VERSION_RE = re.compile(r"([a-zA-Z0-9_.-]+)/(\d+(?:\.\d+){1,3})")
 _NUM_PARTS_RE = re.compile(r"(\d+(?:\.\d+){1,3})")
 _WP_META_RE = re.compile(
@@ -38,470 +67,108 @@ _DRUPAL_META_RE = re.compile(
 
 DISTRO_BACKPORT_OS = frozenset({"ubuntu", "debian", "rhel", "centos", "alpine"})
 
-CVE_CONDITIONS: dict[str, dict[str, Any]] = {
-    "CVE-2023-44487": {
-        "os": None,
-        "module": "http2",
-        "optional_module": False,
-        "cdn_mitigated": True,
-        "prereq": (
-            "Applies if HTTP/2 is enabled on an unpatched edge/origin without L7 RST_STREAM rate limiting "
-            "(server patch level and internal RST_STREAM throttling cannot be verified externally via passive SETTINGS alone)."
-        ),
-        "mechanics": (
-            "HTTP/2 clients open streams via HEADERS frames and immediately cancel them with RST_STREAM "
-            "before the server tracks them against MAX_CONCURRENT_STREAMS, causing asymmetric CPU/request "
-            "amplification on origin workers."
-        ),
-        "verify_internal": "nginx -V 2>&1 | tr ' ' '\\n' | grep -E 'http_v2|version'; nginx -T 2>/dev/null | grep -E 'http2|keepalive_requests'",
-        "log_pattern": "(RST_STREAM|http2_max_concurrent_streams|keepalive|499|408)",
-    },
-    "CVE-2021-23017": {
-        "os": None,
-        "module": "resolver",
-        "optional_module": True,
-        "cdn_mitigated": False,
-        "prereq": "Conditional: requires `resolver` directive active in nginx.conf for dynamic upstream DNS.",
-        "mechanics": (
-            "When NGINX resolves upstream hostnames dynamically via UDP, `ngx_resolver_copy()` miscalculates "
-            "name compression pointer bounds on malformed DNS replies, creating a 1-byte heap overwrite."
-        ),
-        "verify_internal": "nginx -T 2>/dev/null | grep -nE '^\\s*resolver\\s+' || echo 'No dynamic resolver directive configured'",
-        "log_pattern": "(resolver timed out|no resolver defined|SIGSEGV|worker process .* exited)",
-    },
-    "CVE-2022-41741": {
-        "os": None,
-        "module": "ngx_http_mp4_module",
-        "optional_module": True,
-        "cdn_mitigated": False,
-        "prereq": "Conditional: ONLY applies if optional `ngx_http_mp4_module` (`mp4;` directive) is compiled and enabled.",
-        "mechanics": (
-            "Untrusted MP4 media atom sizes trigger an out-of-bounds write during sample table parsing in "
-            "`ngx_http_mp4_module`, terminating or corrupting NGINX worker memory."
-        ),
-        "verify_internal": "nginx -V 2>&1 | grep -o -- '--with-http_mp4_module'; nginx -T 2>/dev/null | grep -nE '\\bmp4;' || echo 'mp4 directive not enabled'",
-        "log_pattern": "(\\.mp4|ngx_http_mp4_module|worker process .* exited on signal)",
-    },
-    "CVE-2024-7347": {
-        "os": None,
-        "module": "ngx_http_mp4_module",
-        "optional_module": True,
-        "cdn_mitigated": False,
-        "prereq": "Conditional: ONLY applies if optional `ngx_http_mp4_module` (`mp4;` directive) is enabled.",
-        "mechanics": (
-            "Specially crafted MP4 metadata triggers a buffer over-read in `ngx_http_mp4_module`, causing "
-            "worker process crashes during streaming requests."
-        ),
-        "verify_internal": "nginx -V 2>&1 | grep -o -- '--with-http_mp4_module'; nginx -T 2>/dev/null | grep -nE '\\bmp4;' || echo 'mp4 directive not enabled'",
-        "log_pattern": "(\\.mp4|416|502|worker process .* exited)",
-    },
-    "CVE-2021-41773": {
-        "os": None,
-        "module": "core",
-        "optional_module": False,
-        "exact_versions": ("2.4.49",),
-        "cdn_mitigated": False,
-        "prereq": "Affects Apache HTTP Server 2.4.49 specifically when `Require all granted` or CGI is enabled.",
-        "mechanics": (
-            "Path normalization flaws in Apache 2.4.49 fail to reject percent-encoded `.%2e` traversal segments "
-            "before directory ACL mapping, allowing reads outside DocumentRoot or CGI execution."
-        ),
-        "verify_internal": "apache2 -v || httpd -v; apachectl -M 2>/dev/null | grep -E 'cgi|alias'",
-        "log_pattern": "(\\.%2e|%2e\\.|/cgi-bin/|/icons/)",
-    },
-    "CVE-2021-42013": {
-        "os": None,
-        "module": "core",
-        "optional_module": False,
-        "exact_versions": ("2.4.49", "2.4.50"),
-        "cdn_mitigated": False,
-        "prereq": "Affects Apache HTTP Server 2.4.49 and 2.4.50 specifically (bypass of CVE-2021-41773 fix).",
-        "mechanics": (
-            "Double-encoded traversal (`%%32%65`) bypasses the incomplete 2.4.50 patch during URI-to-filesystem "
-            "resolution, reaching parent files or CGI binaries."
-        ),
-        "verify_internal": "apache2 -v || httpd -v; grep -rn 'Require all granted' /etc/apache2/ /etc/httpd/ 2>/dev/null",
-        "log_pattern": "(%%32%65|%2e%2e|/cgi-bin/)",
-    },
-    "CVE-2023-25690": {
-        "os": None,
-        "module": "mod_proxy",
-        "optional_module": True,
-        "cdn_mitigated": False,
-        "prereq": "Applies when `mod_proxy` is enabled with `RewriteRule ... [P]` or `ProxyPassMatch` user input interpolation.",
-        "mechanics": (
-            "Splitting characters injected via `RewriteRule` or `ProxyPassMatch` backreferences smuggle a "
-            "second HTTP/1.1 request to upstream backends, bypassing front-end ACLs and poisoning caches."
-        ),
-        "verify_internal": "apachectl -M 2>/dev/null | grep proxy; grep -rnE 'RewriteRule.*\\[.*P|ProxyPassMatch' /etc/apache2/ /etc/httpd/ 2>/dev/null",
-        "log_pattern": "(AH02429|HTTP_TRANSFER_ENCODING|ProxyPassMatch|400)",
-    },
-    "CVE-2023-45802": {
-        "os": None,
-        "module": "mod_http2",
-        "optional_module": True,
-        "cdn_mitigated": True,
-        "prereq": "Applies when `mod_http2` is loaded and HTTP/2 is active on origin.",
-        "mechanics": (
-            "Resetting HTTP/2 streams defers memory pool cleanup until the parent TCP connection closes, "
-            "enabling memory exhaustion across long-lived connections."
-        ),
-        "verify_internal": "apachectl -M 2>/dev/null | grep http2; apache2 -v || httpd -v",
-        "log_pattern": "(mod_http2|AH03|RST_STREAM|Out of memory)",
-    },
-    "CVE-2024-27316": {
-        "os": None,
-        "module": "mod_http2",
-        "optional_module": True,
-        "cdn_mitigated": True,
-        "prereq": "Applies when `mod_http2` is loaded and accepts oversized HTTP/2 CONTINUATION header frames.",
-        "mechanics": (
-            "Clients continuously transmit HTTP/2 CONTINUATION frames past configured header limits while "
-            "mod_http2 buffers them to build a 413 response, exhausting worker RAM."
-        ),
-        "verify_internal": "apachectl -M 2>/dev/null | grep http2; dpkg -l apache2 2>/dev/null || rpm -q httpd 2>/dev/null",
-        "log_pattern": "(413|CONTINUATION|mod_http2|LimitRequestFieldSize)",
-    },
-    "CVE-2024-38476": {
-        "os": None,
-        "module": "core",
-        "optional_module": False,
-        "cdn_mitigated": False,
-        "prereq": "Applies when backend apps influence Content-Type / handlers or legacy RewriteRule/AddType directives exist.",
-        "mechanics": (
-            "Apache `ap_rgetline` / internal subrequest handler routing may treat backend `Content-Type` "
-            "or unescaped RewriteRule paths as internal handler directives, exposing files or causing SSRF."
-        ),
-        "verify_internal": "apache2 -v || httpd -v; grep -rnE 'AddType|SetHandler|RewriteRule' /etc/apache2/ /etc/httpd/ 2>/dev/null | head -n 25",
-        "log_pattern": "(AH01|RewriteRule|proxy:|500|403)",
-    },
-    "CVE-2024-39573": {
-        "os": None,
-        "module": "mod_rewrite",
-        "optional_module": True,
-        "cdn_mitigated": False,
-        "prereq": "Applies when `mod_rewrite` is enabled with substitutions that can redirect paths into `mod_proxy`.",
-        "mechanics": (
-            "Potential SSRF in `mod_rewrite` allows crafted URIs to match unintended internal proxy targets "
-            "when query/path components are rewritten into scheme-relative URLs."
-        ),
-        "verify_internal": "apachectl -M 2>/dev/null | grep rewrite; grep -rn 'RewriteRule' /etc/apache2/ /etc/httpd/ 2>/dev/null | head -n 25",
-        "log_pattern": "(mod_rewrite|proxy:http|400|502)",
-    },
-    "CVE-2024-4577": {
-        "os": "windows",
-        "module": "php-cgi",
-        "optional_module": True,
-        "cdn_mitigated": False,
-        "prereq": "Windows PHP-CGI deployments ONLY (locale Best-Fit encoding). Does NOT affect Linux/PHP-FPM.",
-        "mechanics": (
-            "Windows CRT Best-Fit character mapping translates soft-hyphen bytes (0xAD) into ASCII '-' inside "
-            "CGI command lines, bypassing CVE-2012-1823 flag filtering."
-        ),
-        "verify_internal": "php -v && php -r 'echo PHP_OS_FAMILY, \" \", php_sapi_name(), PHP_EOL;'",
-        "log_pattern": "(allow_url_include|auto_prepend_file|php-cgi|%ad)",
-    },
-    "CVE-2022-0778": {
-        "os": None,
-        "module": "tls",
-        "optional_module": False,
-        "cdn_mitigated": True,
-        "prereq": "Applies to TLS endpoints linked against unpatched OpenSSL < 3.0.2 / < 1.1.1n (especially mTLS client certs).",
-        "mechanics": (
-            "An error condition inside `BN_mod_sqrt()` when parsing non-prime elliptic curve parameters in "
-            "malformed X.509 certificates triggers an infinite loop and 100% CPU DoS."
-        ),
-        "verify_internal": "openssl version -a; nginx -V 2>&1 | grep -i openssl || httpd -V 2>/dev/null | grep -i ssl",
-        "log_pattern": "(SSL_do_handshake|certificate verify|BN_mod_sqrt)",
-    },
-    "CVE-2025-29927": {
-        "os": None,
-        "module": "middleware",
-        "optional_module": False,
-        "cdn_mitigated": False,
-        "prereq": "Self-hosted Next.js applications using `middleware.ts` without stripping `x-middleware-subrequest` at the edge.",
-        "mechanics": (
-            "Next.js trusts the internal `x-middleware-subrequest` header to avoid recursive middleware loops; "
-            "external requests carrying forged subrequest counts bypass authentication/authorization middleware."
-        ),
-        "verify_internal": "node -e \"console.log(require('./package.json').dependencies?.next || 'check package.json')\"",
-        "log_pattern": "(x-middleware-subrequest|middleware)",
-    },
-}
 
-CURATED_CVES: tuple[dict[str, Any], ...] = (
-    {
-        "cve_id": "CVE-2023-44487",
-        "vendor": "F5 / NGINX",
-        "product": "NGINX / HTTP/2 Stack",
-        "product_key": "nginx",
-        "title": "HTTP/2 Rapid Reset Stream Cancellation DoS",
-        "severity": "high",
-        "cvss": 7.5,
-        "cwe": "CWE-400",
-        "mitre_technique": "T1499.002",
-        "fixed_version": "NGINX >= 1.25.3 (1.24.1 stable) / OpenResty >= 1.21.4.3",
-        "affected_lt": "1.25.3",
-        "is_kev": True,
-        "ransomware_use": "Unknown",
-        "due_date": "2023-10-31",
-        "description": "HTTP/2 protocol stream cancellation amplification allows remote denial of service bypassing MAX_CONCURRENT_STREAMS.",
-        "required_action": "Upgrade NGINX/OpenResty, tune keepalive_requests/http2_max_concurrent_streams, or front with L7 CDN protection.",
-        "source": "curated",
-    },
-    {
-        "cve_id": "CVE-2021-23017",
-        "vendor": "F5 / NGINX",
-        "product": "NGINX Resolver",
-        "product_key": "nginx",
-        "title": "NGINX DNS Resolver Off-by-One Memory Corruption",
-        "severity": "high",
-        "cvss": 7.7,
-        "cwe": "CWE-193",
-        "mitre_technique": "T1190",
-        "fixed_version": "NGINX >= 1.21.0 (1.20.1 stable) / OpenResty >= 1.19.3.2",
-        "affected_lt": "1.21.0",
-        "is_kev": False,
-        "ransomware_use": "Unknown",
-        "due_date": "",
-        "description": "One-byte memory overwrite in ngx_resolver_copy() when processing forged UDP DNS responses if `resolver` directive is enabled.",
-        "required_action": "Upgrade NGINX/OpenResty or disable dynamic `resolver` where static upstreams suffice; restrict DNS egress to trusted resolvers.",
-        "source": "curated",
-    },
-    {
-        "cve_id": "CVE-2022-41741",
-        "vendor": "F5 / NGINX",
-        "product": "NGINX ngx_http_mp4_module",
-        "product_key": "nginx",
-        "title": "NGINX ngx_http_mp4_module Out-of-Bounds Write",
-        "severity": "high",
-        "cvss": 7.8,
-        "cwe": "CWE-787",
-        "mitre_technique": "T1190",
-        "fixed_version": "NGINX >= 1.23.2 (1.22.1 stable)",
-        "affected_lt": "1.23.2",
-        "is_kev": False,
-        "ransomware_use": "Unknown",
-        "due_date": "",
-        "description": "Corrupted MP4 atom offsets trigger worker memory corruption when ngx_http_mp4_module processes uploaded media.",
-        "required_action": "Upgrade NGINX or disable mp4 module (`mp4;`) if unused.",
-        "source": "curated",
-    },
-    {
-        "cve_id": "CVE-2024-7347",
-        "vendor": "F5 / NGINX",
-        "product": "NGINX ngx_http_mp4_module",
-        "product_key": "nginx",
-        "title": "NGINX ngx_http_mp4_module Buffer Over-Read DoS",
-        "severity": "medium",
-        "cvss": 4.7,
-        "cwe": "CWE-125",
-        "mitre_technique": "T1499",
-        "fixed_version": "NGINX >= 1.27.1 (1.26.2 stable)",
-        "affected_lt": "1.27.1",
-        "is_kev": False,
-        "ransomware_use": "Unknown",
-        "due_date": "",
-        "description": "Crafted MP4 files cause buffer over-read and worker termination when ngx_http_mp4_module is active.",
-        "required_action": "Upgrade to NGINX 1.27.1+ / 1.26.2+ or apply vendor distro security updates.",
-        "source": "curated",
-    },
-    {
-        "cve_id": "CVE-2021-41773",
-        "vendor": "Apache",
-        "product": "HTTP Server",
-        "product_key": "apache",
-        "title": "Apache HTTP Server 2.4.49 Path Traversal & CGI RCE",
-        "severity": "critical",
-        "cvss": 9.8,
-        "cwe": "CWE-22",
-        "mitre_technique": "T1190",
-        "fixed_version": "Apache HTTP Server >= 2.4.51",
-        "affected_lt": "2.4.51",
-        "is_kev": True,
-        "ransomware_use": "Known",
-        "due_date": "2021-11-17",
-        "description": "Flawed path normalization in Apache HTTP Server 2.4.49 maps URLs outside Require-protected document roots and enables CGI RCE.",
-        "required_action": "Upgrade immediately to Apache HTTP Server 2.4.51 or later and enforce `Require all denied` on root directories.",
-        "source": "curated",
-    },
-    {
-        "cve_id": "CVE-2021-42013",
-        "vendor": "Apache",
-        "product": "HTTP Server",
-        "product_key": "apache",
-        "title": "Apache HTTP Server 2.4.49/2.4.50 Path Traversal Bypass",
-        "severity": "critical",
-        "cvss": 9.8,
-        "cwe": "CWE-22",
-        "mitre_technique": "T1190",
-        "fixed_version": "Apache HTTP Server >= 2.4.51",
-        "affected_lt": "2.4.51",
-        "is_kev": True,
-        "ransomware_use": "Known",
-        "due_date": "2021-11-17",
-        "description": "Incomplete fix for CVE-2021-41773 allowing encoded path traversal and arbitrary file read / CGI execution on 2.4.49 and 2.4.50.",
-        "required_action": "Upgrade to Apache HTTP Server >= 2.4.51 (or latest 2.4 LTS) and verify mod_cgi exposure.",
-        "source": "curated",
-    },
-    {
-        "cve_id": "CVE-2023-25690",
-        "vendor": "Apache",
-        "product": "HTTP Server mod_proxy",
-        "product_key": "apache",
-        "title": "Apache HTTP Server mod_proxy HTTP Request Smuggling",
-        "severity": "critical",
-        "cvss": 9.8,
-        "cwe": "CWE-444",
-        "mitre_technique": "T1190",
-        "fixed_version": "Apache HTTP Server >= 2.4.56",
-        "affected_lt": "2.4.56",
-        "is_kev": False,
-        "ransomware_use": "Unknown",
-        "due_date": "",
-        "description": "Certain mod_proxy configurations with RewriteRule or ProxyPassMatch allow request splitting, WAF/ACL bypass, and cache poisoning.",
-        "required_action": "Upgrade to Apache >= 2.4.56 and audit RewriteRule / ProxyPassMatch substitutions.",
-        "source": "curated",
-    },
-    {
-        "cve_id": "CVE-2023-45802",
-        "vendor": "Apache",
-        "product": "HTTP Server mod_http2",
-        "product_key": "apache",
-        "title": "Apache mod_http2 Deferred Stream Memory Exhaustion",
-        "severity": "medium",
-        "cvss": 5.9,
-        "cwe": "CWE-400",
-        "mitre_technique": "T1499",
-        "fixed_version": "Apache HTTP Server >= 2.4.58",
-        "affected_lt": "2.4.58",
-        "is_kev": False,
-        "ransomware_use": "Unknown",
-        "due_date": "",
-        "description": "HTTP/2 RST stream cleanup deferral under load exhausts memory until connection termination.",
-        "required_action": "Upgrade Apache HTTP Server to >= 2.4.58.",
-        "source": "curated",
-    },
-    {
-        "cve_id": "CVE-2024-27316",
-        "vendor": "Apache",
-        "product": "HTTP Server mod_http2",
-        "product_key": "apache",
-        "title": "Apache mod_http2 CONTINUATION Frame Memory Exhaustion",
-        "severity": "high",
-        "cvss": 7.5,
-        "cwe": "CWE-400",
-        "mitre_technique": "T1499",
-        "fixed_version": "Apache HTTP Server >= 2.4.59",
-        "affected_lt": "2.4.59",
-        "is_kev": False,
-        "ransomware_use": "Unknown",
-        "due_date": "",
-        "description": "Excessive HTTP/2 header continuation frames consume server memory before stream rejection.",
-        "required_action": "Upgrade Apache HTTP Server to >= 2.4.59.",
-        "source": "curated",
-    },
-    {
-        "cve_id": "CVE-2024-38476",
-        "vendor": "Apache",
-        "product": "HTTP Server",
-        "product_key": "apache",
-        "title": "Apache Backend Content-Type Confusion / SSRF / Disclosure",
-        "severity": "critical",
-        "cvss": 9.8,
-        "cwe": "CWE-829",
-        "mitre_technique": "T1190",
-        "fixed_version": "Apache HTTP Server >= 2.4.60",
-        "affected_lt": "2.4.60",
-        "is_kev": False,
-        "ransomware_use": "Unknown",
-        "due_date": "",
-        "description": "Malicious backend response headers or legacy AddType/Rewrite rules may expose local files or invoke unintended handlers.",
-        "required_action": "Upgrade to Apache >= 2.4.60 and replace legacy RewriteRule proxy flags cleanly.",
-        "source": "curated",
-    },
-    {
-        "cve_id": "CVE-2024-39573",
-        "vendor": "Apache",
-        "product": "HTTP Server mod_rewrite",
-        "product_key": "apache",
-        "title": "Apache mod_rewrite Potential SSRF Confusion",
-        "severity": "high",
-        "cvss": 7.5,
-        "cwe": "CWE-918",
-        "mitre_technique": "T1190",
-        "fixed_version": "Apache HTTP Server >= 2.4.60",
-        "affected_lt": "2.4.60",
-        "is_kev": False,
-        "ransomware_use": "Unknown",
-        "due_date": "",
-        "description": "Unsafe RewriteRule substitutions permit unintended mod_proxy dispatch resulting in SSRF.",
-        "required_action": "Upgrade to Apache HTTP Server >= 2.4.60.",
-        "source": "curated",
-    },
-    {
-        "cve_id": "CVE-2024-4577",
-        "vendor": "PHP Group",
-        "product": "PHP CGI",
-        "product_key": "php",
-        "title": "PHP CGI Argument Injection via Best-Fit Character Encoding",
-        "severity": "critical",
-        "cvss": 9.8,
-        "cwe": "CWE-78",
-        "mitre_technique": "T1190",
-        "fixed_version": "PHP >= 8.3.8 / 8.2.20 / 8.1.29",
-        "affected_lt": "8.3.8",
-        "is_kev": True,
-        "ransomware_use": "Known",
-        "due_date": "2024-07-03",
-        "description": "Windows Best-Fit character encoding bypasses CVE-2012-1823 CGI argument-injection protections when PHP runs as CGI.",
-        "required_action": "Upgrade PHP to patched 8.3.8 / 8.2.20 / 8.1.29+, disable PHP-CGI on Windows, and hide X-Powered-By.",
-        "source": "curated",
-    },
-    {
-        "cve_id": "CVE-2022-0778",
-        "vendor": "OpenSSL",
-        "product": "OpenSSL TLS",
-        "product_key": "openssl",
-        "title": "OpenSSL Infinite Loop in BN_mod_sqrt() Certificate Parsing",
-        "severity": "high",
-        "cvss": 7.5,
-        "cwe": "CWE-835",
-        "mitre_technique": "T1499",
-        "fixed_version": "OpenSSL >= 3.0.2 / 1.1.1n",
-        "affected_lt": "3.0.2",
-        "is_kev": False,
-        "ransomware_use": "Unknown",
-        "due_date": "",
-        "description": "Malformed elliptic curve parameters in X.509 certificates trigger an infinite CPU loop during TLS handshake verification.",
-        "required_action": "Upgrade OpenSSL to >= 3.0.2 / 1.1.1n+ and recompile or update TLS-terminating web proxies.",
-        "source": "curated",
-    },
-    {
-        "cve_id": "CVE-2025-29927",
-        "vendor": "Vercel / Next.js",
-        "product": "Next.js Middleware",
-        "product_key": "nextjs",
-        "title": "Next.js x-middleware-subrequest Authorization Bypass",
-        "severity": "critical",
-        "cvss": 9.1,
-        "cwe": "CWE-285",
-        "mitre_technique": "T1190",
-        "fixed_version": "Next.js >= 15.2.3 / 14.2.25 / 13.5.9 / 12.3.5",
-        "affected_lt": "15.2.3",
-        "is_kev": False,
-        "ransomware_use": "Unknown",
-        "due_date": "",
-        "description": "External requests containing forged `x-middleware-subrequest` headers can skip Next.js Middleware auth/rewrite checks on self-hosted deployments.",
-        "required_action": "Upgrade Next.js to patched release and strip `x-middleware-subrequest` at reverse proxy / WAF edge.",
-        "source": "curated",
-    },
-)
+def validate_dossier_host(raw: str) -> str:
+    """Strictly validate a target hostname for dossier commands (blocks shell/CRLF injection)."""
+    cleaned = (raw or "").strip().lower().rstrip(".")
+    if not cleaned:
+        return "example.com"
+    if len(cleaned) > 253 or any(ch.isspace() for ch in cleaned):
+        raise ValueError("Invalid domain parameter for CVE dossier")
+    labels = cleaned.split(".")
+    if len(labels) < 2 or not all(_HOST_LABEL_RE.fullmatch(lbl) for lbl in labels):
+        raise ValueError("Invalid domain parameter for CVE dossier")
+    return cleaned
+
+
+def _safe_target_for_dossier(raw: str) -> str:
+    try:
+        return validate_dossier_host(raw)
+    except ValueError:
+        return "example.com"
+
+
+def sanitize_meta_text(raw: str, *, max_len: int = 80) -> str:
+    """Strip control/shell/Markdown characters from untrusted metadata query strings."""
+    cleaned = (raw or "").replace("\r", " ").replace("\n", " ").replace("\t", " ")
+    cleaned = _META_SAFE_RE.sub("", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned[:max_len]
+
+
+def sanitize_reference_url(raw: str) -> str:
+    """Permit only safe HTTP(S) external advisory/reference URLs (blocks javascript:/data:)."""
+    cleaned = (raw or "").strip()
+    if not cleaned or len(cleaned) > 320:
+        return ""
+    if any(ch in cleaned for ch in ("\r", "\n", "\t", " ", '"', "'", "<", ">", "`")):
+        return ""
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in {"https", "http"} or not parsed.netloc:
+        return ""
+    return cleaned
+
+
+def load_curated_catalog(
+    path: Path = _CURATED_JSON_PATH,
+) -> tuple[str, str, tuple[dict[str, Any], ...], dict[str, dict[str, Any]]]:
+    """Load and strictly validate declarative curated CVEs and condition rules from JSON."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or raw.get("schema_version") != 1:
+        raise ValueError(f"Unsupported curated CVE catalog schema in {path}")
+    entries = raw.get("entries")
+    if not isinstance(entries, list) or not entries:
+        raise ValueError(f"Curated CVE catalog {path} must define a non-empty 'entries' list")
+
+    catalog_version = str(raw.get("catalog_version") or "2026.12").strip()
+    date_released = str(raw.get("date_released") or "").strip()
+    cves: list[dict[str, Any]] = []
+    conditions: dict[str, dict[str, Any]] = {}
+    seen_ids: set[str] = set()
+
+    for idx, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            raise ValueError(f"Curated entry #{idx} must be an object")
+        cve = entry.get("cve")
+        cond = entry.get("condition")
+        if not isinstance(cve, dict) or not isinstance(cond, dict):
+            raise ValueError(f"Curated entry #{idx} must contain 'cve' and 'condition' objects")
+        cve_id = str(cve.get("cve_id") or "").strip().upper()
+        if not _CVE_ID_RE.fullmatch(cve_id):
+            raise ValueError(f"Invalid curated CVE ID at entry #{idx}: {cve_id!r}")
+        if cve_id in seen_ids:
+            raise ValueError(f"Duplicate curated CVE ID: {cve_id}")
+        seen_ids.add(cve_id)
+
+        cvss_val = float(cve.get("cvss") or 0.0)
+        if not 0.0 <= cvss_val <= 10.0:
+            raise ValueError(f"Out-of-range CVSS score for {cve_id}: {cvss_val}")
+        product_key = str(cve.get("product_key") or "").strip().lower()
+        if not product_key:
+            raise ValueError(f"Missing product_key for {cve_id}")
+
+        norm_cve = dict(cve)
+        norm_cve["cve_id"] = cve_id
+        norm_cve["product_key"] = product_key
+        norm_cve["cvss"] = cvss_val
+        norm_cve["source"] = str(cve.get("source") or "curated")
+        cves.append(norm_cve)
+
+        norm_cond = dict(cond)
+        if isinstance(norm_cond.get("exact_versions"), list):
+            norm_cond["exact_versions"] = tuple(str(v) for v in norm_cond["exact_versions"])
+        conditions[cve_id] = norm_cond
+
+    return catalog_version, date_released, tuple(cves), conditions
+
+
+CURATED_CATALOG_VERSION, CURATED_DATE_RELEASED, CURATED_CVES, CVE_CONDITIONS = load_curated_catalog()
 
 
 def normalize_product_key(vendor: str, product: str) -> str:
-    """Normalize diverse vendor/product strings into canonical stack keys."""
+    """Normalize diverse vendor/product strings into canonical stack keys with low false positives."""
     blob = f"{vendor} {product}".lower()
+    prod_low = product.lower()
     if "openresty" in blob:
         return "openresty"
     if "nginx" in blob:
@@ -518,7 +185,16 @@ def normalize_product_key(vendor: str, product: str) -> str:
         return "apache"
     if "iis" in blob or "internet information services" in blob:
         return "iis"
-    if "php" in blob:
+    # Keep PHP third-party apps/libraries separate from core PHP runtime matches
+    if "phpmyadmin" in blob:
+        return "phpmyadmin"
+    if "thinkphp" in blob:
+        return "thinkphp"
+    if "phpunit" in blob:
+        return "phpunit"
+    if "phpmailer" in blob:
+        return "phpmailer"
+    if re.search(r"\bphp\b", blob) or "php-cgi" in blob or "php-fpm" in blob:
         return "php"
     if "openssl" in blob:
         return "openssl"
@@ -530,15 +206,21 @@ def normalize_product_key(vendor: str, product: str) -> str:
         return "caddy"
     if "next.js" in blob or "nextjs" in blob:
         return "nextjs"
+    if "cpanel" in blob or "whm" in blob:
+        return "cpanel"
     if "wordpress" in blob:
+        if "plugin" in prod_low or "theme" in prod_low or "wp2" in blob:
+            return "wordpress-plugin"
         return "wordpress"
     if "drupal" in blob:
+        if "module" in prod_low:
+            return "drupal-module"
         return "drupal"
-    if "node" in blob or "express" in blob:
+    if "node.js" in blob or "nodejs" in blob or "express" in blob:
         return "nodejs"
     if "cloudflare" in blob:
         return "cloudflare"
-    slug = re.sub(r"[^a-z0-9]+", "-", product.lower()).strip("-")
+    slug = re.sub(r"[^a-z0-9]+", "-", prod_low).strip("-")
     return slug[:32] or "other"
 
 
@@ -581,59 +263,141 @@ def is_version_below(detected: str, upper_bound: str) -> bool:
 
 
 def ensure_seeded(storage: Storage) -> int:
-    """Seed the curated baseline CVE catalog if missing or incomplete."""
+    """Seed the curated baseline CVE catalog from declarative JSON if missing or updated."""
     count = storage.upsert_cves(list(CURATED_CVES), preserve_curated_bounds=True)
     storage.save_cve_sync_meta(
         "curated-baseline",
-        catalog_version="2026.12",
-        date_released="2026-12-15",
+        catalog_version=CURATED_CATALOG_VERSION,
+        date_released=CURATED_DATE_RELEASED,
         record_count=len(CURATED_CVES),
     )
     return count
 
 
-def _fetch_https_json(url: str, *, timeout: float = 15.0) -> dict[str, Any]:
-    """Fetch HTTPS JSON with strict TLS verification, redirect limit, and 12 MiB cap."""
+def _open_allowed_https(
+    url: str,
+    *,
+    timeout: float = 15.0,
+    extra_headers: dict[str, str] | None = None,
+    allowed_hosts: frozenset[str] = ALLOWED_FEED_HOSTS,
+) -> tuple[http.client.HTTPSConnection, http.client.HTTPResponse]:
+    """Open an HTTPS response strictly constrained to ALLOWED_FEED_HOSTS across all redirects."""
     current = url
     ctx = ssl.create_default_context()
-    for _ in range(4):
+    for _ in range(5):
         parsed = urlparse(current)
-        if parsed.scheme != "https" or not parsed.netloc:
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or not host:
             raise ValueError(f"Only HTTPS feed URLs are permitted (got {current!r})")
-        host = parsed.hostname or ""
+        if host not in allowed_hosts:
+            raise ValueError(f"Feed host {host!r} is not in ALLOWED_FEED_HOSTS")
         port = parsed.port or 443
+        if port != 443:
+            raise ValueError(f"Only HTTPS port 443 is permitted for upstream feeds (got {port})")
         path = parsed.path or "/"
         if parsed.query:
             path = f"{path}?{parsed.query}"
+
+        req_headers = {
+            "Host": host,
+            "User-Agent": "ScopeScan-Engine/3.3",
+            "Accept": "application/json, text/csv, application/octet-stream, */*;q=0.5",
+            "Accept-Encoding": "gzip",
+        }
+        if extra_headers:
+            req_headers.update(extra_headers)
+
         # Uses ssl.create_default_context() with full certificate & hostname verification.
         conn = http.client.HTTPSConnection(  # nosemgrep
             host, port=port, timeout=timeout, context=ctx
         )
         try:
-            conn.request(
-                "GET",
-                path,
-                headers={"Host": host, "User-Agent": "ScopeScan-Engine/2.3", "Accept": "application/json"},
-            )
+            conn.request("GET", path, headers=req_headers)
             resp = conn.getresponse()
             if resp.status in {301, 302, 303, 307, 308}:
                 loc = resp.getheader("Location")
+                resp.read(4096)
+                conn.close()
                 if not loc:
                     raise ValueError(f"Feed returned HTTP {resp.status} without Location")
                 current = urljoin(current, loc)
                 continue
             if resp.status != 200:
-                raise ValueError(f"Upstream feed returned HTTP {resp.status}")
-            raw = resp.read(_MAX_KEV_BYTES + 1)
-            if len(raw) > _MAX_KEV_BYTES:
-                raise ValueError("Upstream feed exceeded 12 MiB safety cap")
-            data = json.loads(raw.decode("utf-8"))
-            if not isinstance(data, dict):
-                raise TypeError("Upstream feed JSON root must be an object")
-            return data
-        finally:
+                status = resp.status
+                resp.read(2048)
+                conn.close()
+                raise ValueError(f"Upstream feed returned HTTP {status}")
+            return conn, resp
+        except Exception:
             conn.close()
+            raise
     raise ValueError("Too many HTTPS redirects while fetching feed")
+
+
+def _read_bounded_http_body(
+    resp: http.client.HTTPResponse,
+    *,
+    max_raw_bytes: int,
+    max_decoded_bytes: int,
+) -> bytes:
+    """Read an HTTP response with strict compressed and decompressed byte caps (anti-zip-bomb)."""
+    encoding = (resp.getheader("Content-Encoding") or "").strip().lower()
+    raw_total = 0
+    if encoding == "gzip":
+        decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        out = bytearray()
+        while True:
+            chunk = resp.read(65536)
+            if not chunk:
+                break
+            raw_total += len(chunk)
+            if raw_total > max_raw_bytes:
+                raise ValueError(f"Upstream compressed feed exceeded {max_raw_bytes} byte safety cap")
+            piece = decompressor.decompress(chunk, max_decoded_bytes - len(out) + 1)
+            out.extend(piece)
+            if len(out) > max_decoded_bytes or decompressor.unconsumed_tail:
+                raise ValueError(f"Upstream decompressed feed exceeded {max_decoded_bytes} byte safety cap")
+        tail = decompressor.flush(max_decoded_bytes - len(out) + 1)
+        out.extend(tail)
+        if len(out) > max_decoded_bytes:
+            raise ValueError(f"Upstream decompressed feed exceeded {max_decoded_bytes} byte safety cap")
+        return bytes(out)
+
+    out_raw = bytearray()
+    while True:
+        chunk = resp.read(65536)
+        if not chunk:
+            break
+        raw_total += len(chunk)
+        if raw_total > max_decoded_bytes:
+            raise ValueError(f"Upstream feed exceeded {max_decoded_bytes} byte safety cap")
+        out_raw.extend(chunk)
+    return bytes(out_raw)
+
+
+def _fetch_https_json(
+    url: str,
+    *,
+    timeout: float = 15.0,
+    max_bytes: int = _MAX_KEV_BYTES,
+    extra_headers: dict[str, str] | None = None,
+    allowed_hosts: frozenset[str] = ALLOWED_FEED_HOSTS,
+) -> dict[str, Any]:
+    """Fetch HTTPS JSON with strict host allowlist, TLS verification, and decompression caps."""
+    conn, resp = _open_allowed_https(
+        url,
+        timeout=timeout,
+        extra_headers=extra_headers,
+        allowed_hosts=allowed_hosts,
+    )
+    try:
+        raw = _read_bounded_http_body(resp, max_raw_bytes=max_bytes, max_decoded_bytes=max_bytes)
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise TypeError("Upstream feed JSON root must be an object")
+        return data
+    finally:
+        conn.close()
 
 
 def parse_cisa_kev_payload(data: dict[str, Any]) -> tuple[str, str, list[dict[str, Any]]]:
@@ -649,7 +413,7 @@ def parse_cisa_kev_payload(data: dict[str, Any]) -> tuple[str, str, list[dict[st
         if not isinstance(item, dict):
             continue
         cve_id = str(item.get("cveID") or "").strip().upper()
-        if not cve_id.startswith("CVE-"):
+        if not _CVE_ID_RE.fullmatch(cve_id):
             continue
         vendor = str(item.get("vendorProject") or "").strip()
         product = str(item.get("product") or "").strip()
@@ -678,12 +442,22 @@ def parse_cisa_kev_payload(data: dict[str, Any]) -> tuple[str, str, list[dict[st
     return catalog_ver, date_rel, records
 
 
-def sync_cisa_kev(storage: Storage, *, url: str = CISA_KEV_URL, timeout: float = 15.0) -> dict[str, Any]:
-    """Download, parse, and atomically merge CISA KEV catalog into SQLite."""
+def sync_cisa_kev(
+    storage: Storage,
+    *,
+    url: str = CISA_KEV_URL,
+    timeout: float = 15.0,
+    min_records: int = 1,
+) -> dict[str, Any]:
+    """Download, sanity-check, parse, and atomically merge CISA KEV catalog into SQLite."""
     ensure_seeded(storage)
     try:
-        payload = _fetch_https_json(url, timeout=timeout)
+        payload = _fetch_https_json(url, timeout=timeout, max_bytes=_MAX_KEV_BYTES)
         catalog_ver, date_rel, records = parse_cisa_kev_payload(payload)
+        if len(records) < max(1, min_records):
+            raise ValueError(
+                f"CISA KEV sanity check failed: expected >= {max(1, min_records)} valid CVEs, got {len(records)}"
+            )
         synced = storage.upsert_cves(records, preserve_curated_bounds=True)
         storage.save_cve_sync_meta(
             "cisa-kev",
@@ -709,6 +483,396 @@ def sync_cisa_kev(storage: Storage, *, url: str = CISA_KEV_URL, timeout: float =
             last_error=f"{type(exc).__name__}: {exc}",
         )
         raise
+
+
+def parse_epss_csv_lines(
+    lines: Any,
+    target_cves: set[str],
+    *,
+    max_decompressed_bytes: int = _MAX_EPSS_DECOMPRESSED_BYTES,
+) -> tuple[str, str, dict[str, tuple[float, float]]]:
+    """Stream-parse FIRST EPSS CSV lines and keep only catalog-matching CVE scores."""
+    model_version = "epss"
+    score_date = ""
+    matched: dict[str, tuple[float, float]] = {}
+    seen_header = False
+    total_bytes = 0
+
+    for raw_line in lines:
+        line = raw_line.decode("utf-8", errors="replace") if isinstance(raw_line, bytes) else str(raw_line)
+        total_bytes += len(line)
+        if total_bytes > max_decompressed_bytes:
+            raise ValueError("EPSS CSV stream exceeded decompressed byte safety cap")
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            m_ver = re.search(r"model_version:([^,\s]+)", stripped)
+            m_dt = re.search(r"score_date:([^,\s]+)", stripped)
+            if m_ver:
+                model_version = m_ver.group(1)
+            if m_dt:
+                score_date = m_dt.group(1)
+            continue
+        if not seen_header:
+            low = stripped.lower()
+            if low.startswith("cve,epss,percentile"):
+                seen_header = True
+                continue
+            raise ValueError(f"Unexpected EPSS CSV header: {stripped[:60]!r}")
+        parts = stripped.split(",")
+        if len(parts) < 3:
+            continue
+        cve_id = parts[0].strip().upper()
+        if cve_id not in target_cves:
+            continue
+        try:
+            epss_val = float(parts[1])
+            pct_val = float(parts[2])
+        except ValueError:
+            continue
+        if 0.0 <= epss_val <= 1.0 and 0.0 <= pct_val <= 1.0:
+            matched[cve_id] = (round(epss_val, 5), round(pct_val, 5))
+    if not seen_header:
+        raise ValueError("EPSS CSV stream missing column header")
+    return model_version, score_date, matched
+
+
+def _fetch_epss_csv_matches(
+    url: str,
+    target_cves: set[str],
+    *,
+    timeout: float = 20.0,
+) -> tuple[str, str, dict[str, tuple[float, float]]]:
+    """Stream-download FIRST EPSS daily .csv.gz with strict host allowlist and bounded RAM."""
+    conn, resp = _open_allowed_https(
+        url,
+        timeout=timeout,
+        extra_headers={"Accept-Encoding": "identity"},
+    )
+    try:
+        compressed = _read_bounded_http_body(
+            resp,
+            max_raw_bytes=_MAX_EPSS_COMPRESSED_BYTES,
+            max_decoded_bytes=_MAX_EPSS_COMPRESSED_BYTES,
+        )
+    finally:
+        conn.close()
+    with gzip.GzipFile(fileobj=io.BytesIO(compressed), mode="rb") as gz:
+        return parse_epss_csv_lines(gz, target_cves)
+
+
+def _fetch_epss_api_matches(
+    api_url: str,
+    target_cves: set[str],
+    *,
+    timeout: float = 15.0,
+) -> tuple[str, str, dict[str, tuple[float, float]]]:
+    """Fallback batched FIRST EPSS JSON API query for catalog CVEs."""
+    ordered = sorted(target_cves)
+    matched: dict[str, tuple[float, float]] = {}
+    score_date = ""
+    for i in range(0, len(ordered), 100):
+        batch = ordered[i : i + 100]
+        query_url = f"{api_url}?cve={','.join(batch)}"
+        payload = _fetch_https_json(query_url, timeout=timeout, max_bytes=4 * 1024 * 1024)
+        rows = payload.get("data")
+        if not isinstance(rows, list):
+            continue
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            cid = str(item.get("cve") or "").strip().upper()
+            if cid not in target_cves:
+                continue
+            try:
+                epss_val = float(item.get("epss") or 0.0)
+                pct_val = float(item.get("percentile") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if 0.0 <= epss_val <= 1.0 and 0.0 <= pct_val <= 1.0:
+                matched[cid] = (round(epss_val, 5), round(pct_val, 5))
+                if not score_date and item.get("date"):
+                    score_date = str(item.get("date"))
+    return "first-api-v1", score_date, matched
+
+
+def sync_epss_scores(
+    storage: Storage,
+    *,
+    csv_url: str = EPSS_CSV_URL,
+    api_url: str = EPSS_API_URL,
+    timeout: float = 20.0,
+    min_matches: int = 1,
+) -> dict[str, Any]:
+    """Enrich all SQLite CVE entries with FIRST EPSS exploitation probabilities."""
+    target_cves = storage.get_all_cve_ids()
+    if not target_cves:
+        return {"status": "skipped", "matched_count": 0}
+    try:
+        try:
+            model_ver, score_date, scores = _fetch_epss_csv_matches(csv_url, target_cves, timeout=timeout)
+        except Exception:
+            model_ver, score_date, scores = _fetch_epss_api_matches(api_url, target_cves, timeout=timeout)
+
+        if len(scores) < max(1, min_matches):
+            raise ValueError(f"EPSS sanity check failed: expected >= {max(1, min_matches)} matches, got {len(scores)}")
+        updated = storage.update_epss_scores(scores)
+        storage.save_cve_sync_meta(
+            "first-epss",
+            catalog_version=model_ver,
+            date_released=score_date,
+            record_count=updated,
+            last_error="",
+        )
+        return {
+            "status": "ok",
+            "model_version": model_ver,
+            "score_date": score_date,
+            "matched_count": updated,
+        }
+    except Exception as exc:
+        storage.save_cve_sync_meta(
+            "first-epss",
+            catalog_version="",
+            date_released="",
+            record_count=0,
+            last_error=f"{type(exc).__name__}: {exc}",
+        )
+        raise
+
+
+def _cvss_severity(score: float) -> str:
+    if score >= 9.0:
+        return "critical"
+    if score >= 7.0:
+        return "high"
+    if score >= 4.0:
+        return "medium"
+    return "low" if score > 0 else "high"
+
+
+def parse_nvd_cve_item(item: dict[str, Any]) -> dict[str, Any] | None:
+    """Extract CVSS, vector, CWE, fixed version bounds, and safe advisory references from an NVD 2.0 item."""
+    cve = item.get("cve") if isinstance(item, dict) else None
+    if not isinstance(cve, dict):
+        return None
+    cve_id = str(cve.get("id") or "").strip().upper()
+    if not _CVE_ID_RE.fullmatch(cve_id):
+        return None
+
+    # 1. Best available CVSS score & vector (v3.1 Primary -> v3.1 Secondary -> v4.0 -> v3.0 -> v2)
+    metrics = cve.get("metrics") if isinstance(cve.get("metrics"), dict) else {}
+    best_score = 0.0
+    best_vector = ""
+    for m_key in ("cvssMetricV31", "cvssMetricV40", "cvssMetricV30", "cvssMetricV2"):
+        entries = metrics.get(m_key)
+        if not isinstance(entries, list) or not entries:
+            continue
+        sorted_entries = sorted(
+            (e for e in entries if isinstance(e, dict)),
+            key=lambda e: 0 if str(e.get("type") or "").lower() == "primary" else 1,
+        )
+        for ent in sorted_entries:
+            cd = ent.get("cvssData")
+            if not isinstance(cd, dict):
+                continue
+            try:
+                sc = float(cd.get("baseScore") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if 0.0 < sc <= 10.0:
+                best_score = round(sc, 1)
+                best_vector = str(cd.get("vectorString") or "").strip()[:96]
+                break
+        if best_score > 0.0:
+            break
+
+    # 2. Primary CWE
+    cwe_val = ""
+    weaknesses = cve.get("weaknesses") if isinstance(cve.get("weaknesses"), list) else []
+    for w in weaknesses:
+        if not isinstance(w, dict):
+            continue
+        for desc in w.get("description") or []:
+            if not isinstance(desc, dict):
+                continue
+            val = str(desc.get("value") or "").strip().upper()
+            if val.startswith("CWE-") and val not in {"CWE-NOINFO", "CWE-OTHER"}:
+                cwe_val = val
+                break
+        if cwe_val:
+            break
+
+    # 3. Optional versionEndExcluding from NVD CPE configurations
+    affected_lt = ""
+    fixed_version = ""
+    configs = cve.get("configurations") if isinstance(cve.get("configurations"), list) else []
+    for cfg in configs:
+        if not isinstance(cfg, dict):
+            continue
+        for node in cfg.get("nodes") or []:
+            if not isinstance(node, dict):
+                continue
+            for cm in node.get("cpeMatch") or []:
+                if not isinstance(cm, dict) or not cm.get("vulnerable"):
+                    continue
+                ver_excl = str(cm.get("versionEndExcluding") or "").strip()
+                if ver_excl and _NUM_PARTS_RE.search(ver_excl):
+                    affected_lt = ver_excl[:32]
+                    fixed_version = f">= {ver_excl[:32]}"
+                    break
+            if affected_lt:
+                break
+        if affected_lt:
+            break
+
+    # 4. Sanitized external advisory/patch/reference links (metadata only, never fetched/executed)
+    tag_priority = {
+        "Vendor Advisory": 0,
+        "Patch": 1,
+        "Mitigation": 2,
+        "Release Notes": 3,
+        "Exploit": 4,
+        "Third Party Advisory": 5,
+    }
+    raw_refs = cve.get("references") if isinstance(cve.get("references"), list) else []
+    scored_refs: list[tuple[int, dict[str, Any]]] = []
+    seen_urls: set[str] = set()
+    for ref in raw_refs:
+        if not isinstance(ref, dict):
+            continue
+        safe_u = sanitize_reference_url(str(ref.get("url") or ""))
+        if not safe_u or safe_u in seen_urls:
+            continue
+        seen_urls.add(safe_u)
+        raw_tags = ref.get("tags") if isinstance(ref.get("tags"), list) else []
+        clean_tags = [sanitize_meta_text(str(t), max_len=32) for t in raw_tags if str(t).strip()][:3]
+        best_prio = min((tag_priority.get(t, 6) for t in clean_tags), default=7)
+        scored_refs.append((best_prio, {"url": safe_u, "tags": clean_tags}))
+    scored_refs.sort(key=lambda pair: pair[0])
+    refs = [pair[1] for pair in scored_refs[:6]]
+
+    return {
+        "cve_id": cve_id,
+        "cvss": best_score,
+        "cvss_vector": best_vector,
+        "severity": _cvss_severity(best_score) if best_score > 0 else "",
+        "cwe": cwe_val,
+        "affected_lt": affected_lt,
+        "fixed_version": fixed_version,
+        "references": refs,
+    }
+
+
+def sync_nvd_kev_enrichment(
+    storage: Storage,
+    *,
+    base_url: str = NVD_KEV_API_URL,
+    timeout: float = 25.0,
+    results_per_page: int = 1000,
+    max_pages: int = 6,
+    api_key: str = "",
+    page_delay_sec: float = 1.5,
+) -> dict[str, Any]:
+    """Enrich KEV entries with real NVD API 2.0 CVSS scores, vectors, CWEs, and safe reference URLs."""
+    key = (api_key or os.environ.get("SCOPESCAN_NVD_API_KEY") or "").strip()
+    headers = {"apiKey": key} if key else None
+    per_page = max(100, min(results_per_page, 2000))
+    start_index = 0
+    total_results = 0
+    total_updated = 0
+    nvd_timestamp = ""
+
+    try:
+        for page in range(max_pages):
+            if page > 0 and page_delay_sec > 0:
+                time.sleep(page_delay_sec)
+            page_url = f"{base_url}?hasKev&resultsPerPage={per_page}&startIndex={start_index}"
+            payload = _fetch_https_json(
+                page_url,
+                timeout=timeout,
+                max_bytes=_MAX_NVD_BYTES,
+                extra_headers=headers,
+            )
+            if str(payload.get("format") or "") not in {"NVD_CVE", ""}:
+                raise ValueError(f"Unexpected NVD payload format: {payload.get('format')!r}")
+            vulns = payload.get("vulnerabilities")
+            if not isinstance(vulns, list):
+                raise TypeError("Missing 'vulnerabilities' array in NVD response")
+            total_results = int(payload.get("totalResults") or len(vulns))
+            nvd_timestamp = str(payload.get("timestamp") or nvd_timestamp).strip()
+
+            parsed_batch: list[dict[str, Any]] = []
+            for item in vulns:
+                rec = parse_nvd_cve_item(item)
+                if rec is not None:
+                    parsed_batch.append(rec)
+            total_updated += storage.enrich_nvd_metadata(parsed_batch)
+
+            start_index += len(vulns)
+            if not vulns or start_index >= total_results:
+                break
+
+        storage.save_cve_sync_meta(
+            "nvd-kev",
+            catalog_version="NVD-API-2.0",
+            date_released=nvd_timestamp,
+            record_count=total_updated,
+            last_error="",
+        )
+        return {
+            "status": "ok",
+            "total_results": total_results,
+            "enriched_count": total_updated,
+            "timestamp": nvd_timestamp,
+        }
+    except Exception as exc:
+        storage.save_cve_sync_meta(
+            "nvd-kev",
+            catalog_version="NVD-API-2.0",
+            date_released="",
+            record_count=total_updated,
+            last_error=f"{type(exc).__name__}: {exc}",
+        )
+        raise
+
+
+def sync_all_intel(
+    storage: Storage,
+    *,
+    timeout: float = 20.0,
+    min_kev_records: int = 100,
+    enrich_epss: bool = True,
+    enrich_nvd: bool = True,
+) -> dict[str, Any]:
+    """Run fault-isolated multi-feed intelligence sync (CISA KEV + FIRST EPSS + NVD API 2.0)."""
+    kev_res = sync_cisa_kev(storage, timeout=timeout, min_records=min_kev_records)
+    epss_res: dict[str, Any] = {"status": "skipped"}
+    nvd_res: dict[str, Any] = {"status": "skipped"}
+
+    if enrich_epss:
+        try:
+            epss_res = sync_epss_scores(storage, timeout=timeout)
+        except Exception as exc:  # noqa: BLE001 — partial feed failure must not break KEV catalog
+            epss_res = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+
+    if enrich_nvd:
+        try:
+            nvd_res = sync_nvd_kev_enrichment(storage, timeout=max(timeout, 25.0))
+        except Exception as exc:  # noqa: BLE001 — partial feed failure must not break KEV catalog
+            nvd_res = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+
+    meta = storage.get_cve_sync_meta()
+    return {
+        "status": "ok",
+        "catalog_version": kev_res.get("catalog_version", ""),
+        "date_released": kev_res.get("date_released", ""),
+        "synced_count": kev_res.get("synced_count", 0),
+        "epss": epss_res,
+        "nvd": nvd_res,
+        **meta,
+    }
 
 
 def extract_stack_fingerprints(
@@ -756,7 +920,6 @@ def extract_stack_fingerprints(
     if "x-drupal-cache" in lower_hdrs or "drupal" in lower_hdrs.get("x-generator", "").lower():
         _add("drupal", None, "HTTP headers indicate Drupal CMS")
 
-    # Cookie-derived passive stack hints (never marks Cloudflare/hidden edge as blind)
     cookie_blob = " ; ".join(cookies or []).lower()
     if "phpsessid=" in cookie_blob or "laravel_session=" in cookie_blob:
         _add("php", None, "Set-Cookie reveals PHP/Laravel session handler")
@@ -765,7 +928,6 @@ def extract_stack_fingerprints(
     if "asp.net_sessionid=" in cookie_blob:
         _add("iis", None, "Set-Cookie reveals ASP.NET / IIS session")
 
-    # Lightweight passive HTML meta/path hints (first 16 KiB)
     if html_body:
         wp_meta = _WP_META_RE.search(html_body)
         if wp_meta:
@@ -804,7 +966,7 @@ def match_target_cves(
     cdn_detected: str | None = None,
     h2_max_streams: int | None = None,
 ) -> dict[str, Any]:
-    """Pragmatically correlate passive stack & OS hints against the updatable CVE/KEV catalog."""
+    """Pragmatically correlate passive stack & OS hints against the updatable CVE/KEV/EPSS catalog."""
     os_hint = detect_os_hint(server_header, powered_by, headers)
     fingerprints = extract_stack_fingerprints(
         server_header,
@@ -845,7 +1007,6 @@ def match_target_cves(
 
         cond = CVE_CONDITIONS.get(cve_id, {})
         req_os = cond.get("os")
-        # Suppress OS-incompatible CVEs (e.g., Windows-only PHP-CGI on Linux/Ubuntu)
         if req_os == "windows" and os_hint in DISTRO_BACKPORT_OS:
             continue
 
@@ -853,7 +1014,6 @@ def match_target_cves(
         affected_lt = str(cve.get("affected_lt") or "").strip()
         exact_versions = cond.get("exact_versions") or ()
 
-        # Enforce exact affected versions when specified (e.g. Apache 2.4.49 only)
         if detected_ver and exact_versions and not any(_semver_eq_or_prefix(detected_ver, v) for v in exact_versions):
             continue
 
@@ -913,6 +1073,7 @@ def match_target_cves(
         key=lambda m: (
             int(m.get("relevance_score") or 0),
             1 if m.get("is_kev") else 0,
+            float(m.get("epss_score") or 0.0),
             float(m.get("cvss") or 0.0),
             str(m.get("cve_id") or ""),
         ),
@@ -935,21 +1096,30 @@ def match_target_cves(
 
 def _pkg_audit_cmd(product_key: str, os_hint: str) -> str:
     if os_hint in {"ubuntu", "debian"}:
-        pkg = {"apache": "apache2", "nginx": "nginx", "openresty": "openresty", "php": "php*", "openssl": "openssl"}.get(
-            product_key, product_key
-        )
+        pkg = {
+            "apache": "apache2",
+            "nginx": "nginx",
+            "openresty": "openresty",
+            "php": "php*",
+            "openssl": "openssl",
+            "tomcat": "tomcat*",
+        }.get(product_key, product_key)
         return (
             f"# Verify whether {os_hint.title()} backported the security fix:\n"
             f"dpkg -l '{pkg}' && apt-cache policy {pkg.rstrip('*')}\n"
             f"zgrep -i 'CVE-' /usr/share/doc/{pkg.rstrip('*')}/changelog.Debian.gz 2>/dev/null | head -n 20"
         )
     if os_hint in {"rhel", "centos"}:
-        pkg = {"apache": "httpd", "nginx": "nginx", "php": "php", "openssl": "openssl"}.get(product_key, product_key)
+        pkg = {"apache": "httpd", "nginx": "nginx", "php": "php", "openssl": "openssl", "tomcat": "tomcat"}.get(
+            product_key, product_key
+        )
         return f"rpm -q --changelog {pkg} | grep -iE 'CVE-|security' | head -n 20"
     if product_key == "apache":
         return "apache2 -v || httpd -v\napachectl -M 2>/dev/null | grep -E 'proxy|rewrite|http2|cgi'"
     if product_key in {"nginx", "openresty"}:
         return "nginx -V 2>&1\nnginx -T 2>/dev/null | grep -nE 'server_tokens|location|alias|resolver|http2|mp4'"
+    if product_key == "tomcat":
+        return "catalina.sh version 2>/dev/null || find /opt /usr/share -name 'catalina.jar' -maxdepth 4 2>/dev/null\ngrep -rn 'readonly' /etc/tomcat* /opt/tomcat*/conf/web.xml 2>/dev/null"
     if product_key == "php":
         return "php -v && php -m"
     if product_key == "openssl":
@@ -973,6 +1143,159 @@ def _upgrade_cmd(product_key: str, os_hint: str, fixed_version: str) -> str:
     )
 
 
+def _select_detection_profile(
+    cve_id: str,
+    cwe: str,
+    product_key: str,
+    cond: dict[str, Any],
+) -> dict[str, Any]:
+    """Select CWE-aware defensive detection patterns (zero generic copy-paste mismatches)."""
+    cwe_up = (cwe or "").strip().upper()
+    if cve_id == "CVE-2025-29927" or cwe_up in {"CWE-285", "CWE-287", "CWE-288", "CWE-306", "CWE-863"}:
+        return {
+            "name": "Authentication & Authorization Bypass Telemetry",
+            "sigma_statuses": [200, 302, 401, 403],
+            "sigma_uri_tokens": ["/admin", "/internal", "/api/admin", "/auth"],
+            "suricata_pcre": r"/(?:x-middleware-subrequest|x-original-url|x-rewrite-url|x-forwarded-for)/i",
+            "suricata_buf": "http.header",
+            "waf_expr": (
+                'any(http.request.headers["x-middleware-subrequest"][*] ne "") '
+                'or any(http.request.headers["x-original-url"][*] ne "") '
+                'or any(http.request.headers["x-rewrite-url"][*] ne "")'
+            ),
+            "default_log_pattern": "(x-middleware-subrequest|x-original-url|401|403|unauthorized|bypass)",
+        }
+    if cwe_up in {"CWE-22", "CWE-23", "CWE-36", "CWE-44", "CWE-98"}:
+        return {
+            "name": "Path Traversal & File Inclusion Telemetry",
+            "sigma_statuses": [200, 400, 403, 404],
+            "sigma_uri_tokens": ["../", "..%2f", "%2e%2e", "%%32", "/.env"],
+            "suricata_pcre": r"/(?:\.\.%2f|\.\.\/|%2e%2e|%%32%65|\/\.env|\/cgi-bin\/)/i",
+            "suricata_buf": "http.uri.raw",
+            "waf_expr": (
+                'http.request.uri.path contains "../" or http.request.uri.path contains "..%2f" '
+                'or http.request.uri.path contains "%2e%2e" or http.request.uri.path contains "%%32"'
+            ),
+            "default_log_pattern": r"(\.\./|\.\.%2f|%2e%2e|%%32|/cgi-bin/)",
+        }
+    if cwe_up in {"CWE-502"} or cve_id == "CVE-2025-24813":
+        return {
+            "name": "Unsafe Deserialization & Partial-PUT Telemetry",
+            "sigma_statuses": [200, 201, 204, 409, 500],
+            "sigma_uri_tokens": [".session", "JSESSIONID", "/invoker/", "/wls-wsat"],
+            "suricata_pcre": r"/(?:rO0AB|aced0005|\.session|Content-Range\s*:\s*bytes)/i",
+            "suricata_buf": "http.request_body",
+            "waf_expr": (
+                '(http.request.method eq "PUT" and any(http.request.headers["content-range"][*] ne "")) '
+                'or http.request.uri.path contains ".session"'
+            ),
+            "default_log_pattern": r"(PUT .*Content-Range|\.session|JSESSIONID=\.|ObjectInputStream|500)",
+        }
+    if cwe_up in {"CWE-918"}:
+        return {
+            "name": "Server-Side Request Forgery (SSRF) Telemetry",
+            "sigma_statuses": [200, 400, 500, 502, 504],
+            "sigma_uri_tokens": ["169.254.169.254", "127.0.0.1", "unix:", "file://", "gopher://"],
+            "suricata_pcre": r"/(?:169\.254\.169\.254|unix:|gopher:\/\/|file:\/\/|metadata\.google\.internal)/i",
+            "suricata_buf": "http.uri.raw",
+            "waf_expr": (
+                'http.request.uri contains "169.254.169.254" or http.request.uri contains "unix:" '
+                'or http.request.uri contains "gopher://" or http.request.uri contains "metadata.google.internal"'
+            ),
+            "default_log_pattern": r"(169\.254\.169\.254|unix:|mod_proxy|502|504)",
+        }
+    if cwe_up in {"CWE-89"}:
+        return {
+            "name": "SQL Injection Telemetry",
+            "sigma_statuses": [200, 400, 403, 500],
+            "sigma_uri_tokens": ["UNION SELECT", "INFORMATION_SCHEMA", "SLEEP(", "WAITFOR"],
+            "suricata_pcre": r"/(?:union(?:\+|%20|\s)+select|information_schema|sleep\(|waitfor(?:\+|%20|\s)+delay)/i",
+            "suricata_buf": "http.uri.raw",
+            "waf_expr": (
+                'lower(http.request.uri.query) contains "union select" '
+                'or lower(http.request.uri.query) contains "information_schema"'
+            ),
+            "default_log_pattern": r"(union.*select|information_schema|sql syntax|500)",
+        }
+    if cwe_up in {"CWE-77", "CWE-78", "CWE-88", "CWE-94"}:
+        return {
+            "name": "Command / Code / Argument Injection Telemetry",
+            "sigma_statuses": [200, 400, 403, 500, 502],
+            "sigma_uri_tokens": ["allow_url_include", "auto_prepend_file", "%ad", "$(", ";id"],
+            "suricata_pcre": r"/(?:%ad-|allow_url_include|auto_prepend_file|\$\(|;(?:\s|%20)*(?:id|whoami|sh|bash))/i",
+            "suricata_buf": "http.uri.raw",
+            "waf_expr": (
+                'lower(http.request.uri) contains "allow_url_include" '
+                'or lower(http.request.uri) contains "auto_prepend_file" '
+                'or lower(http.request.uri) contains "%ad"'
+            ),
+            "default_log_pattern": r"(allow_url_include|auto_prepend_file|%ad|php-cgi|500)",
+        }
+    if cwe_up in {"CWE-444"}:
+        return {
+            "name": "HTTP Request Smuggling / Desync Telemetry",
+            "sigma_statuses": [400, 408, 413, 500, 502],
+            "sigma_uri_tokens": ["HTTP/1.1", "%0d%0a", "Transfer-Encoding"],
+            "suricata_pcre": r"/(?:%0d%0a|Transfer-Encoding\s*:.*chunked)/i",
+            "suricata_buf": "http.uri.raw",
+            "waf_expr": (
+                'http.request.uri contains "%0d%0a" '
+                'or (any(http.request.headers["transfer-encoding"][*] ne "") '
+                'and any(http.request.headers["content-length"][*] ne ""))'
+            ),
+            "default_log_pattern": r"(AH02429|%0d%0a|Transfer-Encoding|400|502)",
+        }
+    if cwe_up in {"CWE-400", "CWE-770", "CWE-835"}:
+        return {
+            "name": "Protocol / Resource Exhaustion DoS Telemetry",
+            "sigma_statuses": [408, 413, 429, 499, 503],
+            "sigma_uri_tokens": ["/", "/api/"],
+            "suricata_pcre": r"/(?:RST_STREAM|CONTINUATION|499|413)/i",
+            "suricata_buf": "http.header",
+            "waf_expr": (
+                f'(http.request.version eq "HTTP/2" and cf.threat_score gt 15) '
+                f'# Pair with Cloudflare Rate Limiting rule (e.g. >100 req / 10s per IP)'
+            ),
+            "default_log_pattern": r"(RST_STREAM|CONTINUATION|413|429|499|503|Out of memory)",
+        }
+    if cwe_up in {"CWE-116", "CWE-79"}:
+        return {
+            "name": "Improper Output Escaping & Rewrite Substitution Telemetry",
+            "sigma_statuses": [200, 400, 403, 500],
+            "sigma_uri_tokens": ["%3f", "%3F", "<script", "RewriteRule"],
+            "suricata_pcre": r"/(?:%3f|%253f|<script|javascript:)/i",
+            "suricata_buf": "http.uri.raw",
+            "waf_expr": 'lower(http.request.uri.path) contains "%3f" or lower(http.request.uri) contains "<script"',
+            "default_log_pattern": r"(%3f|%3F|RewriteRule|AH104|403)",
+        }
+    if cwe_up in {"CWE-119", "CWE-120", "CWE-125", "CWE-193", "CWE-367", "CWE-416", "CWE-787"}:
+        return {
+            "name": "Memory Safety & Worker Crash Telemetry",
+            "sigma_statuses": [400, 416, 500, 502, 504],
+            "sigma_uri_tokens": [".mp4", "%0a", ".jsp", "/"],
+            "suricata_pcre": r"/(?:%0a|%00|\.mp4|\.[jJ][sS][pP])/i",
+            "suricata_buf": "http.uri.raw",
+            "waf_expr": (
+                f'http.request.uri contains "%00" or http.request.uri contains "%0a" '
+                f'# Also monitor origin 502/worker-exit spikes for {product_key}'
+            ),
+            "default_log_pattern": r"(SIGSEGV|worker process .* exited|502|504|segfault|killed)",
+        }
+
+    return {
+        "name": f"Product Perimeter Anomaly Telemetry ({product_key})",
+        "sigma_statuses": [400, 401, 403, 500, 502],
+        "sigma_uri_tokens": ["/admin", "/api", "/cgi-bin"],
+        "suricata_pcre": r"/(?:\.\.\/|%00|%0d%0a|\$\{|%2e%2e)/i",
+        "suricata_buf": "http.uri.raw",
+        "waf_expr": (
+            'cf.threat_score gt 15 or http.request.uri contains "%00" '
+            'or http.request.uri contains "../"'
+        ),
+        "default_log_pattern": str(cond.get("log_pattern") or "(400|401|403|500|502|error|segfault)"),
+    }
+
+
 def build_cve_dossier(
     cve: dict[str, Any],
     *,
@@ -982,17 +1305,38 @@ def build_cve_dossier(
     cdn_detected: str = "",
     detected_version: str = "",
 ) -> dict[str, Any]:
-    """Build a complete, strictly defensive Purple Team dossier for any CVE in the catalog."""
+    """Build a complete, sanitized, CWE-aware defensive Purple Team dossier for any catalog CVE."""
     cve_id = str(cve.get("cve_id") or "CVE-UNKNOWN").upper()
-    pk = str(cve.get("product_key") or "web")
+    pk = sanitize_meta_text(str(cve.get("product_key") or "web"), max_len=40).lower() or "web"
     title = str(cve.get("title") or cve_id)
     desc = str(cve.get("description") or "")
     fixed_ver = str(cve.get("fixed_version") or "Apply latest vendor security update")
     req_action = str(cve.get("required_action") or "Upgrade affected software to the vendor-patched release.")
+    cwe = sanitize_meta_text(str(cve.get("cwe") or ""), max_len=24).upper()
     cond = CVE_CONDITIONS.get(cve_id, {})
 
-    clean_target = target.strip() or "example.com"
-    clean_os = os_hint or detect_os_hint(server_header, "", {})
+    clean_target = _safe_target_for_dossier(target)
+    clean_server = sanitize_meta_text(server_header, max_len=80)
+    clean_os = sanitize_meta_text(os_hint, max_len=24).lower() or detect_os_hint(clean_server, "", {})
+    clean_cdn = sanitize_meta_text(cdn_detected, max_len=48)
+    clean_ver = sanitize_meta_text(detected_version, max_len=32)
+
+    epss_score = float(cve.get("epss_score") or 0.0)
+    epss_pct = float(cve.get("epss_percentile") or 0.0)
+    cvss_val = float(cve.get("cvss") or 0.0)
+    cvss_vec = str(cve.get("cvss_vector") or "")
+
+    raw_refs = cve.get("references") if isinstance(cve.get("references"), list) else []
+    safe_refs: list[dict[str, Any]] = []
+    for ref in raw_refs:
+        if not isinstance(ref, dict):
+            continue
+        u = sanitize_reference_url(str(ref.get("url") or ""))
+        if not u:
+            continue
+        tags = [sanitize_meta_text(str(t), max_len=32) for t in (ref.get("tags") or []) if str(t).strip()][:3]
+        safe_refs.append({"url": u, "tags": tags})
+
     prereq = str(cond.get("prereq") or f"Applies if `{cve.get('product') or pk}` is running an unpatched build.")
     mechanics = str(
         cond.get("mechanics")
@@ -1000,21 +1344,28 @@ def build_cve_dossier(
         or "Consult the official NVD and vendor security advisories for architectural root-cause details."
     )
     internal_verify = str(cond.get("verify_internal") or _pkg_audit_cmd(pk, clean_os))
-    log_pat = str(cond.get("log_pattern") or "(400|403|404|500|\\.\\./)")
+    profile = _select_detection_profile(cve_id, cwe, pk, cond)
+    log_pat = str(cond.get("log_pattern") or profile["default_log_pattern"])
 
-    # Applicability verdict tailored to the current target
     app_lines = [
-        f"Target `{clean_target}` reported Server `{server_header or '(hidden)'}`"
+        f"Target `{clean_target}` reported Server `{clean_server or '(hidden)'}`"
         + (f" on `{clean_os}`." if clean_os else "."),
         prereq,
     ]
-    if detected_version and cve.get("affected_lt"):
+    if epss_score > 0:
         app_lines.append(
-            f"Disclosed version `{detected_version}` is numerically below upstream `{cve.get('affected_lt')}` — "
+            f"FIRST EPSS 30-day exploitation probability: {epss_score * 100:.1f}% "
+            f"(percentile {epss_pct * 100:.1f}%)."
+        )
+    if clean_ver and cve.get("affected_lt"):
+        app_lines.append(
+            f"Disclosed version `{clean_ver}` is numerically below upstream `{cve.get('affected_lt')}` — "
             "confirm internally whether distro security patches were backported."
         )
-    if cond.get("cdn_mitigated") and cdn_detected:
-        app_lines.append(f"Managed CDN/WAF `{cdn_detected}` is present in front of origin, lowering direct exploitation exposure.")
+    if cond.get("cdn_mitigated") and clean_cdn:
+        app_lines.append(
+            f"Managed CDN/WAF `{clean_cdn}` is present in front of origin, lowering direct exploitation exposure."
+        )
 
     verification_steps = [
         {
@@ -1022,7 +1373,7 @@ def build_cve_dossier(
             "title": "Passive External Banner & Transport Verification",
             "explanation": "Confirm exposed server banner, HTTP protocol negotiation, and edge headers non-destructively.",
             "command": (
-                f"curl -sI https://{clean_target}/ | grep -iE 'server:|x-powered-by:|strict-transport|via:|cf-ray'\n"
+                f"curl -sIL --max-redirs 5 https://{clean_target}/ | grep -iE 'server:|x-powered-by:|strict-transport|via:|cf-ray'\n"
                 f"openssl s_client -connect {clean_target}:443 -servername {clean_target} -alpn h2 </dev/null 2>/dev/null | grep -E 'Protocol|Cipher|ALPN'"
             ),
         },
@@ -1040,7 +1391,6 @@ def build_cve_dossier(
         },
     ]
 
-    # Tailored defensive remediation steps
     config_hardening = (
         "# Disable version banner leakage & apply defense-in-depth\n"
         "ServerTokens Prod\nServerSignature Off"
@@ -1048,6 +1398,9 @@ def build_cve_dossier(
         else "# Disable version leakage & enforce OWASP HTTP/2 + header limits\n"
         "server_tokens off;\nmerge_slashes on;\nkeepalive_requests 1000;\nhttp2_max_concurrent_streams 128;"
         if pk in {"nginx", "openresty"}
+        else "# Enforce DefaultServlet readonly=true and disable unused PUT/TRACE methods in conf/web.xml\n"
+        "<init-param><param-name>readonly</param-name><param-value>true</param-value></init-param>"
+        if pk == "tomcat"
         else f"# Apply vendor configuration hardening for {pk}\n# Required action: {req_action}"
     )
 
@@ -1069,63 +1422,69 @@ def build_cve_dossier(
             "title": "Validate Syntax, Reload & Re-Scan Regression",
             "explanation": "Never reload production configs blind — validate config syntax first, then verify via ScopeScan.",
             "code": (
-                ("sudo apachectl configtest && sudo systemctl reload apache2" if pk == "apache" else "sudo nginx -t && sudo systemctl reload nginx")
+                (
+                    "sudo apachectl configtest && sudo systemctl reload apache2"
+                    if pk == "apache"
+                    else "sudo nginx -t && sudo systemctl reload nginx"
+                    if pk in {"nginx", "openresty"}
+                    else f"# Validate {pk} configuration syntax and perform graceful service reload"
+                )
                 + f"\n# Then click 'Fresh Re-Scan' in ScopeScan Live Audit for {clean_target}"
             ),
         },
     ]
 
     sigma_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"scopescan-cve-{cve_id}-{clean_target}"))
+    sigma_statuses = "\n".join(f"      - {st}" for st in profile["sigma_statuses"])
+    sigma_tokens = "\n".join(f"      - '{tok}'" for tok in profile["sigma_uri_tokens"])
+    suricata_sid = 9001000 + (abs(hash(cve_id)) % 89000)
+
     detections = {
         "sigma": (
-            f"title: Detection for {cve_id} ({title}) on {clean_target}\n"
+            f"title: {profile['name']} — {cve_id} ({title}) on {clean_target}\n"
             f"id: {sigma_uuid}\n"
             "status: stable\n"
-            f"description: Monitors webserver/proxy telemetry for anomalous indicators related to {cve_id}.\n"
+            f"description: CWE-aligned ({cwe or 'general'}) webserver/proxy telemetry rule for {cve_id}.\n"
             "logsource:\n"
             "  category: webserver\n"
             "detection:\n"
             "  selection_status:\n"
             "    sc-status:\n"
-            "      - 400\n"
-            "      - 403\n"
-            "      - 413\n"
-            "      - 499\n"
-            "      - 502\n"
+            f"{sigma_statuses}\n"
             "  selection_uri:\n"
             "    cs-uri-stem|contains:\n"
-            "      - '../'\n"
-            "      - '.env'\n"
-            "      - 'cgi-bin'\n"
+            f"{sigma_tokens}\n"
             "  condition: selection_status and selection_uri\n"
-            f"level: {'critical' if float(cve.get('cvss') or 0) >= 9.0 else 'high'}\n"
+            f"level: {'critical' if cvss_val >= 9.0 else 'high'}\n"
             "tags:\n"
             f"  - attack.{str(cve.get('mitre_technique') or 't1190').lower()}\n"
             f"  - cve.{cve_id.lower()}\n"
         ),
         "suricata": (
-            f"# Suricata IDS Telemetry Rule for {cve_id} ({clean_target})\n"
-            f'alert http any any -> $HOME_NET any (msg:"SCOPESCAN {cve_id} Anomaly Probe ({clean_target})"; '
-            'flow:established,to_server; http.uri.raw; pcre:"/(?:\\.\\.%2f|\\.\\.\\/|%%32|\\.env|x-middleware-subrequest)/i"; '
-            f'classtype:web-application-attack; reference:url,nvd.nist.gov/vuln/detail/{cve_id}; sid:9001001; rev:1;)\n'
+            f"# Suricata IDS Telemetry Rule ({profile['name']}) for {cve_id} ({clean_target})\n"
+            f'alert http any any -> $HOME_NET any (msg:"SCOPESCAN {cve_id} {cwe or pk} Probe ({clean_target})"; '
+            f"flow:established,to_server; {profile['suricata_buf']}; pcre:\"{profile['suricata_pcre']}\"; "
+            f"classtype:web-application-attack; reference:url,nvd.nist.gov/vuln/detail/{cve_id}; sid:{suricata_sid}; rev:1;)\n"
         ),
         "waf": (
-            f"# Cloudflare WAF / ModSecurity Guardrail for {cve_id} ({clean_target})\n"
-            "# Cloudflare Custom Rule:\n"
-            '(http.request.uri.path contains "../" or http.request.uri.path contains "..%2f" '
-            'or any(http.request.headers["x-middleware-subrequest"][*] ne ""))'
+            f"# Cloudflare WAF / Edge Guardrail ({profile['name']}) for {cve_id} ({clean_target})\n"
+            "# Cloudflare Custom Rule Expression:\n"
+            f"{profile['waf_expr']}\n"
         ),
         "log_hunting": (
-            f"# SOC Log-Hunting Commands for {cve_id} on {clean_target}\n"
-            f"grep -iE '{log_pat}' /var/log/nginx/*.log /var/log/apache2/*.log /var/log/httpd/*.log 2>/dev/null | tail -n 30\n"
-            f"journalctl -u nginx -u apache2 -u httpd --since '24 hours ago' --no-pager | grep -iE 'error|segfault|killed' | tail -n 20\n"
+            f"# SOC Log-Hunting Commands ({profile['name']}) for {cve_id} on {clean_target}\n"
+            f"grep -iE '{log_pat}' /var/log/nginx/*.log /var/log/apache2/*.log /var/log/httpd/*.log /var/log/tomcat*/*.log 2>/dev/null | tail -n 30\n"
+            "journalctl -u nginx -u apache2 -u httpd -u tomcat --since '24 hours ago' --no-pager 2>/dev/null | grep -iE 'error|segfault|killed|exception' | tail -n 20\n"
         ),
     }
 
     md_lines = [
         f"# {cve_id} — {title}",
-        f"- **Target:** `{clean_target}` (`{server_header or 'unknown'}`)",
-        f"- **Severity:** {str(cve.get('severity') or 'high').upper()} (CVSS {cve.get('cvss') or 'N/A'}) | **CISA KEV:** {'Yes' if cve.get('is_kev') else 'No'}",
+        f"- **Target:** `{clean_target}` (`{clean_server or 'unknown'}`)",
+        f"- **Severity:** {str(cve.get('severity') or 'high').upper()} (CVSS {cvss_val or 'N/A'})"
+        + (f" | **EPSS:** {epss_score * 100:.1f}% (P{epss_pct * 100:.0f})" if epss_score > 0 else "")
+        + f" | **CISA KEV:** {'Yes' if cve.get('is_kev') else 'No'}",
+        f"- **CWE / Detection Profile:** {cwe or 'N/A'} — {profile['name']}",
         f"- **Fixed Release:** {fixed_ver}",
         f"- **NVD:** https://nvd.nist.gov/vuln/detail/{cve_id}",
         "",
@@ -1147,6 +1506,17 @@ def build_cve_dossier(
             for s in remediation_steps
         ],
     ]
+    if safe_refs:
+        md_lines.extend(
+            [
+                "",
+                "## Verified External Advisories & References (Metadata Links Only)",
+                *[
+                    f"- [{', '.join(r['tags']) or 'Reference'}]({r['url']})"
+                    for r in safe_refs
+                ],
+            ]
+        )
 
     return {
         "summary": {
@@ -1156,8 +1526,11 @@ def build_cve_dossier(
             "product": str(cve.get("product") or pk),
             "product_key": pk,
             "severity": str(cve.get("severity") or "high"),
-            "cvss": float(cve.get("cvss") or 0.0),
-            "cwe": str(cve.get("cwe") or ""),
+            "cvss": cvss_val,
+            "cvss_vector": cvss_vec,
+            "epss_score": epss_score,
+            "epss_percentile": epss_pct,
+            "cwe": cwe,
             "mitre_technique": str(cve.get("mitre_technique") or "T1190"),
             "is_kev": bool(cve.get("is_kev")),
             "ransomware_use": str(cve.get("ransomware_use") or "Unknown"),
@@ -1166,17 +1539,19 @@ def build_cve_dossier(
             "required_action": req_action,
             "nvd_url": f"https://nvd.nist.gov/vuln/detail/{cve_id}",
             "target": clean_target,
-            "server_header": server_header,
+            "server_header": clean_server,
             "os_hint": clean_os,
-            "detected_version": detected_version,
+            "detected_version": clean_ver,
+            "detection_profile": profile["name"],
         },
         "applicability": {
             "summary_lines": app_lines,
             "prerequisite": prereq,
             "distro_backport_check": clean_os in DISTRO_BACKPORT_OS,
-            "cdn_mitigated": bool(cond.get("cdn_mitigated") and cdn_detected),
+            "cdn_mitigated": bool(cond.get("cdn_mitigated") and clean_cdn),
         },
         "mechanics": mechanics,
+        "references": safe_refs,
         "verification_steps": verification_steps,
         "remediation_steps": remediation_steps,
         "detections": detections,

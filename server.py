@@ -23,7 +23,7 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer
 
 from scopescan import __version__
 from scopescan.config import AppConfig
-from scopescan.cve_db import sync_cisa_kev
+from scopescan.cve_db import sync_all_intel
 from scopescan.storage import Storage
 from scopescan.web import ScopeScanWSGIApp, create_app
 
@@ -130,10 +130,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.sync_cves:
         store = Storage(config.db_path)
         try:
-            summary = sync_cisa_kev(store, timeout=15.0)
+            summary = sync_all_intel(store, timeout=20.0, min_kev_records=100)
             summary["pruned"] = store.prune_old_records(keep_days=30)
         except Exception as exc:  # noqa: BLE001 — CLI entrypoint reports error and exits 1 cleanly
-            sys.stderr.write(f"CISA KEV sync failed: {exc}\n")
+            sys.stderr.write(f"Threat intel sync failed: {exc}\n")
             return 1
         finally:
             store.close()

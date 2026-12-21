@@ -1941,10 +1941,10 @@
           </div>
         </div>
         <div class="sx-19">
-          <strong>Provenance &amp; Cache:</strong> Backed by the official <strong>CISA KEV JSON feed</strong> plus curated web-stack CVE rules in local SQLite WAL. Auto-synced daily via <code>scopescan-cve-sync.timer</code> (15s timeout); audits never call external CVE APIs live and gracefully serve the cached SQLite catalog if CISA is unreachable.
+          <strong>Multi-Feed Provenance &amp; Safety:</strong> Backed by official <strong>CISA KEV</strong>, <strong>FIRST EPSS</strong>, and <strong>NVD API 2.0</strong> feeds plus declarative web-stack rules (<code>curated_cves.json</code>) in local SQLite WAL. Auto-synced daily via hardened <code>scopescan-cve-sync.timer</code> (host-allowlisted HTTPS, anti-zip-bomb bounds, metadata-only — zero exploit/PoC execution).
         </div>
         <div class="scan-bar sx-16">
-          <input class="text-input" id="cveSearchInput" type="text" placeholder="Search CVE ID, product (nginx, apache, php, openssl), CWE, or keyword..." maxlength="120" />
+          <input class="text-input" id="cveSearchInput" type="text" placeholder="Search CVE ID, product (nginx, apache, tomcat, php, openssl), CWE, or keyword..." maxlength="120" />
           <button class="btn sm" data-action="search-cves">Search Catalog</button>
         </div>
         <div class="mod-chips" id="cveFilterChips"></div>
@@ -1985,8 +1985,8 @@
 
     <footer class="site-footer">
       <div>
-        <strong>ScopeScan Engine v3.2</strong> &bull; Engineered by <span class="brand-handle">the 0utspoken</span> &bull;
-        Zero-Dep Python Stdlib &bull; Raw TLS/JA4S &amp; ML-KEM &bull; QUIC/HTTP3 &amp; ECH &bull; HTTP/2 Frames &bull; Kernel TCP_INFO &bull; SHA-256 CSP
+        <strong>ScopeScan Engine v3.3</strong> &bull; Engineered by <span class="brand-handle">the 0utspoken</span> &bull;
+        Zero-Dep Python Stdlib &bull; Raw TLS/JA4S &amp; ML-KEM &bull; QUIC/HTTP3 &amp; ECH &bull; HTTP/2 Frames &bull; Kernel TCP_INFO &bull; KEV+EPSS+NVD &bull; SHA-256 CSP
       </div>
       <div class="footer-links">
         <button class="btn sm green" data-action="audit-self-portal">Audit This Portal</button>
@@ -2123,7 +2123,8 @@
             <li><strong>SSRF-Hardened &amp; IP-Pinned:</strong> Single-resolve public-routable IP validation blocking RFC1918, loopback, CGNAT, NAT64, and cloud metadata (<code>169.254.169.254</code>), pinning HTTP &amp; TLS sockets directly to the validated IP, and allowing only canonical same-root HTTPS redirects.</li>
             <li><strong>Zero-Leak SaaS OPSEC &amp; Capability URLs:</strong> Cross-tenant feeds (<code>/api/scans</code>, <code>/api/history</code>), local CLI reports (<code>/api/reports</code>), and manual KEV sync (<code>/api/cves/sync</code>) are disabled in public SaaS mode. Passive share links use 128-bit unguessable <code>/r/&lt;token&gt;</code> IDs with <code>X-Robots-Tag: noindex, nofollow</code>; Level 2 active audits are never published on <code>/r/</code>.</li>
             <li><strong>Abuse Controls &amp; Hardened Host:</strong> SQLite cross-worker sliding-window rate limits, per-target cooldowns, hourly target caps, <code>.gov/.mil</code> &amp; <code>optout.txt</code> blocklists, Nginx <code>limit_req</code>, SHA-256 CSP, <code>HSTS preload</code>, <code>COOP/CORP</code>, unprivileged <code>scopescan</code> user with <code>ProtectHome=yes</code>, and cgroup limits.</li>
-            <li><strong>Verified Quality Gate:</strong> Zero-dependency stdlib AST guard, strict SHA-256 CSP (zero <code>'unsafe-inline'</code>), zero unsafe DOM sinks or inline styles frontend guard across <code>index.html</code> + <code>assets/ebpf-*.js</code>, 34 offline unit/integration tests (QUIC/UDP, TLS byte spans, Dual-Stack drift, 3-Canary SimHash, Singleflight, Node.js eBPF Verifier/XDP harness), and 1000-request concurrent TCP stress benchmark.</li>
+            <li><strong>Hardened Multi-Feed Intel &amp; Dossier Sanitization:</strong> Daily <code>scopescan-cve-sync.timer</code> (<code>systemd-analyze security 1.2 OK</code>) merges CISA KEV, FIRST EPSS, and NVD API 2.0 strictly over host-allowlisted HTTPS with bounded gzip decompression and sanity thresholds. Dossier query parameters enforce strict hostname/character validation to prevent reflected shell/Markdown injection; zero PoC code is ever fetched or executed.</li>
+            <li><strong>Verified Quality Gate:</strong> Zero-dependency stdlib AST guard, strict SHA-256 CSP (zero <code>'unsafe-inline'</code>), zero unsafe DOM sinks or inline styles frontend guard across all frontend bundles, 45+ offline unit/integration tests (QUIC/UDP, TLS byte spans, Dual-Stack drift, 3-Canary SimHash, Singleflight, multi-feed KEV/EPSS/NVD &amp; dossier security, Node.js Red Ops + eBPF harnesses), and 1000-request concurrent TCP stress benchmark.</li>
           </ul>
         </div>
       </div>
@@ -2395,6 +2396,7 @@
       verifyingBusy: false,
       cveProduct: '',
       cveKevOnly: false,
+      cveSort: 'risk',
       cveQuery: '',
       cveScopeMode: 'all',
       cveCatalog: [],
@@ -2697,7 +2699,7 @@
       const md = [
         `# ScopeScan Perimeter Security Audit Report — ${s.target}`,
         '',
-        `- **Assessed By:** ScopeScan Engine v3.0 (by the 0utspoken)`,
+        `- **Assessed By:** ScopeScan Engine v3.3 (by the 0utspoken)`,
         `- **Scanned At:** ${s.scanned_at || new Date().toISOString()}`,
         `- **Overall Grade:** **${s.grade} (${s.security_score}/100)**`,
         `- **Pinned IP(s):** ${(s.addresses || []).join(', ') || 'n/a'}`,
@@ -3187,7 +3189,8 @@
                   m.distro_backport_risk ? el('span', { class: 'badge muted', text: 'Backport Check' }) : null,
                   m.optional_module ? el('span', { class: 'badge muted', text: 'Conditional' }) : null,
                   m.cdn_mitigated ? el('span', { class: 'badge green', text: 'CDN Mitigated' }) : null,
-                  m.cvss ? el('span', { class: `badge ${m.cvss >= 9 ? 'red' : m.cvss >= 7 ? 'amber' : 'muted'}`, text: `CVSS ${Number(m.cvss).toFixed(1)}` }) : null
+                  m.cvss ? el('span', { class: `badge ${m.cvss >= 9 ? 'red' : m.cvss >= 7 ? 'amber' : 'muted'}`, text: `CVSS ${Number(m.cvss).toFixed(1)}` }) : null,
+                  Number(m.epss_score || 0) > 0 ? el('span', { class: `badge ${m.epss_score >= 0.5 ? 'red' : m.epss_score >= 0.1 ? 'amber' : 'muted'}`, text: `EPSS ${(Number(m.epss_score) * 100).toFixed(1)}%` }) : null
                 )
               ),
               el('div', { class: 'u-text-body', text: m.match_note }),
@@ -3542,21 +3545,36 @@
     function renderPurpleView() {
       const meta = state.cveMeta || {};
       const kevFeed = (meta.feeds || []).find(f => f.feed_name === 'cisa-kev');
-      const syncStamp = kevFeed && kevFeed.synced_at
-        ? ` • KEV synced ${kevFeed.synced_at.slice(0, 10)} (v${kevFeed.catalog_version || '?'})`
-        : (state.serverMode === 'local' ? ' • CISA KEV not synced yet (click Sync)' : ' • CISA KEV auto-synced daily via timer');
-      document.getElementById('cveMetaBadge').textContent = `${meta.total_cves ?? state.stats.cve_count ?? 0} CVEs (${meta.kev_count ?? state.stats.kev_count ?? 0} KEV)${syncStamp}`;
+      const epssFeed = (meta.feeds || []).find(f => f.feed_name === 'first-epss');
+      const nvdFeed = (meta.feeds || []).find(f => f.feed_name === 'nvd-kev');
+      const syncParts = [];
+      if (kevFeed && kevFeed.synced_at) syncParts.push(`KEV ${kevFeed.synced_at.slice(0, 10)}`);
+      if (epssFeed && epssFeed.synced_at && !epssFeed.last_error) syncParts.push(`EPSS ${epssFeed.synced_at.slice(0, 10)}`);
+      if (nvdFeed && nvdFeed.synced_at && !nvdFeed.last_error) syncParts.push(`NVD ${nvdFeed.synced_at.slice(0, 10)}`);
+      const syncStamp = syncParts.length
+        ? ` • ${syncParts.join(' | ')}`
+        : (state.serverMode === 'local' ? ' • Feeds not synced yet (click Sync)' : ' • Auto-synced daily via timer');
+      const epssCount = meta.epss_enriched_count ?? state.stats.epss_enriched_count ?? 0;
+      const cvssCount = meta.cvss_enriched_count ?? state.stats.cvss_enriched_count ?? 0;
+      const enrichInfo = (epssCount || cvssCount) ? ` • ${epssCount} EPSS • ${cvssCount} CVSS` : '';
+      document.getElementById('cveMetaBadge').textContent = `${meta.total_cves ?? state.stats.cve_count ?? 0} CVEs (${meta.kev_count ?? state.stats.kev_count ?? 0} KEV${enrichInfo})${syncStamp}`;
 
       const btnSync = document.getElementById('btnSyncCves');
       btnSync.classList.toggle('hidden', state.serverMode !== 'local');
       btnSync.disabled = state.cveSyncing;
-      btnSync.textContent = state.cveSyncing ? 'Syncing CISA KEV...' : 'Sync CISA KEV Feed';
+      btnSync.textContent = state.cveSyncing ? 'Syncing KEV + EPSS + NVD...' : 'Sync Threat Intel Feeds';
 
       const s = state.currentScan || {};
       const matchedList = (s.cve_intel && Array.isArray(s.cve_intel.matches)) ? s.cve_intel.matches : [];
       const products = [
         { id: '', label: 'All Products' }, { id: 'nginx', label: 'nginx' }, { id: 'openresty', label: 'openresty' },
-        { id: 'apache', label: 'apache' }, { id: 'php', label: 'php' }, { id: 'openssl', label: 'openssl' }, { id: 'nextjs', label: 'nextjs' }
+        { id: 'apache', label: 'apache' }, { id: 'tomcat', label: 'tomcat' }, { id: 'php', label: 'php' },
+        { id: 'openssl', label: 'openssl' }, { id: 'nextjs', label: 'nextjs' }
+      ];
+      const sortOpts = [
+        { id: 'risk', label: 'Sort: Priority' },
+        { id: 'epss', label: 'Sort: EPSS %' },
+        { id: 'cvss', label: 'Sort: CVSS' }
       ];
       const filterChips = document.getElementById('cveFilterChips');
       clearEl(filterChips);
@@ -3566,6 +3584,7 @@
       }
       products.forEach(p => filterChips.appendChild(el('button', { class: `chip ${state.cveProduct === p.id ? 'on' : ''}`, dataset: { action: 'cve-product', arg: p.id }, text: p.label })));
       filterChips.appendChild(el('button', { class: `chip ${state.cveKevOnly ? 'on' : ''}`, dataset: { action: 'cve-toggle-kev' }, text: `${state.cveKevOnly ? '✓ ' : ''}CISA KEV Only` }));
+      sortOpts.forEach(opt => filterChips.appendChild(el('button', { class: `chip ${state.cveSort === opt.id ? 'on' : ''}`, dataset: { action: 'cve-sort', arg: opt.id }, text: opt.label })));
 
       const syncBanner = document.getElementById('cveSyncBanner');
       clearEl(syncBanner);
@@ -3614,7 +3633,8 @@
                 el('span', { class: 'badge', text: c.product_key || c.product || 'general' }),
                 c.is_kev ? el('span', { class: 'badge red', text: 'CISA KEV' }) : null,
                 c.ransomware_use === 'Known' ? el('span', { class: 'badge amber', text: 'Ransomware' }) : null,
-                c.cvss ? el('span', { class: 'badge muted', text: `CVSS ${Number(c.cvss).toFixed(1)}` }) : null,
+                c.cvss ? el('span', { class: `badge ${c.cvss >= 9 ? 'red' : c.cvss >= 7 ? 'amber' : 'muted'}`, text: `CVSS ${Number(c.cvss).toFixed(1)}` }) : null,
+                Number(c.epss_score || 0) > 0 ? el('span', { class: `badge ${c.epss_score >= 0.5 ? 'red' : c.epss_score >= 0.1 ? 'amber' : 'muted'}`, text: `EPSS ${(Number(c.epss_score) * 100).toFixed(1)}%` }) : null,
                 el('a', { class: 'cve-link', href: `https://nvd.nist.gov/vuln/detail/${encodeURIComponent(c.cve_id)}`, target: '_blank', rel: 'noopener noreferrer', dataset: { action: 'noop' }, text: 'NVD ↗' })
               )
             ),
@@ -3807,12 +3827,15 @@
       const app = d.applicability || {};
       document.getElementById('dossierTitle').textContent = `${sum.cve_id} — ${sum.title}`;
       document.getElementById('dossierSubtitle').textContent =
-        `Target: ${sum.target} (${sum.server_header || 'hidden banner'}) • Fixed: ${sum.fixed_version} • ${sum.cwe || 'CWE'} / ${sum.mitre_technique}`;
+        `Target: ${sum.target} (${sum.server_header || 'hidden banner'}) • Fixed: ${sum.fixed_version} • ${sum.cwe || 'CWE'} / ${sum.mitre_technique}${sum.detection_profile ? ` • ${sum.detection_profile}` : ''}`;
 
       const badgeWrap = document.getElementById('dossierBadges');
       clearEl(badgeWrap);
+      const epssVal = Number(sum.epss_score || 0);
+      const epssPct = Number(sum.epss_percentile || 0);
       appendChildren(badgeWrap, [
-        el('span', { class: `badge ${sum.cvss >= 9 ? 'red' : sum.cvss >= 7 ? 'amber' : 'muted'}`, text: `CVSS ${Number(sum.cvss || 0).toFixed(1)}` }),
+        el('span', { class: `badge ${sum.cvss >= 9 ? 'red' : sum.cvss >= 7 ? 'amber' : 'muted'}`, text: sum.cvss ? `CVSS ${Number(sum.cvss).toFixed(1)}` : 'CVSS N/A' }),
+        epssVal > 0 ? el('span', { class: `badge ${epssVal >= 0.5 ? 'red' : epssVal >= 0.1 ? 'amber' : 'muted'}`, text: `EPSS ${(epssVal * 100).toFixed(1)}% (P${Math.round(epssPct * 100)})` }) : null,
         sum.is_kev ? el('span', { class: 'badge red', text: 'CISA KEV' }) : null,
         sum.ransomware_use === 'Known' ? el('span', { class: 'badge amber', text: 'Ransomware' }) : null,
         app.distro_backport_check ? el('span', { class: 'badge muted', text: 'Distro Backport Check' }) : null,
@@ -3860,12 +3883,36 @@
       clearEl(body);
       const sumUl = el('ul', { class: 'u-ul-sm' });
       (app.summary_lines || []).forEach(line => sumUl.appendChild(el('li', { text: line })));
+      const refs = Array.isArray(d.references) ? d.references.filter(r => r && /^https?:\/\//i.test(String(r.url || ''))) : [];
+      let refsBlock = null;
+      if (refs.length) {
+        const refUl = el('ul', { class: 'u-ul-sm' });
+        refs.forEach(r => {
+          const tagText = Array.isArray(r.tags) && r.tags.length ? `[${r.tags.join(', ')}] ` : '';
+          refUl.appendChild(el('li', {},
+            tagText ? el('strong', { text: tagText }) : null,
+            el('a', { class: 'cve-link', href: r.url, target: '_blank', rel: 'noopener noreferrer', text: r.url })
+          ));
+        });
+        refsBlock = el('div', { class: 'dossier-step' },
+          el('div', { class: 'section-title u-mb-5' },
+            el('span', { text: 'Verified External Advisories & References' }),
+            el('span', { class: 'badge muted', text: 'Metadata links only — never fetched/executed' })
+          ),
+          refUl
+        );
+      }
+
       appendChildren(body, [
         el('div', { class: 'alert warn u-mt-0' }, el('div', {}, el('strong', { text: `Pragmatic Applicability (${sum.target}):` }), sumUl)),
         el('div', { class: 'dossier-step' },
-          el('div', { class: 'section-title u-mb-5', text: 'Technical Root-Cause Mechanics' }),
+          el('div', { class: 'section-title u-mb-5' },
+            el('span', { text: 'Technical Root-Cause Mechanics' }),
+            sum.cvss_vector ? el('code', { class: 'u-mono-sm', text: sum.cvss_vector }) : null
+          ),
           el('div', { class: 'u-text-body-lg', text: d.mechanics || '' })
         ),
+        refsBlock,
         el('div', {}, el('div', { class: 'section-title', text: 'Step-by-Step Non-Destructive Verification & Package Audit' }), verGrid),
         el('div', {}, el('div', { class: 'section-title', text: 'Step-by-Step Remediation, Hardening & Verification' }), remGrid),
         el('div', { class: 'dossier-step' },
@@ -3884,7 +3931,8 @@
         const q = encodeURIComponent(state.cveQuery || '');
         const p = encodeURIComponent(state.cveProduct || '');
         const kev = state.cveKevOnly ? '1' : '0';
-        const resp = await fetch(`/api/cves?q=${q}&product=${p}&kev=${kev}&limit=30`);
+        const sort = encodeURIComponent(state.cveSort || 'risk');
+        const resp = await fetch(`/api/cves?q=${q}&product=${p}&kev=${kev}&sort=${sort}&limit=30`);
         if (!resp.ok) return;
         const data = await resp.json();
         state.cveCatalog = Array.isArray(data.cves) ? data.cves : [];
@@ -3898,7 +3946,7 @@
       state.cveSyncMsg = null;
       renderPurpleView();
       try {
-        const resp = await fetch('/api/cves/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+        const resp = await fetch('/api/cves/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enrich: true }) });
         const data = await resp.json();
         if (!resp.ok) {
           state.cveSyncMsg = { ok: false, text: data.error || `Sync failed (HTTP ${resp.status})` };
@@ -4860,6 +4908,7 @@
       } else if (action === 'search-cves') { state.cveQuery = document.getElementById('cveSearchInput').value.trim(); loadCveCatalog(); }
       else if (action === 'cve-product') { state.cveProduct = arg || ''; loadCveCatalog(); }
       else if (action === 'cve-toggle-kev') { state.cveKevOnly = !state.cveKevOnly; loadCveCatalog(); }
+      else if (action === 'cve-sort') { state.cveSort = arg || 'risk'; loadCveCatalog(); }
       else if (action === 'sync-cves') syncCisaKev();
       else if (action === 'set-purple-rule') { state.purpleRuleTab = arg || 'sigma'; renderPurpleView(); }
       else if (action === 'copy-purple-snippet') {

@@ -116,6 +116,9 @@ class Storage:
                     title TEXT NOT NULL,
                     severity TEXT NOT NULL DEFAULT 'high',
                     cvss REAL NOT NULL DEFAULT 0.0,
+                    cvss_vector TEXT NOT NULL DEFAULT '',
+                    epss_score REAL NOT NULL DEFAULT 0.0,
+                    epss_percentile REAL NOT NULL DEFAULT 0.0,
                     cwe TEXT NOT NULL DEFAULT '',
                     mitre_technique TEXT NOT NULL DEFAULT 'T1190',
                     fixed_version TEXT NOT NULL DEFAULT '',
@@ -125,6 +128,7 @@ class Storage:
                     due_date TEXT NOT NULL DEFAULT '',
                     description TEXT NOT NULL DEFAULT '',
                     required_action TEXT NOT NULL DEFAULT '',
+                    references_json TEXT NOT NULL DEFAULT '[]',
                     source TEXT NOT NULL DEFAULT 'curated',
                     updated_at TEXT NOT NULL
                 );
@@ -141,10 +145,22 @@ class Storage:
                 );
                 """
             )
-            # Safe schema migration for existing DBs created before created_ts column
+            # Safe schema migrations for existing SQLite databases
             cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(domain_verifications)").fetchall()}
             if "created_ts" not in cols:
                 conn.execute("ALTER TABLE domain_verifications ADD COLUMN created_ts REAL NOT NULL DEFAULT 0")
+            cve_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(cve_catalog)").fetchall()}
+            if "cvss_vector" not in cve_cols:
+                conn.execute("ALTER TABLE cve_catalog ADD COLUMN cvss_vector TEXT NOT NULL DEFAULT ''")
+            if "epss_score" not in cve_cols:
+                conn.execute("ALTER TABLE cve_catalog ADD COLUMN epss_score REAL NOT NULL DEFAULT 0.0")
+            if "epss_percentile" not in cve_cols:
+                conn.execute("ALTER TABLE cve_catalog ADD COLUMN epss_percentile REAL NOT NULL DEFAULT 0.0")
+            if "references_json" not in cve_cols:
+                conn.execute("ALTER TABLE cve_catalog ADD COLUMN references_json TEXT NOT NULL DEFAULT '[]'")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_cve_kev_epss_cvss ON cve_catalog(is_kev DESC, epss_score DESC, cvss DESC)"
+            )
 
     def check_rate_limit(
         self,
@@ -347,7 +363,11 @@ class Storage:
         )
         cve_count = int(conn.execute("SELECT COUNT(*) FROM cve_catalog").fetchone()[0])
         kev_count = int(conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE is_kev = 1").fetchone()[0])
-        curated_count = int(conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE source = 'curated'").fetchone()[0])
+        curated_count = int(
+            conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE source LIKE 'curated%'").fetchone()[0]
+        )
+        epss_count = int(conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE epss_score > 0").fetchone()[0])
+        cvss_count = int(conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE cvss > 0").fetchone()[0])
         return {
             "total_scans": total,
             "unique_domains": unique_domains,
@@ -355,6 +375,8 @@ class Storage:
             "cve_count": cve_count,
             "kev_count": kev_count,
             "curated_count": curated_count,
+            "epss_enriched_count": epss_count,
+            "cvss_enriched_count": cvss_count,
         }
 
     def upsert_cves(self, records: list[dict[str, Any]], *, preserve_curated_bounds: bool = True) -> int:
@@ -376,6 +398,9 @@ class Storage:
                     title = str(rec.get("title") or cve_id).strip()
                     severity = str(rec.get("severity") or "high").strip().lower()
                     cvss = float(rec.get("cvss") or 0.0)
+                    cvss_vector = str(rec.get("cvss_vector") or "").strip()
+                    epss_score = float(rec.get("epss_score") or 0.0)
+                    epss_percentile = float(rec.get("epss_percentile") or 0.0)
                     cwe = str(rec.get("cwe") or "").strip()
                     mitre = str(rec.get("mitre_technique") or "T1190").strip()
                     fixed_version = str(rec.get("fixed_version") or "").strip()
@@ -385,6 +410,12 @@ class Storage:
                     due_date = str(rec.get("due_date") or "").strip()
                     description = str(rec.get("description") or "").strip()
                     required_action = str(rec.get("required_action") or "").strip()
+                    raw_refs = rec.get("references")
+                    refs_json = (
+                        json.dumps(raw_refs, ensure_ascii=False)
+                        if isinstance(raw_refs, list)
+                        else str(rec.get("references_json") or "[]")
+                    )
                     source = str(rec.get("source") or "curated").strip()
                     updated_at = str(rec.get("updated_at") or now_iso).strip()
 
@@ -392,17 +423,21 @@ class Storage:
                         conn.execute(
                             """
                             INSERT INTO cve_catalog (
-                                cve_id, vendor, product, product_key, title, severity, cvss, cwe,
-                                mitre_technique, fixed_version, affected_lt, is_kev, ransomware_use,
-                                due_date, description, required_action, source, updated_at
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                cve_id, vendor, product, product_key, title, severity, cvss, cvss_vector,
+                                epss_score, epss_percentile, cwe, mitre_technique, fixed_version, affected_lt,
+                                is_kev, ransomware_use, due_date, description, required_action,
+                                references_json, source, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             ON CONFLICT(cve_id) DO UPDATE SET
                                 vendor = CASE WHEN excluded.vendor != '' THEN excluded.vendor ELSE cve_catalog.vendor END,
                                 product = CASE WHEN excluded.product != '' THEN excluded.product ELSE cve_catalog.product END,
-                                product_key = CASE WHEN cve_catalog.product_key != '' THEN cve_catalog.product_key ELSE excluded.product_key END,
-                                title = CASE WHEN excluded.title != '' THEN excluded.title ELSE cve_catalog.title END,
+                                product_key = CASE WHEN cve_catalog.source LIKE 'curated%' THEN cve_catalog.product_key WHEN excluded.product_key != '' THEN excluded.product_key ELSE cve_catalog.product_key END,
+                                title = CASE WHEN cve_catalog.source LIKE 'curated%' AND excluded.source = 'cisa-kev' THEN cve_catalog.title WHEN excluded.title != '' THEN excluded.title ELSE cve_catalog.title END,
                                 severity = CASE WHEN cve_catalog.cvss > 0 THEN cve_catalog.severity ELSE excluded.severity END,
                                 cvss = CASE WHEN cve_catalog.cvss > 0 THEN cve_catalog.cvss ELSE excluded.cvss END,
+                                cvss_vector = CASE WHEN cve_catalog.cvss_vector != '' THEN cve_catalog.cvss_vector ELSE excluded.cvss_vector END,
+                                epss_score = CASE WHEN excluded.epss_score > 0 THEN excluded.epss_score ELSE cve_catalog.epss_score END,
+                                epss_percentile = CASE WHEN excluded.epss_percentile > 0 THEN excluded.epss_percentile ELSE cve_catalog.epss_percentile END,
                                 cwe = CASE WHEN cve_catalog.cwe != '' THEN cve_catalog.cwe ELSE excluded.cwe END,
                                 mitre_technique = CASE WHEN cve_catalog.mitre_technique != '' THEN cve_catalog.mitre_technique ELSE excluded.mitre_technique END,
                                 fixed_version = CASE WHEN cve_catalog.fixed_version != '' THEN cve_catalog.fixed_version ELSE excluded.fixed_version END,
@@ -410,9 +445,10 @@ class Storage:
                                 is_kev = MAX(cve_catalog.is_kev, excluded.is_kev),
                                 ransomware_use = CASE WHEN excluded.ransomware_use != '' THEN excluded.ransomware_use ELSE cve_catalog.ransomware_use END,
                                 due_date = CASE WHEN excluded.due_date != '' THEN excluded.due_date ELSE cve_catalog.due_date END,
-                                description = CASE WHEN excluded.description != '' THEN excluded.description ELSE cve_catalog.description END,
+                                description = CASE WHEN cve_catalog.source LIKE 'curated%' AND excluded.source = 'cisa-kev' THEN cve_catalog.description WHEN excluded.description != '' THEN excluded.description ELSE cve_catalog.description END,
                                 required_action = CASE WHEN excluded.required_action != '' THEN excluded.required_action ELSE cve_catalog.required_action END,
-                                source = CASE WHEN cve_catalog.source = 'curated' AND excluded.source = 'cisa-kev' THEN 'curated+cisa-kev' ELSE excluded.source END,
+                                references_json = CASE WHEN excluded.references_json != '[]' AND excluded.references_json != '' THEN excluded.references_json ELSE cve_catalog.references_json END,
+                                source = CASE WHEN (cve_catalog.source LIKE 'curated%' AND excluded.source = 'cisa-kev') OR (cve_catalog.source = 'cisa-kev' AND excluded.source = 'curated') THEN 'curated+cisa-kev' ELSE excluded.source END,
                                 updated_at = excluded.updated_at
                             """,
                             (
@@ -423,6 +459,9 @@ class Storage:
                                 title,
                                 severity,
                                 cvss,
+                                cvss_vector,
+                                epss_score,
+                                epss_percentile,
                                 cwe,
                                 mitre,
                                 fixed_version,
@@ -432,6 +471,7 @@ class Storage:
                                 due_date,
                                 description,
                                 required_action,
+                                refs_json,
                                 source,
                                 updated_at,
                             ),
@@ -440,10 +480,11 @@ class Storage:
                         conn.execute(
                             """
                             INSERT OR REPLACE INTO cve_catalog (
-                                cve_id, vendor, product, product_key, title, severity, cvss, cwe,
-                                mitre_technique, fixed_version, affected_lt, is_kev, ransomware_use,
-                                due_date, description, required_action, source, updated_at
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                cve_id, vendor, product, product_key, title, severity, cvss, cvss_vector,
+                                epss_score, epss_percentile, cwe, mitre_technique, fixed_version, affected_lt,
+                                is_kev, ransomware_use, due_date, description, required_action,
+                                references_json, source, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             """,
                             (
                                 cve_id,
@@ -453,6 +494,9 @@ class Storage:
                                 title,
                                 severity,
                                 cvss,
+                                cvss_vector,
+                                epss_score,
+                                epss_percentile,
                                 cwe,
                                 mitre,
                                 fixed_version,
@@ -462,6 +506,7 @@ class Storage:
                                 due_date,
                                 description,
                                 required_action,
+                                refs_json,
                                 source,
                                 updated_at,
                             ),
@@ -471,6 +516,90 @@ class Storage:
                 conn.execute("ROLLBACK")
                 raise
         return len(records)
+
+    def get_all_cve_ids(self) -> set[str]:
+        """Return all CVE IDs currently present in cve_catalog."""
+        rows = self._get_conn().execute("SELECT cve_id FROM cve_catalog").fetchall()
+        return {str(r["cve_id"]) for r in rows}
+
+    def update_epss_scores(self, scores: dict[str, tuple[float, float]]) -> int:
+        """Atomically enrich catalog rows with FIRST EPSS scores and percentiles."""
+        if not scores:
+            return 0
+        updated = 0
+        with self._write_lock:
+            conn = self._get_conn()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for cve_id, (epss, pct) in scores.items():
+                    cur = conn.execute(
+                        "UPDATE cve_catalog SET epss_score = ?, epss_percentile = ? WHERE cve_id = ?",
+                        (float(epss), float(pct), cve_id.strip().upper()),
+                    )
+                    updated += max(0, int(cur.rowcount or 0))
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        return updated
+
+    def enrich_nvd_metadata(self, records: list[dict[str, Any]]) -> int:
+        """Atomically enrich non-curated fields with NVD CVSS, vector, CWE, bounds, and references."""
+        if not records:
+            return 0
+        updated = 0
+        with self._write_lock:
+            conn = self._get_conn()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for rec in records:
+                    cve_id = str(rec.get("cve_id") or "").strip().upper()
+                    if not cve_id:
+                        continue
+                    cvss = float(rec.get("cvss") or 0.0)
+                    cvss_vector = str(rec.get("cvss_vector") or "").strip()
+                    severity = str(rec.get("severity") or "").strip().lower()
+                    cwe = str(rec.get("cwe") or "").strip()
+                    fixed_version = str(rec.get("fixed_version") or "").strip()
+                    affected_lt = str(rec.get("affected_lt") or "").strip()
+                    refs = rec.get("references")
+                    refs_json = json.dumps(refs, ensure_ascii=False) if isinstance(refs, list) and refs else ""
+                    cur = conn.execute(
+                        """
+                        UPDATE cve_catalog SET
+                            cvss = CASE WHEN source LIKE 'curated%' AND cvss > 0 THEN cvss WHEN ? > 0 THEN ? ELSE cvss END,
+                            cvss_vector = CASE WHEN source LIKE 'curated%' AND cvss_vector != '' THEN cvss_vector WHEN ? != '' THEN ? ELSE cvss_vector END,
+                            severity = CASE WHEN source LIKE 'curated%' AND cvss > 0 THEN severity WHEN ? != '' THEN ? ELSE severity END,
+                            cwe = CASE WHEN cwe != '' THEN cwe WHEN ? != '' THEN ? ELSE cwe END,
+                            fixed_version = CASE WHEN fixed_version != '' THEN fixed_version WHEN ? != '' THEN ? ELSE fixed_version END,
+                            affected_lt = CASE WHEN affected_lt != '' THEN affected_lt WHEN ? != '' THEN ? ELSE affected_lt END,
+                            references_json = CASE WHEN ? != '' THEN ? ELSE references_json END
+                        WHERE cve_id = ?
+                        """,
+                        (
+                            cvss,
+                            cvss,
+                            cvss_vector,
+                            cvss_vector,
+                            severity,
+                            severity,
+                            cwe,
+                            cwe,
+                            fixed_version,
+                            fixed_version,
+                            affected_lt,
+                            affected_lt,
+                            refs_json,
+                            refs_json,
+                            cve_id,
+                        ),
+                    )
+                    updated += max(0, int(cur.rowcount or 0))
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        return updated
 
     def save_cve_sync_meta(
         self,
@@ -514,6 +643,8 @@ class Storage:
         curated = int(
             conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE source LIKE 'curated%'").fetchone()[0]
         )
+        epss_enriched = int(conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE epss_score > 0").fetchone()[0])
+        cvss_enriched = int(conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE cvss > 0").fetchone()[0])
         rows = conn.execute(
             "SELECT feed_name, catalog_version, date_released, record_count, synced_at, last_error FROM cve_sync_meta ORDER BY feed_name"
         ).fetchall()
@@ -528,10 +659,25 @@ class Storage:
             }
             for r in rows
         ]
-        return {"total_cves": total, "kev_count": kev, "curated_count": curated, "feeds": feeds}
+        return {
+            "total_cves": total,
+            "kev_count": kev,
+            "curated_count": curated,
+            "epss_enriched_count": epss_enriched,
+            "cvss_enriched_count": cvss_enriched,
+            "feeds": feeds,
+        }
 
     @staticmethod
     def _row_to_cve(r: sqlite3.Row) -> dict[str, Any]:
+        keys = set(r.keys())
+        raw_refs = str(r["references_json"]) if "references_json" in keys else "[]"
+        try:
+            parsed_refs = json.loads(raw_refs) if raw_refs else []
+            if not isinstance(parsed_refs, list):
+                parsed_refs = []
+        except json.JSONDecodeError:
+            parsed_refs = []
         return {
             "cve_id": str(r["cve_id"]),
             "vendor": str(r["vendor"]),
@@ -540,6 +686,9 @@ class Storage:
             "title": str(r["title"]),
             "severity": str(r["severity"]),
             "cvss": float(r["cvss"]),
+            "cvss_vector": str(r["cvss_vector"]) if "cvss_vector" in keys else "",
+            "epss_score": float(r["epss_score"]) if "epss_score" in keys else 0.0,
+            "epss_percentile": float(r["epss_percentile"]) if "epss_percentile" in keys else 0.0,
             "cwe": str(r["cwe"]),
             "mitre_technique": str(r["mitre_technique"]),
             "fixed_version": str(r["fixed_version"]),
@@ -549,6 +698,7 @@ class Storage:
             "due_date": str(r["due_date"]),
             "description": str(r["description"]),
             "required_action": str(r["required_action"]),
+            "references": parsed_refs,
             "source": str(r["source"]),
             "updated_at": str(r["updated_at"]),
         }
@@ -560,6 +710,7 @@ class Storage:
         product_key: str = "",
         kev_only: bool = False,
         severity: str = "",
+        sort: str = "risk",
         limit: int = 40,
     ) -> list[dict[str, Any]]:
         bounded = max(1, min(limit, 100))
@@ -580,10 +731,14 @@ class Storage:
             clauses.append("severity = ?")
             params.append(severity.strip().lower())
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        sql = (
-            f"SELECT * FROM cve_catalog {where_sql} "  # nosec B608
-            "ORDER BY is_kev DESC, cvss DESC, cve_id DESC LIMIT ?"
-        )
+        order_map = {
+            "risk": "is_kev DESC, cvss DESC, epss_score DESC, cve_id DESC",
+            "epss": "epss_score DESC, is_kev DESC, cvss DESC, cve_id DESC",
+            "cvss": "cvss DESC, is_kev DESC, epss_score DESC, cve_id DESC",
+            "newest": "cve_id DESC, is_kev DESC",
+        }
+        order_sql = order_map.get(sort.strip().lower(), order_map["risk"])
+        sql = f"SELECT * FROM cve_catalog {where_sql} ORDER BY {order_sql} LIMIT ?"  # nosec B608
         params.append(bounded)
         rows = self._get_conn().execute(sql, params).fetchall()
         return [self._row_to_cve(r) for r in rows]
@@ -596,7 +751,7 @@ class Storage:
         placeholders = ",".join("?" for _ in clean_keys)
         sql = (
             f"SELECT * FROM cve_catalog WHERE product_key IN ({placeholders}) "  # nosec B608
-            "ORDER BY is_kev DESC, cvss DESC, cve_id DESC LIMIT ?"
+            "ORDER BY is_kev DESC, cvss DESC, epss_score DESC, cve_id DESC LIMIT ?"
         )
         rows = self._get_conn().execute(sql, [*clean_keys, bounded]).fetchall()
         return [self._row_to_cve(r) for r in rows]

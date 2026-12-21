@@ -24,7 +24,16 @@ from urllib.parse import parse_qs, unquote
 from . import __version__
 from .badge import render_grade_badge
 from .config import AppConfig
-from .cve_db import build_cve_dossier, ensure_seeded, match_target_cves, sync_cisa_kev
+from .cve_db import (
+    build_cve_dossier,
+    ensure_seeded,
+    match_target_cves,
+    sanitize_meta_text,
+    sync_cisa_kev,
+    sync_epss_scores,
+    sync_nvd_kev_enrichment,
+    validate_dossier_host,
+)
 from .engine import ALL_MODULES, compute_scan_diff, export_sarif, run_passive_audit
 from .net import (
     Scope,
@@ -725,6 +734,7 @@ class ScopeScanWSGIApp:
             q_val = (query.get("q") or [""])[0]
             prod_val = (query.get("product") or [""])[0]
             sev_val = (query.get("severity") or [""])[0]
+            sort_val = (query.get("sort") or ["risk"])[0]
             kev_raw = (query.get("kev") or [""])[0].strip().lower()
             kev_only = kev_raw in {"1", "true", "yes"}
             raw_limit = (query.get("limit") or ["40"])[0]
@@ -737,6 +747,7 @@ class ScopeScanWSGIApp:
                 product_key=prod_val,
                 kev_only=kev_only,
                 severity=sev_val,
+                sort=sort_val,
                 limit=limit,
             )
             return self._json(
@@ -760,16 +771,21 @@ class ScopeScanWSGIApp:
             cve_id = unquote(path[len("/api/cves/") : -len("/dossier")]).strip().upper()
             if not _CVE_ID_RE.fullmatch(cve_id):
                 return self._json(start_response, "400 Bad Request", {"error": "Invalid CVE identifier"}, head_only=head_only, req_id=req_id)
+            raw_domain = str((query.get("domain") or [""])[0])
+            try:
+                safe_domain = validate_dossier_host(raw_domain)
+            except ValueError as exc:
+                return self._json(start_response, "400 Bad Request", {"error": str(exc)}, head_only=head_only, req_id=req_id)
             cve_row = self.storage.get_cve(cve_id)
             if cve_row is None:
                 return self._json(start_response, "404 Not Found", {"error": f"CVE {cve_id} not found in catalog"}, head_only=head_only, req_id=req_id)
             dossier = build_cve_dossier(
                 cve_row,
-                target=str((query.get("domain") or ["example.com"])[0])[:120],
-                server_header=str((query.get("server") or [""])[0])[:120],
-                os_hint=str((query.get("os") or [""])[0])[:32],
-                cdn_detected=str((query.get("cdn") or [""])[0])[:64],
-                detected_version=str((query.get("version") or [""])[0])[:32],
+                target=safe_domain,
+                server_header=sanitize_meta_text(str((query.get("server") or [""])[0]), max_len=80),
+                os_hint=sanitize_meta_text(str((query.get("os") or [""])[0]), max_len=24),
+                cdn_detected=sanitize_meta_text(str((query.get("cdn") or [""])[0]), max_len=48),
+                detected_version=sanitize_meta_text(str((query.get("version") or [""])[0]), max_len=32),
             )
             return self._json(start_response, "200 OK", dossier, head_only=head_only, req_id=req_id)
 
@@ -845,6 +861,16 @@ class ScopeScanWSGIApp:
                 return self._json(start_response, "429 Too Many Requests", {"error": rl_msg}, req_id=req_id)
             try:
                 sync_res = sync_cisa_kev(self.storage, timeout=15.0)
+                if body.get("enrich") is True:
+                    try:
+                        sync_res["epss"] = sync_epss_scores(self.storage, timeout=20.0)
+                    except Exception as exc:  # noqa: BLE001 — partial enrichment failure is non-fatal
+                        sync_res["epss"] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+                    try:
+                        sync_res["nvd"] = sync_nvd_kev_enrichment(self.storage, timeout=25.0)
+                    except Exception as exc:  # noqa: BLE001 — partial enrichment failure is non-fatal
+                        sync_res["nvd"] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+                    sync_res.update(self.storage.get_cve_sync_meta())
             except Exception as exc:  # noqa: BLE001 — upstream network/schema error returned cleanly as 502
                 return self._json(
                     start_response,
