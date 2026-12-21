@@ -481,12 +481,154 @@ class SecurityAndEngineTests(unittest.TestCase):
         self.assertTrue(net.is_public_routable_ip("93.184.216.34"))
 
     def test_dig_rejects_argument_injection_and_invalid_types(self) -> None:
-        with patch("subprocess.run") as run_mock:
+        with patch("subprocess.run") as run_mock, patch.object(net, "doh_records") as doh_mock:
             self.assertEqual(net.dig_records("-f/etc/passwd", "TXT"), [])
             self.assertEqual(net.dig_records("@1.1.1.1", "TXT"), [])
             self.assertEqual(net.dig_records("example.com", "AXFR"), [])
             self.assertEqual(net.dig_records("example.com;id", "TXT"), [])
             run_mock.assert_not_called()
+            doh_mock.assert_not_called()
+
+    def test_dns_timeout_and_doh_fallback_with_ssrf_guard(self) -> None:
+        import time
+
+        def _clear_degraded() -> None:
+            with net._SYS_DNS_DEGRADED_LOCK:
+                net._SYS_DNS_DEGRADED.clear()
+
+        _clear_degraded()
+        self.addCleanup(_clear_degraded)
+
+        # 1) Slow/hanging getaddrinfo MUST time out quickly and fall back to DoH
+        def _slow_gai(*_args: object, **_kwargs: object) -> list[object]:
+            time.sleep(1.5)
+            return []
+
+        def _fake_doh(name: str, rtype: str, timeout: float = 4.0) -> list[str]:
+            if rtype == "A":
+                return ["82.146.60.93", "194.87.147.181"]
+            return []
+
+        t0 = time.perf_counter()
+        with (
+            patch("socket.getaddrinfo", side_effect=_slow_gai),
+            patch.object(net, "doh_records", side_effect=_fake_doh) as doh_mock,
+        ):
+            ips = net.resolve_and_validate("firststeps.ru", dns_timeout=0.15)
+        elapsed = time.perf_counter() - t0
+        self.assertEqual(ips, ["194.87.147.181", "82.146.60.93"])
+        self.assertLess(elapsed, 0.75)
+        self.assertTrue(doh_mock.called)
+        self.assertTrue(net._is_sys_dns_degraded("firststeps.ru"))
+
+        # 2) Poisoned DoH returning private/metadata IPs MUST still be blocked by SSRF guard
+        _clear_degraded()
+        for bad_ip in ("169.254.169.254", "127.0.0.1"):
+            with (
+                patch("socket.getaddrinfo", side_effect=OSError("SERVFAIL")),
+                patch.object(net, "doh_records", side_effect=lambda _n, rt, timeout=4.0, _ip=bad_ip: [_ip] if rt == "A" else []),
+                self.assertRaises(net.ScopeError),
+            ):
+                net.resolve_and_validate("poisoned.example", dns_timeout=0.15)
+            _clear_degraded()
+
+        # 3) _parse_doh_json_answers filters CNAME (type=5), unquotes TXT chunks, handles HTTPS & NXDOMAIN
+        st_a, ans_a = net._parse_doh_json_answers(
+            {
+                "Status": 0,
+                "Answer": [
+                    {"type": 5, "data": "alias.example.com."},
+                    {"type": 1, "data": "82.146.60.93"},
+                ],
+            },
+            "A",
+        )
+        self.assertEqual((st_a, ans_a), (0, ["82.146.60.93"]))
+
+        st_txt, ans_txt = net._parse_doh_json_answers(
+            {
+                "Status": 0,
+                "Answer": [
+                    {"type": 16, "data": '"v=spf1 +a" " +mx -all"'},
+                ],
+            },
+            "TXT",
+        )
+        self.assertEqual((st_txt, ans_txt), (0, ["v=spf1 +a +mx -all"]))
+
+        st_h, ans_h = net._parse_doh_json_answers(
+            {
+                "Status": 0,
+                "Answer": [
+                    {"type": 65, "data": "1 . alpn=h3,h2 ipv4hint=104.21.73.132"},
+                ],
+            },
+            "HTTPS",
+        )
+        self.assertEqual(st_h, 0)
+        self.assertEqual(ans_h, ["1 . alpn=h3,h2 ipv4hint=104.21.73.132"])
+        self.assertEqual(net._parse_doh_json_answers({"Status": 3, "Answer": []}, "A"), (3, []))
+
+        # 4) dig_records parses NOERROR without calling DoH; falls back to DoH on SERVFAIL / TimeoutExpired
+        _clear_degraded()
+        ok_proc = subprocess.CompletedProcess(
+            args=["dig"],
+            returncode=0,
+            stdout=(
+                ";; Got answer:\n"
+                ";; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\n"
+                ";; ANSWER SECTION:\n"
+                'example.com.\t300\tIN\tTXT\t"v=spf1 -all"\n'
+            ),
+            stderr="",
+        )
+        with (
+            patch("shutil.which", return_value="/usr/bin/dig"),
+            patch("subprocess.run", return_value=ok_proc),
+            patch.object(net, "doh_records") as doh_mock,
+        ):
+            self.assertEqual(net.dig_records("example.com", "TXT"), ["v=spf1 -all"])
+            doh_mock.assert_not_called()
+
+        # Genuine empty NOERROR must NOT trigger DoH
+        empty_ok = subprocess.CompletedProcess(
+            args=["dig"],
+            returncode=0,
+            stdout=";; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 2\n",
+            stderr="",
+        )
+        with (
+            patch("shutil.which", return_value="/usr/bin/dig"),
+            patch("subprocess.run", return_value=empty_ok),
+            patch.object(net, "doh_records") as doh_mock,
+        ):
+            self.assertEqual(net.dig_records("example.com", "CAA"), [])
+            doh_mock.assert_not_called()
+
+        # SERVFAIL falls back to DoH
+        servfail_proc = subprocess.CompletedProcess(
+            args=["dig"],
+            returncode=0,
+            stdout=";; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 3\n",
+            stderr="",
+        )
+        with (
+            patch("shutil.which", return_value="/usr/bin/dig"),
+            patch("subprocess.run", return_value=servfail_proc),
+            patch.object(net, "doh_records", return_value=["v=spf1 +a +mx -all"]) as doh_mock,
+        ):
+            self.assertEqual(net.dig_records("firststeps.ru", "TXT"), ["v=spf1 +a +mx -all"])
+            doh_mock.assert_called_once()
+
+        # TimeoutExpired falls back to DoH
+        _clear_degraded()
+        with (
+            patch("shutil.which", return_value="/usr/bin/dig"),
+            patch("subprocess.run", side_effect=subprocess.TimeoutExpired(cmd="dig", timeout=2.0)),
+            patch.object(net, "doh_records", return_value=["194.87.147.181"]) as doh_mock,
+        ):
+            self.assertEqual(net.dig_records("firststeps.ru", "A"), ["194.87.147.181"])
+            doh_mock.assert_called_once()
 
     def test_root_domain_handles_two_level_tlds(self) -> None:
         self.assertEqual(net.root_domain("www.example.com"), "example.com")

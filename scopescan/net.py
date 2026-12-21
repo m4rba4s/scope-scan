@@ -13,22 +13,36 @@ from __future__ import annotations
 
 import http.client
 import ipaddress
+import json
+import os
 import re
 import shutil
 import socket
 import ssl
 import subprocess  # nosec B404
 import threading
+import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 _LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _DIG_NAME_RE = re.compile(r"^[a-z0-9_][a-z0-9._-]{0,252}$")
 _ALLOWED_DIG_TYPES = frozenset({"A", "AAAA", "TXT", "CAA", "MX", "HTTPS"})
+_DNS_TYPE_CODES: dict[str, int] = {"A": 1, "AAAA": 28, "TXT": 16, "MX": 15, "CAA": 257, "HTTPS": 65}
+DOH_PROVIDERS: tuple[tuple[str, str], ...] = (
+    ("cloudflare-dns.com", "/dns-query"),
+    ("dns.google", "/resolve"),
+)
+_DNS_THREAD_SEM = threading.BoundedSemaphore(16)
+_SYS_DNS_DEGRADED_LOCK = threading.Lock()
+_SYS_DNS_DEGRADED: dict[str, float] = {}
+_SYS_DNS_DEGRADED_TTL_SEC = 60.0
+_SYS_DNS_DEGRADED_MAX = 128
 _CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
 _METADATA_NET = ipaddress.ip_network("169.254.0.0/16")
 _NAT64_NET = ipaddress.ip_network("64:ff9b::/96")
@@ -335,16 +349,215 @@ def add_domain_to_scope(domain: str, scope_path: Path) -> str:
     return target
 
 
-def resolve_and_validate(host: str, *, scope: Scope | None = None) -> list[str]:
-    """Resolve host once and reject non-public IPs unless explicitly in scope."""
+def _doh_fallback_enabled() -> bool:
+    return os.environ.get("SCOPESCAN_DOH_FALLBACK", "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _mark_sys_dns_degraded(name: str) -> None:
+    key = root_domain(name)
+    if not key:
+        return
+    now = time.monotonic()
+    with _SYS_DNS_DEGRADED_LOCK:
+        if len(_SYS_DNS_DEGRADED) >= _SYS_DNS_DEGRADED_MAX:
+            expired = [k for k, ts in _SYS_DNS_DEGRADED.items() if now >= ts]
+            for k in expired:
+                _SYS_DNS_DEGRADED.pop(k, None)
+            if len(_SYS_DNS_DEGRADED) >= _SYS_DNS_DEGRADED_MAX:
+                oldest = min(_SYS_DNS_DEGRADED, key=_SYS_DNS_DEGRADED.get)  # type: ignore[arg-type]
+                _SYS_DNS_DEGRADED.pop(oldest, None)
+        _SYS_DNS_DEGRADED[key] = now + _SYS_DNS_DEGRADED_TTL_SEC
+
+
+def _is_sys_dns_degraded(name: str) -> bool:
+    key = root_domain(name)
+    if not key:
+        return False
+    now = time.monotonic()
+    with _SYS_DNS_DEGRADED_LOCK:
+        expires = _SYS_DNS_DEGRADED.get(key)
+        if expires is None:
+            return False
+        if now >= expires:
+            _SYS_DNS_DEGRADED.pop(key, None)
+            return False
+        return True
+
+
+def _unquote_dns_rdata(raw: str) -> str:
+    line = raw.strip()[:2048]
+    if line.startswith('"') and line.endswith('"'):
+        line = line[1:-1].replace('" "', "")
+    return line
+
+
+def _parse_doh_json_answers(data: dict[str, Any], record_type: str) -> tuple[int, list[str]]:
+    if not isinstance(data, dict):
+        return -1, []
     try:
-        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    except OSError as exc:
-        raise ScopeError(f"DNS resolution failed for {host}: {exc}") from exc
-    ipv4 = sorted({str(item[4][0]) for item in infos if item[0] == socket.AF_INET})
-    ipv6 = sorted({str(item[4][0]) for item in infos if item[0] == socket.AF_INET6})
-    addresses = ipv4 + ipv6
+        status = int(data.get("Status", -1))
+    except (TypeError, ValueError):
+        return -1, []
+    if status != 0:
+        return status, []
+    clean_type = record_type.upper().strip()
+    want_code = _DNS_TYPE_CODES.get(clean_type, -1)
+    if want_code < 0:
+        return -1, []
+    answers = data.get("Answer")
+    if not isinstance(answers, list):
+        return 0, []
+    records: list[str] = []
+    for item in answers:
+        if len(records) >= 64:
+            break
+        if not isinstance(item, dict):
+            continue
+        try:
+            ans_type = int(item.get("type", -1))
+        except (TypeError, ValueError):
+            continue
+        if ans_type != want_code:
+            continue
+        val = _unquote_dns_rdata(str(item.get("data") or ""))
+        if val:
+            records.append(val)
+    return 0, records
+
+
+def _doh_json_query(
+    provider_host: str,
+    provider_path: str,
+    name: str,
+    record_type: str,
+    timeout: float,
+) -> tuple[int | None, list[str]]:
+    bounded = max(1.5, min(float(timeout), 6.0))
+    query = urlencode({"name": name, "type": record_type})
+    req_path = f"{provider_path}?{query}"
+    ctx = ssl.create_default_context()
+    # Connects strictly to fixed public DoH HTTPS endpoints with full cert verification (no redirects).
+    conn = http.client.HTTPSConnection(provider_host, 443, timeout=bounded, context=ctx)  # nosemgrep
+    try:
+        conn.request(
+            "GET",
+            req_path,
+            headers={
+                "Host": provider_host,
+                "Accept": "application/dns-json",
+                "User-Agent": USER_AGENT,
+                "Connection": "close",
+            },
+        )
+        resp = conn.getresponse()
+        if resp.status != 200:
+            resp.read(2048)
+            return None, []
+        body, _ = _read_bounded_response(resp, max_raw_bytes=65536, max_decoded_bytes=65536)
+        payload = json.loads(body.decode("utf-8"))
+        if not isinstance(payload, dict):
+            return None, []
+        return _parse_doh_json_answers(payload, record_type)
+    except (OSError, http.client.HTTPException, ssl.SSLError, ValueError, TypeError):
+        return None, []
+    finally:
+        conn.close()
+
+
+def doh_records(name: str, record_type: str, timeout: float = 4.0) -> list[str]:
+    """Query public DNS-over-HTTPS JSON endpoints with strict input validation."""
+    clean_type = record_type.upper().strip()
+    clean_name = name.lower().strip().rstrip(".")
+    if clean_type not in _ALLOWED_DIG_TYPES or not _DIG_NAME_RE.fullmatch(clean_name):
+        return []
+    for provider_host, provider_path in DOH_PROVIDERS:
+        status, records = _doh_json_query(provider_host, provider_path, clean_name, clean_type, timeout)
+        if status == 0:
+            return records
+        if status == 3:
+            # Genuine NXDOMAIN; do not retry secondary provider.
+            return []
+    return []
+
+
+def _getaddrinfo_with_timeout(host: str, timeout: float = 3.0) -> list[Any]:
+    """Run blocking socket.getaddrinfo() in a bounded daemon thread with hard timeout."""
+    if not _DNS_THREAD_SEM.acquire(blocking=False):
+        raise TimeoutError("System DNS worker pool saturated")
+    result: dict[str, Any] = {}
+
+    def _lookup() -> None:
+        try:
+            result["infos"] = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        except Exception as exc:  # noqa: BLE001 — propagated to caller thread
+            result["exc"] = exc
+        finally:
+            _DNS_THREAD_SEM.release()
+
+    worker = threading.Thread(target=_lookup, name="scopescan-dns", daemon=True)
+    worker.start()
+    worker.join(timeout=max(0.1, float(timeout)))
+    if worker.is_alive():
+        raise TimeoutError(f"System DNS timed out after {timeout:.1f}s")
+    if "exc" in result:
+        raise result["exc"]
+    return list(result.get("infos") or [])
+
+
+def _doh_resolve_ips(host: str, timeout: float) -> list[str]:
+    doh_timeout = max(3.0, min(float(timeout), 6.0))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_a = pool.submit(doh_records, host, "A", doh_timeout)
+        f_aaaa = pool.submit(doh_records, host, "AAAA", doh_timeout)
+        raw_a = f_a.result()
+        raw_aaaa = f_aaaa.result()
+    ipv4_set: set[str] = set()
+    ipv6_set: set[str] = set()
+    for item in raw_a:
+        try:
+            addr = ipaddress.ip_address(item.strip())
+            if addr.version == 4:
+                ipv4_set.add(addr.compressed)
+        except ValueError:
+            continue
+    for item in raw_aaaa:
+        try:
+            addr = ipaddress.ip_address(item.strip())
+            if addr.version == 6:
+                ipv6_set.add(addr.compressed)
+        except ValueError:
+            continue
+    return sorted(ipv4_set) + sorted(ipv6_set)
+
+
+def resolve_and_validate(
+    host: str,
+    *,
+    scope: Scope | None = None,
+    dns_timeout: float = 3.0,
+    allow_doh_fallback: bool = True,
+) -> list[str]:
+    """Resolve host once (bounded timeout + DoH fallback) and reject non-public IPs unless in scope."""
+    addresses: list[str] = []
+    sys_err: Exception | None = None
+    use_doh = allow_doh_fallback and _doh_fallback_enabled()
+
+    if not (use_doh and _is_sys_dns_degraded(host)):
+        try:
+            infos = _getaddrinfo_with_timeout(host, timeout=dns_timeout)
+            ipv4 = sorted({str(item[4][0]) for item in infos if item[0] == socket.AF_INET})
+            ipv6 = sorted({str(item[4][0]) for item in infos if item[0] == socket.AF_INET6})
+            addresses = ipv4 + ipv6
+        except (OSError, TimeoutError) as exc:
+            sys_err = exc
+
+    if not addresses and use_doh:
+        _mark_sys_dns_degraded(host)
+        addresses = _doh_resolve_ips(host, dns_timeout)
+
     if not addresses:
+        if sys_err is not None:
+            raise ScopeError(f"DNS resolution failed for {host}: {sys_err}") from sys_err
         raise ScopeError(f"No IP addresses resolved for {host}")
     for addr_text in addresses:
         if not is_public_routable_ip(addr_text):
@@ -578,34 +791,61 @@ def pinned_tls_probe(host: str, pinned_ip: str, timeout: float = 6.0) -> dict[st
         }
 
 
-def dig_records(name: str, record_type: str, timeout: float = 5.0) -> list[str]:
-    """Query DNS records via system `dig` with strict argument validation."""
-    dig_bin = shutil.which("dig")
-    if not dig_bin:
-        return []
+def dig_records(
+    name: str,
+    record_type: str,
+    timeout: float = 5.0,
+    *,
+    allow_doh_fallback: bool = True,
+) -> list[str]:
+    """Query DNS records via system `dig` with strict argument validation and DoH fallback."""
     clean_type = record_type.upper().strip()
     clean_name = name.lower().strip().rstrip(".")
     if clean_type not in _ALLOWED_DIG_TYPES or not _DIG_NAME_RE.fullmatch(clean_name):
         return []
+    use_doh = allow_doh_fallback and _doh_fallback_enabled()
+    doh_timeout = min(max(2.0, float(timeout)), 4.0)
+    if use_doh and _is_sys_dns_degraded(clean_name):
+        return doh_records(clean_name, clean_type, timeout=doh_timeout)
+    dig_bin = shutil.which("dig")
+    if not dig_bin:
+        return doh_records(clean_name, clean_type, timeout=doh_timeout) if use_doh else []
     try:
         proc = subprocess.run(  # nosec B603
-            [dig_bin, "+short", "+time=3", "+tries=1", clean_type, clean_name],
+            [dig_bin, "+noall", "+answer", "+comments", "+time=2", "+tries=1", clean_type, clean_name],
             capture_output=True,
             text=True,
-            timeout=max(2.0, min(timeout, 8.0)),
+            timeout=max(2.0, min(timeout, 4.0)),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
+        if use_doh:
+            _mark_sys_dns_degraded(clean_name)
+            return doh_records(clean_name, clean_type, timeout=doh_timeout)
         return []
-    if proc.returncode != 0:
+    stdout = proc.stdout or ""
+    low = stdout.lower()
+    dig_failed = (
+        proc.returncode != 0
+        or "status: servfail" in low
+        or "status: refused" in low
+        or ";; communications error" in low
+    )
+    if dig_failed:
+        if use_doh:
+            _mark_sys_dns_degraded(clean_name)
+            return doh_records(clean_name, clean_type, timeout=doh_timeout)
         return []
     records: list[str] = []
-    for raw_line in proc.stdout.splitlines()[:64]:
-        line = raw_line.strip()[:2048]
-        if not line:
+    for raw_line in stdout.splitlines():
+        if len(records) >= 64:
+            break
+        line = raw_line.strip()
+        if not line or line.startswith(";"):
             continue
-        # Rejoin quoted multi-chunk TXT strings ("v=spf1 ..." " include:...")
-        if line.startswith('"') and line.endswith('"'):
-            line = line[1:-1].replace('" "', "")
-        records.append(line)
+        parts = line.split(None, 4)
+        if len(parts) == 5 and parts[3].upper() == clean_type:
+            val = _unquote_dns_rdata(parts[4])
+            if val:
+                records.append(val)
     return records
