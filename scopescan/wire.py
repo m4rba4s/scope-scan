@@ -200,9 +200,9 @@ def build_tls_client_hello(hostname: str, *, include_pqc: bool = True) -> bytes:
     """Manually construct a raw RFC 8446 / 5246 TLS ClientHello wire record."""
     host_bytes = hostname.encode("ascii", errors="ignore")[:253]
     ciphers = (
-        0x1301,
-        0x1302,
-        0x1303,
+        0x1302,  # TLS_AES_256_GCM_SHA384 (align with OpenSSL 3.x default preference)
+        0x1303,  # TLS_CHACHA20_POLY1305_SHA256
+        0x1301,  # TLS_AES_128_GCM_SHA256
         0xC02F,
         0xC030,
         0xC02B,
@@ -471,11 +471,11 @@ def parse_tls_server_hello(wire_bytes: bytes, *, negotiated_alpn: str = "") -> d
         "extension_count": len(ja4_ext_ids),
         "extensions": ext_details,
         "spans": spans,
-        "raw_hex": raw_sh_record[:256].hex(),
-        "truncated": len(raw_sh_record) > 256,
+        "raw_hex": raw_sh_record[:2048].hex(),
+        "truncated": len(raw_sh_record) > 2048,
         "total_len": len(raw_sh_record),
         "wire_bytes": len(raw_sh_record),
-        "hex_dump": format_hex_dump(raw_sh_record, max_bytes=256),
+        "hex_dump": format_hex_dump(raw_sh_record, max_bytes=2048),
     }
 
 

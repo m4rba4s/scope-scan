@@ -19,7 +19,7 @@
   <meta name="twitter:title" content="ScopeScan Engine &amp; Low-Level Security Labs" />
   <meta name="twitter:description" content="Real-time perimeter audit, raw TLS/JA4S &amp; ML-KEM wire telemetry, and ASLR/KASLR/eBPF XDP labs." />
   <meta name="twitter:image" content="https://low-level-labs.org/og-card.png" />
-  <title>ScopeScan Engine — Real-Time Web Perimeter &amp; Hardening SaaS</title>
+  <title>ScopeScan Engine — Real-Time Web Perimeter &amp; Hardening Telemetry</title>
   <style>
     :root {
       --bg: #060a10;
@@ -1451,6 +1451,21 @@
     .hx-asc { color: #8fa3bc; margin-left: 6px; }
     .hx-asc-ch { border-radius: 2px; }
     .hx-asc-ch.hi { background: rgba(56,189,248,0.32); color: #f8fafc; font-weight: 700; }
+    .hx-fold-btn {
+      display: block;
+      width: 100%;
+      margin: 4px 0;
+      padding: 5px 10px;
+      text-align: center;
+      font-family: var(--mono);
+      font-size: 0.69rem;
+      color: #86efac;
+      background: rgba(16, 185, 129, 0.08);
+      border: 1px dashed rgba(16, 185, 129, 0.45);
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .hx-fold-btn:hover { background: rgba(16, 185, 129, 0.16); border-color: #10b981; color: #d1fae5; }
     .u-flex1 { flex: 1; min-width: 240px; }
     .u-flex1-0 { flex: 1; min-width: 0; }
     .u-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -1674,7 +1689,7 @@
             <span class="badge green" id="hdrModeBadge">LIVE ENGINE</span>
             <span class="badge muted" id="hdrStatsBadge">v3.2</span>
           </h1>
-          <div class="sub">Real-Time Web Perimeter Posture, Verified Config Audit &amp; Hardening SaaS</div>
+          <div class="sub">Real-Time Web Perimeter Telemetry, Verified Config Audit &amp; Hardening Engine</div>
         </div>
       </a>
 
@@ -2326,6 +2341,7 @@
       showBadgeSnippet: false,
       whatIfFixes: {},
       activeHexSpanId: '',
+      expandPqcHex: false,
       recentScans: [],
       domainHistory: [],
       verifyInfo: null,
@@ -2691,7 +2707,7 @@
 
       container.appendChild(el('div', {
         class: 'u-hex-lbl',
-        text: `Interactive TLS ServerHello Wire Dissector (${wireTls.total_len || wireTls.wire_bytes}B from ${pinnedIp || ''}${wireTls.truncated ? ', showing first 256B' : ''}) — click any field to highlight bytes:`
+        text: `Interactive TLS ServerHello Wire Dissector (${wireTls.total_len || wireTls.wire_bytes}B from ${pinnedIp || ''}${wireTls.truncated ? ', showing first 2048B' : ''}) — click any field to highlight bytes:`
       }));
 
       if (spans.length) {
@@ -2713,8 +2729,41 @@
         bytes.push(parseInt(rawHex.slice(i, i + 2), 16));
       }
 
+      const largeSpan = spans.find(sp => Number(sp.length) >= 128) || null;
+      let foldStartRow = -1;
+      let foldEndRow = -1;
+      if (largeSpan && !state.expandPqcHex) {
+        const candStart = Math.ceil((Number(largeSpan.offset) + 64) / 16) * 16;
+        const candEnd = Math.floor((Number(largeSpan.offset) + Number(largeSpan.length)) / 16) * 16;
+        if (candEnd > candStart) {
+          foldStartRow = candStart;
+          foldEndRow = candEnd;
+        }
+      }
+
       const box = el('div', { class: 'hx-box', role: 'region', 'aria-label': 'Interactive hex dump' });
+      if (largeSpan && state.expandPqcHex) {
+        box.appendChild(el('button', {
+          type: 'button',
+          class: 'hx-fold-btn',
+          dataset: { action: 'toggle-pqc-hex' },
+          text: `Collapse ${largeSpan.label} payload`
+        }));
+      }
+      let foldInserted = false;
       for (let rowOff = 0; rowOff < bytes.length; rowOff += 16) {
+        if (foldEndRow > foldStartRow && rowOff >= foldStartRow && rowOff < foldEndRow) {
+          if (!foldInserted) {
+            foldInserted = true;
+            box.appendChild(el('button', {
+              type: 'button',
+              class: 'hx-fold-btn',
+              dataset: { action: 'toggle-pqc-hex' },
+              text: `[ ... ${foldEndRow - foldStartRow}B ${largeSpan.label} payload collapsed — click to expand full dump ]`
+            }));
+          }
+          continue;
+        }
         const offLbl = el('span', { class: 'hx-off', text: rowOff.toString(16).padStart(4, '0') });
         const bytesWrap = el('span', { class: 'hx-bytes' });
         const ascWrap = el('span', { class: 'hx-asc' });
@@ -2814,7 +2863,7 @@
 
       const metaGrid = el('div', { class: 'meta-grid' },
         el('div', { class: 'meta-box' },
-          el('div', { class: 'meta-lbl', text: 'TLS ServerHello Wire' }),
+          el('div', { class: 'meta-lbl', text: 'TLS ServerHello Wire (PQC Probe)' }),
           el('div', { class: 'meta-val', text: wireTls.ok ? `${wireTls.negotiated_version} • ${wireTls.cipher_hex} (${wireTls.wire_bytes}B)` : (wireTls.error || 'Unavailable') }),
           el('div', { class: 'u-mono-col' },
             wireTls.ok ? el('span', { class: 'u-break-all', text: `JA4S: ${String(wireTls.ja4s || '').toLowerCase()}` }) : null,
@@ -4254,6 +4303,7 @@
       state.showBadgeSnippet = false;
       state.whatIfFixes = {};
       state.activeHexSpanId = '';
+      state.expandPqcHex = false;
       state.patchStack = detectDefaultPatchStack(doc);
       const cveCount = (doc.cve_intel && doc.cve_intel.counts && doc.cve_intel.counts.total) || 0;
       state.cveScopeMode = cveCount > 0 ? 'matched' : 'all';
@@ -4688,6 +4738,9 @@
         copyText(state.currentScan.details.wire.tls_wire.hex_dump || '', 'TLS ServerHello hex dump');
       } else if (action === 'toggle-hex-span') {
         state.activeHexSpanId = state.activeHexSpanId === arg ? '' : arg;
+        renderLiveResults();
+      } else if (action === 'toggle-pqc-hex') {
+        state.expandPqcHex = !state.expandPqcHex;
         renderLiveResults();
       } else if (action === 'toggle-whatif' && arg) {
         state.whatIfFixes[arg] = !state.whatIfFixes[arg];

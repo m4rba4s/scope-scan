@@ -2210,6 +2210,50 @@ console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.
         self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}\nstdout={proc.stdout}")
         self.assertIn("EBPF_V32_RUNTIME_OK", proc.stdout)
 
+    def test_pqc_cipher_order_and_full_server_hello_hex_capture(self) -> None:
+        import struct
+        from scopescan import wire
+
+        # 1. Raw ClientHello must offer TLS_AES_256_GCM_SHA384 (0x1302) before 0x1301 to match OpenSSL 3.x.
+        ch = wire.build_tls_client_hello("example.com", include_pqc=True)
+        # Skip 5B record header + 4B handshake header + 2B legacy_ver + 32B random = 43B, then 1B sid_len
+        sid_len = ch[43]
+        cs_off = 44 + sid_len
+        cs_len = struct.unpack("!H", ch[cs_off : cs_off + 2])[0]
+        offered = struct.unpack(f"!{cs_len // 2}H", ch[cs_off + 2 : cs_off + 2 + cs_len])
+        self.assertGreaterEqual(len(offered), 3)
+        self.assertEqual(offered[0], 0x1302)
+        self.assertLess(offered.index(0x1302), offered.index(0x1301))
+
+        # 2. Synthetic 1215B+ X25519MLKEM768 ServerHello with trailing 0x002b supported_versions
+        key_payload = b"\xAB" * 1120  # 1088B ML-KEM-768 ct + 32B X25519 share
+        ks_ext_body = struct.pack("!HH", 0x11EC, len(key_payload)) + key_payload
+        ext_ks = struct.pack("!HH", 0x0033, len(ks_ext_body)) + ks_ext_body
+        ext_sv = struct.pack("!HHH", 0x002B, 2, 0x0304)
+        exts = ext_ks + ext_sv
+        sh_body = (
+            struct.pack("!H", 0x0303)
+            + (b"\x11" * 32)
+            + struct.pack("!B", 32) + (b"\x22" * 32)
+            + struct.pack("!HB", 0x1302, 0)
+            + struct.pack("!H", len(exts)) + exts
+        )
+        hs = b"\x02" + len(sh_body).to_bytes(3, "big") + sh_body
+        rec = struct.pack("!BHH", 0x16, 0x0303, len(hs)) + hs
+        self.assertGreater(len(rec), 1200)
+
+        parsed = wire.parse_tls_server_hello(rec, negotiated_alpn="h2")
+        self.assertTrue(parsed["ok"])
+        self.assertFalse(parsed["truncated"])
+        self.assertEqual(parsed["cipher_hex"], "0x1302")
+        self.assertEqual(parsed["key_share_group"], "X25519MLKEM768")
+        self.assertEqual(len(bytes.fromhex(parsed["raw_hex"])), len(rec))
+        sv_span = next((sp for sp in parsed["spans"] if "supported_versions" in sp["label"].lower()), None)
+        self.assertIsNotNone(sv_span)
+        assert sv_span is not None
+        self.assertGreater(sv_span["offset"], 1000)
+        self.assertLessEqual(sv_span["offset"] + sv_span["length"], len(bytes.fromhex(parsed["raw_hex"])))
+
 
 if __name__ == "__main__":
     unittest.main()
