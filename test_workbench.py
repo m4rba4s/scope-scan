@@ -119,20 +119,23 @@ class FrontendIntegrityTests(unittest.TestCase):
             "labsModal",
             "/labs/aslr/",
             "/labs/kaslr/",
-            "open-labs-modal",
-            "viewEbpf",
-            "navEbpf",
-            "ebpfLabRoot",
+            "/labs/ebpf/",
             "suiteScopeScan",
             "suiteEbpf",
-            "open-ebpf-from-contact",
-            "/assets/ebpf-engine.js",
-            "/assets/ebpf-lab.js",
+            "diffModal",
+            "cicdModal",
+            "inspect-live-wire-demo",
+            "wireInspectorCard",
+            "brand-handle",
+            "open-cicd-modal",
+            "open-diff",
             "/assets/red-ops.js",
         ):
             self.assertIn(marker, html)
         self.assertNotIn("11 hands-on", html)
         self.assertNotIn('id="hdrStatsBadge">v2.0<', html)
+        self.assertNotIn('id="viewEbpf"', html)
+        self.assertNotIn("/assets/ebpf-engine.js", html)
         self.assertIn('<a class="brand" href="/"', html)
         self.assertIn('<a class="suite-brand" href="/"', html)
         self.assertIn(r"\${cb}a", html)
@@ -1788,13 +1791,34 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             ds_ok = engine._probe_dual_stack_parity("dual.example", ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"], v4_hdrs, v4_tls, "cloudflare", 3.0)
         self.assertEqual(ds_ok["status"], "parity")
 
-        # Case 3: IPv6 unreachable -> graceful unavailable (no penalty)
+        # Case 3: IPv6 unreachable -> honest ipv6-egress-unavailable (no penalty, preserves dns_dual_stack)
         with (
             patch.object(engine, "pinned_http_request", return_value={"reachable": False, "headers": {}, "status": 0}),
             patch.object(engine, "pinned_tls_probe", return_value={"reachable": False}),
         ):
             ds_un = engine._probe_dual_stack_parity("dual.example", ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"], v4_hdrs, v4_tls, "cloudflare", 3.0)
-        self.assertEqual(ds_un["status"], "unavailable")
+        self.assertEqual(ds_un["status"], "ipv6-egress-unavailable")
+        self.assertEqual(ds_un["reason"], "scanner-host-ipv4-only")
+        self.assertTrue(ds_un["dns_dual_stack"])
+
+        # Case 4: getaddrinfo returned IPv4 only, but DNS AAAA exists -> dual-stack advertised (host IPv4-only)
+        with (
+            patch.object(engine, "pinned_http_request", return_value={"reachable": False, "headers": {}, "status": 0}),
+            patch.object(engine, "pinned_tls_probe", return_value={"reachable": False}),
+        ):
+            ds_dns = engine._probe_dual_stack_parity(
+                "dual.example",
+                ["93.184.216.34"],
+                v4_hdrs,
+                v4_tls,
+                "cloudflare",
+                3.0,
+                dns_a=["93.184.216.34"],
+                dns_aaaa=["2606:4700:3034::6815:4984"],
+            )
+        self.assertEqual(ds_dns["status"], "ipv6-egress-unavailable")
+        self.assertTrue(ds_dns["dns_dual_stack"])
+        self.assertIn("2606:4700:3034::6815:4984", ds_dns["dns_ipv6"])
 
     def test_decompression_bomb_guard_and_sanitize_evidence(self) -> None:
         import gzip
@@ -1958,6 +1982,233 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             self.assertEqual(hdrs.get("x-content-type-options"), "nosniff")
             self.assertEqual(hdrs.get("cross-origin-resource-policy"), "same-origin")
             self.assertGreater(len(body), 1000)
+
+    def test_standalone_ebpf_page_and_csp(self) -> None:
+        import re
+        from html.parser import HTMLParser
+
+        st_redir, hdrs_redir, _ = _wsgi_call(self.app, "GET", "/labs/ebpf")
+        self.assertEqual(st_redir, 301)
+        self.assertEqual(hdrs_redir.get("location"), "/labs/ebpf/")
+
+        st, hdrs, raw = _wsgi_call(self.app, "GET", "/labs/ebpf/")
+        self.assertEqual(st, 200)
+        csp = hdrs.get("content-security-policy", "")
+        self.assertIn("script-src 'sha256-", csp)
+        self.assertIn("style-src 'sha256-", csp)
+        self.assertIn("'self'", csp)
+        self.assertNotIn("'unsafe-inline'", csp)
+        self.assertNotIn("style-src-attr", csp)
+
+        html = raw.decode("utf-8")
+        self.assertIn("ebpfLabRoot", html)
+        self.assertIn("/assets/ebpf-engine.js", html)
+        self.assertIn("/assets/ebpf-lab.js", html)
+        self.assertIsNone(re.search(r"[\u0400-\u04FF]", html))
+
+        class _Bal(HTMLParser):
+            void = frozenset({"meta", "input", "br", "hr", "img", "link"})
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.stack: list[str] = []
+
+            def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+                if tag not in self.void:
+                    self.stack.append(tag)
+
+            def handle_endtag(self, tag: str) -> None:
+                if tag not in self.void:
+                    assert self.stack and self.stack[-1] == tag, f"Mismatched </{tag}>; stack={self.stack}"
+                    self.stack.pop()
+
+        checker = _Bal()
+        checker.feed(html)
+        self.assertEqual(checker.stack, [])
+
+        st_rob, _, rob_body = _wsgi_call(self.app, "GET", "/robots.txt")
+        self.assertEqual(st_rob, 200)
+        self.assertIn(b"Allow: /labs/ebpf/", rob_body)
+        self.assertIn(b"Disallow: /diff/", rob_body)
+
+    def test_ech_config_list_and_https_rr_dissector(self) -> None:
+        import base64
+        import struct
+        from scopescan.wire_quic import parse_ech_config_list, parse_https_rr_records
+
+        pub_name = b"cloudflare-ech.com"
+        pk = b"\x01" * 32
+        cs = struct.pack("!HH", 0x0001, 0x0001)  # HKDF-SHA256 + AES-128-GCM
+        contents = (
+            struct.pack("!BH", 42, 0x0020)
+            + struct.pack("!H", len(pk)) + pk
+            + struct.pack("!H", len(cs)) + cs
+            + struct.pack("!BB", 64, len(pub_name)) + pub_name
+            + struct.pack("!H", 0)
+        )
+        cfg = struct.pack("!HH", 0xFE0D, len(contents)) + contents
+        cfg_list = struct.pack("!H", len(cfg)) + cfg
+        b64 = base64.b64encode(cfg_list).decode("ascii")
+
+        parsed = parse_ech_config_list(b64)
+        self.assertTrue(parsed["ok"])
+        self.assertEqual(parsed["version"], "0xfe0d")
+        self.assertEqual(parsed["config_id"], 42)
+        self.assertEqual(parsed["kem_id"], "0x0020")
+        self.assertEqual(parsed["public_name"], "cloudflare-ech.com")
+
+        rr = parse_https_rr_records([f'1 . alpn="h3,h2" ipv4hint=104.21.73.132 ipv6hint=2606:4700:3034::6815:4984 ech="{b64}"'])
+        self.assertEqual(rr["priority"], 1)
+        self.assertEqual(rr["target_name"], ".")
+        self.assertTrue(rr["h3_advertised"])
+        self.assertTrue(rr["ech_present"])
+        self.assertTrue(rr["ech_config"]["ok"])
+        self.assertEqual(rr["ech_config"]["public_name"], "cloudflare-ech.com")
+
+        self.assertFalse(parse_ech_config_list("not-valid!!!")["ok"])
+        self.assertFalse(parse_ech_config_list(base64.b64encode(b"\x00\x20\x00").decode())["ok"])
+
+    def test_scan_diff_engine_and_api_routes(self) -> None:
+        scan_a = {
+            "target": "diff-test.example",
+            "security_score": 70,
+            "grade": "B",
+            "scanned_at": "2026-12-20T10:00:00Z",
+            "checks": [
+                {"id": "hdr-hsts-missing", "title": "HSTS Missing", "status": "fail", "severity": "medium"},
+                {"id": "hdr-xcto-ok", "title": "XCTO OK", "status": "pass", "severity": "info"},
+            ],
+            "details": {
+                "headers": {"response_headers": {"server": "nginx", "x-content-type-options": "nosniff"}},
+                "tls": {"protocol": "TLSv1.2", "cipher": "ECDHE-RSA-AES128-GCM-SHA256", "sct_present": False},
+                "wire": {
+                    "tls_wire": {"ja4s": "t1202h2_c02f_aaaa", "key_share_group": "x25519", "pqc_supported": False},
+                    "http2": {"max_concurrent_streams": 512},
+                    "tcp_info": {"snd_mss": 1448, "pmtu": 1500},
+                },
+            },
+            "cve_intel": {"matches": [{"cve_id": "CVE-2023-44487"}]},
+        }
+        scan_b = {
+            "target": "diff-test.example",
+            "security_score": 100,
+            "grade": "A+",
+            "scanned_at": "2026-12-21T10:00:00Z",
+            "checks": [
+                {"id": "hdr-hsts-ok", "title": "HSTS OK", "status": "pass", "severity": "info"},
+                {"id": "hdr-xcto-ok", "title": "XCTO OK", "status": "pass", "severity": "info"},
+            ],
+            "details": {
+                "headers": {
+                    "response_headers": {
+                        "server": "cloudflare",
+                        "x-content-type-options": "nosniff",
+                        "strict-transport-security": "max-age=63072000",
+                    }
+                },
+                "tls": {"protocol": "TLSv1.3", "cipher": "TLS_AES_256_GCM_SHA384", "sct_present": True},
+                "wire": {
+                    "tls_wire": {"ja4s": "t1302h2_1302_bbbb", "key_share_group": "X25519MLKEM768", "pqc_supported": True},
+                    "http2": {"max_concurrent_streams": 128},
+                    "tcp_info": {"snd_mss": 1400, "pmtu": 1500},
+                },
+            },
+            "cve_intel": {"matches": []},
+        }
+        id_a = self.app.storage.save_scan(scan_a)["scan_id"]
+        id_b = self.app.storage.save_scan(scan_b)["scan_id"]
+
+        st_bad, _, _ = _wsgi_call(self.app, "GET", "/api/diff", query="a=bad!&b=also-bad!")
+        self.assertEqual(st_bad, 400)
+
+        st_404, _, _ = _wsgi_call(self.app, "GET", "/api/diff", query=f"a={id_a}&b=deadbeef1234")
+        self.assertEqual(st_404, 404)
+
+        st_ok, _, body = _wsgi_call(self.app, "GET", "/api/diff", query=f"a={id_a}&b={id_b}")
+        self.assertEqual(st_ok, 200)
+        diff = json.loads(body.decode("utf-8"))
+        self.assertEqual(diff["score_delta"], 30)
+        self.assertEqual(diff["summary"]["fixed_count"], 1)
+        self.assertEqual(diff["summary"]["headers_added_count"], 1)
+        self.assertTrue(any(w["field"] == "ja4s" for w in diff["wire_changes"]))
+        self.assertTrue(any(w["field"] == "pqc_supported" for w in diff["wire_changes"]))
+        self.assertEqual(diff["cve_removed"], ["CVE-2023-44487"])
+
+        st_page, hdrs_page, html_page = _wsgi_call(self.app, "GET", f"/diff/{id_a}..{id_b}")
+        self.assertEqual(st_page, 200)
+        self.assertEqual(hdrs_page.get("x-robots-tag"), "noindex, nofollow")
+        self.assertIn(b"diffModal", html_page)
+
+    def test_ebpf_cfg_and_hash_codec_runtime(self) -> None:
+        if not shutil.which("node"):
+            self.skipTest("node not installed")
+        js = r"""
+const fs = require('fs');
+const vm = require('vm');
+const engSrc = fs.readFileSync('assets/ebpf-engine.js', 'utf8');
+const labSrc = fs.readFileSync('assets/ebpf-lab.js', 'utf8');
+const mockRoot = {
+  children: [],
+  addEventListener() {},
+  appendChild(c) { this.children.push(c); return c; },
+  removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); },
+  get firstChild() { return this.children[0] || null; },
+};
+const makeNode = (tag) => ({
+  tag, className: '', textContent: '', value: '', disabled: false, dataset: {}, children: [], attrs: {},
+  setAttribute(k, v) { this.attrs[k] = v; },
+  appendChild(c) { this.children.push(c); return c; },
+  removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); },
+  addEventListener() {},
+  get firstChild() { return this.children[0] || null; },
+});
+const sandbox = {
+  console,
+  Uint8Array, BigInt, Number, String, Array, Object, Set, Map, JSON, Math, RegExp, Error,
+  TextEncoder, TextDecoder, btoa, atob,
+  CustomEvent: class CustomEvent { constructor(t) { this.type = t; } },
+  localStorage: { getItem() { return null; }, setItem() {} },
+  navigator: {},
+  history: { replaceState() {} },
+  location: { origin: 'https://low-level-labs.org', pathname: '/labs/ebpf/', hash: '' },
+  document: {
+    getElementById(id) { return id === 'ebpfLabRoot' ? mockRoot : null; },
+    createElement: makeNode,
+    createElementNS: (_ns, tag) => makeNode(tag),
+    createTextNode: (t) => ({ nodeType: 3, textContent: t }),
+  },
+  window: null,
+};
+sandbox.window = sandbox;
+sandbox.window.dispatchEvent = () => {};
+vm.runInNewContext(engSrc, sandbox, { filename: 'ebpf-engine.js' });
+vm.runInNewContext(labSrc, sandbox, { filename: 'ebpf-lab.js' });
+const eng = sandbox.ScopeScanEbpfEngine;
+const lab = sandbox.ScopeScanEbpfLab;
+const m6 = eng.EBPF_MISSIONS.find(m => m.id === 6);
+if (!m6.rustBridge || !m6.rustBridge.code.includes('ptr_at')) throw new Error('Missing M6 rustBridge');
+const cfg = eng.buildControlFlowGraph(m6.solutionCode);
+if (!cfg.ok || cfg.blocks.length < 4 || cfg.edges.length < 4) throw new Error('Invalid CFG: ' + JSON.stringify(cfg));
+const enc = lab.encodeCodeToHash(eng.SANDBOX_PRESETS.defaultCode);
+const dec = lab.decodeCodeFromHash('#code=' + enc);
+if (dec !== eng.SANDBOX_PRESETS.defaultCode) throw new Error('Hash roundtrip mismatch');
+if (lab.decodeCodeFromHash('#code=!!!bad!!!') !== null) throw new Error('Invalid hash should return null');
+const vSand = eng.verifyProgram(eng.SANDBOX_PRESETS.defaultCode);
+if (!vSand.ok) throw new Error('Sandbox default program failed verify: ' + vSand.error);
+const xSand = eng.runXdpProgram(eng.SANDBOX_PRESETS.defaultCode, eng.SANDBOX_PRESETS.packets, {});
+if (!xSand.allPassed) throw new Error('Sandbox default program failed XDP packets');
+console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.edges.length);
+"""
+        proc = subprocess.run(
+            ["node", "-e", js],
+            cwd=str(REPO_DIR),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}\nstdout={proc.stdout}")
+        self.assertIn("EBPF_V32_RUNTIME_OK", proc.stdout)
 
 
 if __name__ == "__main__":

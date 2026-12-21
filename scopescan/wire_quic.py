@@ -6,6 +6,7 @@ to elicit a cleartext Version Negotiation packet without requiring AES-GCM in st
 
 from __future__ import annotations
 
+import base64
 import os
 import re
 import socket
@@ -26,6 +27,16 @@ _HTTPS_ALPN_RE = re.compile(r'alpn="([^"]+)"', re.IGNORECASE)
 _HTTPS_IPV4_RE = re.compile(r"ipv4hint=([^\s\"]+)", re.IGNORECASE)
 _HTTPS_IPV6_RE = re.compile(r"ipv6hint=([^\s\"]+)", re.IGNORECASE)
 _HTTPS_ECH_RE = re.compile(r"\bech=", re.IGNORECASE)
+_HTTPS_ECH_VAL_RE = re.compile(r'\bech="?([A-Za-z0-9+/=_-]+)"?', re.IGNORECASE)
+_HTTPS_SVCB_HEAD_RE = re.compile(r"^\s*(\d+)\s+(\S+)")
+
+_ECH_KEM_NAMES: dict[int, str] = {
+    0x0010: "DHKEM(P-256, HKDF-SHA256)",
+    0x0011: "DHKEM(P-384, HKDF-SHA384)",
+    0x0012: "DHKEM(P-521, HKDF-SHA512)",
+    0x0020: "DHKEM(X25519, HKDF-SHA256)",
+    0x0021: "DHKEM(X448, HKDF-SHA512)",
+}
 
 
 def _is_quic_grease(version: int) -> bool:
@@ -141,14 +152,85 @@ def parse_quic_version_negotiation(
     }
 
 
+def parse_ech_config_list(b64_value: str) -> dict[str, Any]:
+    """Decode an RFC 9460 / draft-ietf-tls-esni ECHConfigList using pure stdlib."""
+    cleaned = str(b64_value or "").strip().strip('"')
+    if not cleaned or len(cleaned) > 4096:
+        return {"ok": False}
+    # Support standard or URL-safe base64 with optional missing padding.
+    padded = cleaned + ("=" * ((4 - len(cleaned) % 4) % 4))
+    try:
+        raw = base64.urlsafe_b64decode(padded.replace("+", "-").replace("/", "_"))
+    except (ValueError, Exception):  # noqa: BLE001 — malformed DNS RR must never raise
+        return {"ok": False}
+    mv = memoryview(raw)
+    total = len(mv)
+    if total < 8:
+        return {"ok": False}
+    list_len = struct.unpack_from("!H", mv, 0)[0]
+    if list_len < 6 or 2 + list_len > total:
+        return {"ok": False}
+
+    off = 2
+    version = struct.unpack_from("!H", mv, off)[0]
+    cfg_len = struct.unpack_from("!H", mv, off + 2)[0]
+    off += 4
+    cfg_end = off + cfg_len
+    if cfg_len < 8 or cfg_end > 2 + list_len:
+        return {"ok": False}
+
+    config_id = int(mv[off])
+    kem_id = struct.unpack_from("!H", mv, off + 1)[0]
+    off += 3
+    if off + 2 > cfg_end:
+        return {"ok": False}
+    pk_len = struct.unpack_from("!H", mv, off)[0]
+    off += 2 + pk_len
+    if off + 2 > cfg_end:
+        return {"ok": False}
+    cs_len = struct.unpack_from("!H", mv, off)[0]
+    off += 2 + cs_len
+    if off + 2 > cfg_end:
+        return {"ok": False}
+    max_name_len = int(mv[off])
+    pub_name_len = int(mv[off + 1])
+    off += 2
+    if off + pub_name_len > cfg_end:
+        return {"ok": False}
+    pub_name_bytes = bytes(mv[off : off + pub_name_len])
+    try:
+        public_name = pub_name_bytes.decode("ascii")
+    except UnicodeDecodeError:
+        public_name = ""
+    safe_pub_name = re.sub(r"[^a-zA-Z0-9._-]", "", public_name)[:128]
+    return {
+        "ok": True,
+        "version": f"0x{version:04x}",
+        "config_id": config_id,
+        "kem_id": f"0x{kem_id:04x}",
+        "kem_name": _ECH_KEM_NAMES.get(kem_id, f"KEM-0x{kem_id:04x}"),
+        "public_name": safe_pub_name,
+        "max_name_len": max_name_len,
+        "cipher_suites_count": cs_len // 4,
+    }
+
+
 def parse_https_rr_records(records: list[str]) -> dict[str, Any]:
-    """Extract ALPN, HTTP/3, ECH, and IP hint metadata from DNS HTTPS (Type 65) records."""
+    """Extract ALPN, HTTP/3, SVCB metadata, ECHConfigList, and IP hints from DNS HTTPS (Type 65) records."""
     alpn_tokens: list[str] = []
     ipv4_hints: list[str] = []
     ipv6_hints: list[str] = []
     ech_present = False
+    ech_config: dict[str, Any] | None = None
+    priority: int | None = None
+    target_name = ""
     for raw in records:
         text = str(raw or "")
+        if priority is None:
+            mh = _HTTPS_SVCB_HEAD_RE.match(text)
+            if mh:
+                priority = int(mh.group(1))
+                target_name = mh.group(2).strip()[:128]
         for m in _HTTPS_ALPN_RE.finditer(text):
             for tok in m.group(1).split(","):
                 clean = tok.strip().lower()
@@ -156,6 +238,12 @@ def parse_https_rr_records(records: list[str]) -> dict[str, Any]:
                     alpn_tokens.append(clean)
         if _HTTPS_ECH_RE.search(text):
             ech_present = True
+            if ech_config is None:
+                me = _HTTPS_ECH_VAL_RE.search(text)
+                if me:
+                    parsed_ech = parse_ech_config_list(me.group(1))
+                    if parsed_ech.get("ok"):
+                        ech_config = parsed_ech
         m4 = _HTTPS_IPV4_RE.search(text)
         if m4:
             for ip in m4.group(1).split(","):
@@ -171,9 +259,12 @@ def parse_https_rr_records(records: list[str]) -> dict[str, Any]:
 
     h3_advertised = any(tok == "h3" or tok.startswith("h3-") for tok in alpn_tokens)
     return {
+        "priority": priority,
+        "target_name": target_name,
         "alpn": alpn_tokens,
         "h3_advertised": h3_advertised,
         "ech_present": ech_present,
+        "ech_config": ech_config,
         "ipv4hint": ipv4_hints[:4],
         "ipv6hint": ipv6_hints[:4],
         "raw_count": len(records),

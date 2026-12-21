@@ -46,6 +46,7 @@ def _scan_file(path: Path) -> list[str]:
 def main() -> int:
     targets = [
         ROOT / "index.html",
+        ROOT / "assets" / "ebpf.html",
         ROOT / "assets" / "ebpf-engine.js",
         ROOT / "assets" / "ebpf-lab.js",
         ROOT / "assets" / "red-ops.js",

@@ -7,17 +7,50 @@
   const labState = {
     mounted: false,
     missionId: 1,
+    sandboxMode: false,
+    sandboxCode: '',
     completed: new Set(),
     attemptsByMission: {},
     codeByMission: {},
     hintOpen: false,
     isaOpen: false,
     cOpen: false,
+    rustOpen: false,
+    shareStatus: '',
     openPktHexIdx: -1,
     lastVerify: null,
     lastXdp: null,
     selectedStepIdx: -1,
   };
+
+  function encodeCodeToHash(source) {
+    try {
+      const bytes = new TextEncoder().encode(String(source || '').slice(0, 8192));
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    } catch (_err) {
+      return '';
+    }
+  }
+
+  function decodeCodeFromHash(rawHash) {
+    try {
+      const h = String(rawHash || '').replace(/^#/, '');
+      if (!h.startsWith('code=')) return null;
+      let b64 = h.slice(5).trim();
+      if (!b64 || b64.length > 12000 || !/^[A-Za-z0-9_-]+={0,2}$/.test(b64)) return null;
+      b64 = b64.replace(/-/g, '+').replace(/_/g, '/');
+      b64 += '='.repeat((4 - (b64.length % 4)) % 4);
+      const bin = atob(b64);
+      if (bin.length > 8192) return null;
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    } catch (_err) {
+      return null;
+    }
+  }
 
   function el(tag, attrs, ...children) {
     const node = document.createElement(tag);
@@ -43,7 +76,7 @@
           if (s.startsWith('/') || s.startsWith('#') || s.startsWith('https://')) {
             node.setAttribute('href', s);
           }
-        } else if (k.startsWith('aria-') || k === 'title' || k === 'type' || k === 'role' || k === 'placeholder' || k === 'id' || k === 'rows') {
+        } else if (k === 'target' || k === 'rel' || k.startsWith('aria-') || k === 'title' || k === 'type' || k === 'role' || k === 'placeholder' || k === 'id' || k === 'rows') {
           node.setAttribute(k, String(v));
         }
       }
@@ -126,11 +159,26 @@
   }
 
   function getCode(mission) {
+    const eng = engine();
+    if (labState.sandboxMode) {
+      if (!labState.sandboxCode && eng && eng.SANDBOX_PRESETS) {
+        labState.sandboxCode = eng.SANDBOX_PRESETS.defaultCode;
+      }
+      return labState.sandboxCode;
+    }
     if (!mission) return '';
     if (!Object.prototype.hasOwnProperty.call(labState.codeByMission, mission.id)) {
       labState.codeByMission[mission.id] = mission.starterCode;
     }
     return labState.codeByMission[mission.id];
+  }
+
+  function activePackets(mission) {
+    const eng = engine();
+    if (labState.sandboxMode && eng && eng.SANDBOX_PRESETS) {
+      return eng.SANDBOX_PRESETS.packets;
+    }
+    return mission ? mission.packets : [];
   }
 
   function runVerification(countAttempt) {
@@ -139,7 +187,7 @@
     if (!eng || !mission) return;
 
     const code = getCode(mission);
-    if (countAttempt) {
+    if (countAttempt && !labState.sandboxMode) {
       labState.attemptsByMission[mission.id] = (labState.attemptsByMission[mission.id] || 0) + 1;
     }
 
@@ -152,9 +200,11 @@
     }
 
     if (vRes.ok) {
-      const xRes = eng.runXdpProgram(code, mission.packets, mission.mapStore);
+      const pkts = activePackets(mission);
+      const mapStore = labState.sandboxMode ? {} : mission.mapStore;
+      const xRes = eng.runXdpProgram(code, pkts, mapStore);
       labState.lastXdp = xRes;
-      if (xRes.allPassed && !labState.completed.has(mission.id)) {
+      if (!labState.sandboxMode && xRes.allPassed && !labState.completed.has(mission.id)) {
         labState.completed.add(mission.id);
         saveProgress();
       }
@@ -169,16 +219,61 @@
     if (!eng) return;
     const found = eng.EBPF_MISSIONS.find(m => m.id === Number(id));
     if (!found) return;
+    labState.sandboxMode = false;
     labState.missionId = found.id;
     labState.hintOpen = false;
+    labState.shareStatus = '';
     labState.openPktHexIdx = -1;
     runVerification(false);
   }
 
+  function openSandbox() {
+    const eng = engine();
+    if (!eng) return;
+    labState.sandboxMode = true;
+    labState.hintOpen = false;
+    labState.shareStatus = '';
+    labState.openPktHexIdx = -1;
+    if (!labState.sandboxCode && eng.SANDBOX_PRESETS) {
+      labState.sandboxCode = eng.SANDBOX_PRESETS.defaultCode;
+    }
+    runVerification(false);
+  }
+
+  function shareCurrentCode() {
+    const mission = currentMission();
+    const code = getCode(mission);
+    const encoded = encodeCodeToHash(code);
+    if (!encoded) return;
+    const url = `${window.location.origin}${window.location.pathname}#code=${encoded}`;
+    try {
+      window.history.replaceState(null, '', `#code=${encoded}`);
+    } catch (_err) {
+      // ignore history errors
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(() => {
+        labState.shareStatus = 'Share link copied!';
+        render();
+      }).catch(() => {
+        labState.shareStatus = 'URL updated in address bar';
+        render();
+      });
+    } else {
+      labState.shareStatus = 'URL updated in address bar';
+      render();
+    }
+  }
+
   function resetStarter() {
+    const eng = engine();
     const mission = currentMission();
     if (!mission) return;
-    labState.codeByMission[mission.id] = mission.starterCode;
+    if (labState.sandboxMode) {
+      labState.sandboxCode = eng && eng.SANDBOX_PRESETS ? eng.SANDBOX_PRESETS.defaultCode : '';
+    } else {
+      labState.codeByMission[mission.id] = mission.starterCode;
+    }
     labState.hintOpen = false;
     runVerification(false);
   }
@@ -218,7 +313,11 @@
     const end = ta.selectionEnd || 0;
     const val = ta.value;
     const next = val.slice(0, start) + snippet + val.slice(end);
-    labState.codeByMission[mission.id] = next;
+    if (labState.sandboxMode) {
+      labState.sandboxCode = next;
+    } else {
+      labState.codeByMission[mission.id] = next;
+    }
     ta.value = next;
     const pos = start + snippet.length;
     ta.selectionStart = pos;
@@ -417,6 +516,119 @@
     );
   }
 
+  function computeRegDeltas(prevStep, activeStep) {
+    const deltas = [];
+    if (!activeStep || !activeStep.regsAfter) return deltas;
+    const prevRegs = prevStep && prevStep.regsAfter ? prevStep.regsAfter : null;
+    for (let r = 0; r < 11; r += 1) {
+      const cur = activeStep.regsAfter[r];
+      const prev = prevRegs ? prevRegs[r] : null;
+      if (!prev) continue;
+      const parts = [];
+      if (prev.type !== cur.type) parts.push(`type: ${prev.type} → ${cur.type}`);
+      if (prev.smin !== cur.smin || prev.smax !== cur.smax) {
+        parts.push(`s=[${prev.smin},${prev.smax}] → [${cur.smin},${cur.smax}]`);
+      }
+      if (prev.umin !== cur.umin || prev.umax !== cur.umax) {
+        parts.push(`u=[${prev.umin},${prev.umax}] → [${cur.umin},${cur.umax}]`);
+      }
+      if (prev.info !== cur.info && parts.length === 0) {
+        parts.push(cur.info);
+      }
+      if (parts.length > 0) {
+        deltas.push({ reg: r, summary: parts.join(' • ') });
+      }
+    }
+    const prevProven = prevStep && prevStep.pktWindow ? Number(prevStep.pktWindow.provenBytes || 0) : 0;
+    const curProven = activeStep.pktWindow ? Number(activeStep.pktWindow.provenBytes || 0) : 0;
+    if (curProven !== prevProven) {
+      deltas.push({ reg: -1, summary: `pktWindow.provenBytes: ${prevProven}B → ${curProven}B` });
+    }
+    return deltas;
+  }
+
+  function buildCfgSvg(cfg, activePc, errPc) {
+    if (!cfg || !cfg.ok || !cfg.blocks || !cfg.blocks.length) {
+      return el('div', { class: 'u-muted-xs', text: 'Fix syntax errors to render Control-Flow Graph.' });
+    }
+    const blocks = cfg.blocks.slice(0, 12);
+    const cols = Math.min(3, Math.max(1, blocks.length));
+    const bw = 152;
+    const bh = 48;
+    const gx = 24;
+    const gy = 26;
+    const padX = 16;
+    const padY = 16;
+    const rows = Math.ceil(blocks.length / cols);
+    const W = padX * 2 + cols * bw + (cols - 1) * gx;
+    const H = padY * 2 + rows * bh + (rows - 1) * gy;
+
+    const coords = blocks.map((_, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      return { x: padX + col * (bw + gx), y: padY + row * (bh + gy) };
+    });
+
+    const svg = svgEl('svg', {
+      class: 'ebpf-pkt-svg',
+      viewBox: `0 0 ${W} ${H}`,
+      role: 'img',
+      'aria-label': `Verifier Control-Flow Graph with ${blocks.length} basic blocks`,
+    });
+
+    const defs = svgEl('defs', {});
+    const mkArrow = (id, color) => {
+      const marker = svgEl('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 5, markerHeight: 5, orient: 'auto-start-reverse' });
+      marker.appendChild(svgEl('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: color }));
+      return marker;
+    };
+    defs.appendChild(mkArrow('cfgArrTaken', '#f59e0b'));
+    defs.appendChild(mkArrow('cfgArrFall', '#38bdf8'));
+    defs.appendChild(mkArrow('cfgArrUncond', '#10b981'));
+    svg.appendChild(defs);
+
+    for (const edge of cfg.edges) {
+      if (edge.from >= blocks.length || edge.to >= blocks.length) continue;
+      const a = coords[edge.from];
+      const b = coords[edge.to];
+      const x1 = a.x + bw / 2;
+      const y1 = a.y + bh;
+      const x2 = b.x + bw / 2;
+      const y2 = b.y;
+      const color = edge.kind === 'taken' ? '#f59e0b' : (edge.kind === 'uncond' ? '#10b981' : '#38bdf8');
+      const marker = edge.kind === 'taken' ? 'url(#cfgArrTaken)' : (edge.kind === 'uncond' ? 'url(#cfgArrUncond)' : 'url(#cfgArrFall)');
+      const midY = (y1 + y2) / 2;
+      const pathD = Math.abs(a.y - b.y) < 4
+        ? `M ${a.x + bw} ${a.y + bh / 2} L ${b.x} ${b.y + bh / 2}`
+        : `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`;
+      svg.appendChild(svgEl('path', {
+        d: pathD,
+        fill: 'none',
+        stroke: color,
+        'stroke-width': 1.4,
+        'stroke-dasharray': edge.kind === 'taken' ? '4,2' : '',
+        'marker-end': marker,
+      }));
+    }
+
+    blocks.forEach((blk, idx) => {
+      const c = coords[idx];
+      const isErr = errPc >= blk.startPc && errPc <= blk.endPc;
+      const isActive = !isErr && activePc >= blk.startPc && activePc <= blk.endPc;
+      const stroke = isErr ? '#ef4444' : (isActive ? '#22c55e' : '#243249');
+      const fill = isErr ? 'rgba(239,68,68,0.16)' : (isActive ? 'rgba(34,197,94,0.14)' : '#0a1220');
+      svg.appendChild(svgEl('rect', { x: c.x, y: c.y, width: bw, height: bh, rx: 7, fill, stroke, 'stroke-width': isActive || isErr ? 1.8 : 1 }));
+      const title = svgEl('text', { x: c.x + 8, y: c.y + 17, fill: isErr ? '#fca5a5' : (isActive ? '#86efac' : '#e2e8f0'), 'font-size': 10, 'font-weight': 'bold', 'font-family': 'ui-monospace, monospace' });
+      title.textContent = `${blk.label} [pc ${blk.startPc}..${blk.endPc}]`;
+      svg.appendChild(title);
+      const sub = svgEl('text', { x: c.x + 8, y: c.y + 34, fill: '#94a3b8', 'font-size': 9, 'font-family': 'ui-monospace, monospace' });
+      sub.textContent = `${blk.insns.length} insn • end: ${blk.termOp}`;
+      svg.appendChild(sub);
+    });
+
+    return svg;
+  }
+
   function buildLearningPathStrip() {
     return el('div', { class: 'card ebpf-path-strip' },
       el('div', { class: 'section-title' },
@@ -437,7 +649,7 @@
         el('div', { class: 'ebpf-path-item current' },
           el('span', { class: 'badge green', text: 'Part 3 • Current Lab' }),
           el('strong', { text: 'eBPF Verifier & XDP' }),
-          el('span', { class: 'u-muted-xs', text: 'R0-R10 bounds, tnum, ALU32/64 traps, packet filtering' })
+          el('span', { class: 'u-muted-xs', text: 'R0-R10 bounds, tnum, ALU32/64 traps, CFG & packet filtering' })
         )
       )
     );
@@ -454,16 +666,24 @@
     const activeStep = (vRes && vRes.steps && labState.selectedStepIdx >= 0 && labState.selectedStepIdx < vRes.steps.length)
       ? vRes.steps[labState.selectedStepIdx]
       : null;
+    const prevStep = (vRes && vRes.steps && labState.selectedStepIdx > 0)
+      ? vRes.steps[labState.selectedStepIdx - 1]
+      : null;
+    const stepDeltas = computeRegDeltas(prevStep, activeStep);
 
     const prog = getProgress();
     const pct = prog.total > 0 ? Math.round((prog.done / prog.total) * 100) : 0;
-    const tries = labState.attemptsByMission[mission.id] || 0;
-    const isCleared = labState.completed.has(mission.id);
-    const canReveal = isCleared || tries >= 2;
-    const nextMission = eng.EBPF_MISSIONS.find(m => m.id === mission.id + 1);
+    const tries = labState.sandboxMode ? 0 : (labState.attemptsByMission[mission.id] || 0);
+    const isCleared = !labState.sandboxMode && labState.completed.has(mission.id);
+    const canReveal = !labState.sandboxMode && (isCleared || tries >= 2);
+    const nextMission = !labState.sandboxMode ? eng.EBPF_MISSIONS.find(m => m.id === mission.id + 1) : null;
     const code = getCode(mission);
     const errLine = vRes && !vRes.ok ? Number(vRes.errorLine || -1) : -1;
+    const errPc = vRes && !vRes.ok && Number.isInteger(vRes.errorPc) ? vRes.errorPc : -1;
     const activeLine = activeStep ? Number(activeStep.line || -1) : -1;
+    const activePc = activeStep ? Number(activeStep.pc) : -1;
+    const cfg = typeof eng.buildControlFlowGraph === 'function' ? eng.buildControlFlowGraph(code) : null;
+    const pkts = activePackets(mission);
 
     clearEl(root);
 
@@ -473,6 +693,8 @@
         el('span', { text: 'eBPF Verifier & XDP Packet Filter Lab (Linux Abstract Interpreter)' }),
         el('div', { class: 'u-row' },
           el('span', { class: 'badge green', text: `${prog.done}/${prog.total} Cleared` }),
+          el('button', { type: 'button', class: `btn sm${labState.sandboxMode ? ' primary' : ''}`, dataset: { ebpfAction: 'open-sandbox' }, text: labState.sandboxMode ? 'Sandbox Active' : 'Free Sandbox' }),
+          el('button', { type: 'button', class: 'btn sm', dataset: { ebpfAction: 'share-url' }, text: labState.shareStatus || 'Share URL' }),
           el('button', { type: 'button', class: 'btn sm', dataset: { ebpfAction: 'reset-progress' }, text: 'Reset Progress' })
         )
       ),
@@ -499,7 +721,7 @@
     const mBar = el('div', { class: 'ebpf-missions' });
     for (const m of eng.EBPF_MISSIONS) {
       const done = labState.completed.has(m.id);
-      const active = m.id === mission.id;
+      const active = !labState.sandboxMode && m.id === mission.id;
       const diffClass = m.difficulty === 'EASY' ? 'green' : (m.difficulty === 'MEDIUM' ? 'amber' : 'red');
       mBar.appendChild(
         el('button', {
@@ -518,7 +740,7 @@
     root.appendChild(mBar);
 
     // 3. Completion Banner
-    if (vRes && vRes.ok && xRes && xRes.allPassed) {
+    if (!labState.sandboxMode && vRes && vRes.ok && xRes && xRes.allPassed) {
       root.appendChild(
         el('div', { class: 'ebpf-win-banner' },
           el('div', {},
@@ -533,41 +755,62 @@
     }
 
     // 4. Left Column: Brief + Drawers + Editor (with gutter) + Trace
-    const briefCard = el('div', { class: 'card ebpf-card' },
-      el('div', { class: 'section-title' },
-        el('span', { text: `${mission.code}: ${mission.title}` }),
-        el('div', { class: 'u-row' },
-          el('button', { type: 'button', class: `btn sm${labState.cOpen ? ' primary' : ''}`, dataset: { ebpfAction: 'toggle-c' }, text: labState.cOpen ? 'Hide C (libbpf)' : 'Equivalent C (libbpf)' }),
-          el('span', { class: `badge ${isCleared ? 'green' : 'amber'}`, text: isCleared ? 'CLEARED' : `${mission.difficulty} • Try ${tries}` })
+    const briefCard = labState.sandboxMode
+      ? el('div', { class: 'card ebpf-card' },
+          el('div', { class: 'section-title' },
+            el('span', { text: 'Free Sandbox Mode (Compiler Explorer for eBPF)' }),
+            el('span', { class: 'badge green', text: 'SHAREABLE #CODE= URL' })
+          ),
+          el('p', { class: 'ebpf-p', text: 'Write arbitrary XDP eBPF assembly, inspect live R0-R10 abstract-interpretation bounds and CFG branches, test against 4 real wire packets, and click "Share URL" to copy a backend-free permalink.' })
         )
-      ),
-      el('div', { class: 'ebpf-brief-block' },
-        el('div', { class: 'ebpf-lbl', text: 'Mission Objective' }),
-        el('p', { class: 'ebpf-p', text: mission.goal })
-      ),
-      el('div', { class: 'ebpf-brief-grid' },
-        el('div', { class: 'ebpf-brief-sub' },
-          el('div', { class: 'ebpf-lbl', text: 'Kernel Verifier Mechanic' }),
-          el('p', { class: 'ebpf-p-sm', text: mission.mechanic })
-        ),
-        el('div', { class: 'ebpf-brief-sub pitfall' },
-          el('div', { class: 'ebpf-lbl warn', text: 'Classic Pitfall' }),
-          el('p', { class: 'ebpf-p-sm', text: mission.pitfall })
-        )
-      ),
-      labState.cOpen && mission.cEquivalent
-        ? el('div', { class: 'ebpf-drawer' },
-            el('div', { class: 'ebpf-lbl', text: 'Production libbpf C Equivalent (clang -O2 -target bpf)' }),
-            el('pre', { class: 'ebpf-c-code', text: mission.cEquivalent })
-          )
-        : null,
-      labState.hintOpen
-        ? el('div', { class: 'ebpf-hint-box' },
-            el('strong', { text: 'Hint: ' }),
-            el('span', { text: mission.hint })
-          )
-        : null
-    );
+      : el('div', { class: 'card ebpf-card' },
+          el('div', { class: 'section-title' },
+            el('span', { text: `${mission.code}: ${mission.title}` }),
+            el('div', { class: 'u-row' },
+              mission.rustBridge
+                ? el('button', { type: 'button', class: `btn sm${labState.rustOpen ? ' primary' : ''}`, dataset: { ebpfAction: 'toggle-rust' }, text: labState.rustOpen ? 'Hide Rust/XDP' : 'Real Rust/XDP' })
+                : null,
+              el('button', { type: 'button', class: `btn sm${labState.cOpen ? ' primary' : ''}`, dataset: { ebpfAction: 'toggle-c' }, text: labState.cOpen ? 'Hide C (libbpf)' : 'Equivalent C (libbpf)' }),
+              el('span', { class: `badge ${isCleared ? 'green' : 'amber'}`, text: isCleared ? 'CLEARED' : `${mission.difficulty} • Try ${tries}` })
+            )
+          ),
+          el('div', { class: 'ebpf-brief-block' },
+            el('div', { class: 'ebpf-lbl', text: 'Mission Objective' }),
+            el('p', { class: 'ebpf-p', text: mission.goal })
+          ),
+          el('div', { class: 'ebpf-brief-grid' },
+            el('div', { class: 'ebpf-brief-sub' },
+              el('div', { class: 'ebpf-lbl', text: 'Kernel Verifier Mechanic' }),
+              el('p', { class: 'ebpf-p-sm', text: mission.mechanic })
+            ),
+            el('div', { class: 'ebpf-brief-sub pitfall' },
+              el('div', { class: 'ebpf-lbl warn', text: 'Classic Pitfall' }),
+              el('p', { class: 'ebpf-p-sm', text: mission.pitfall })
+            )
+          ),
+          labState.rustOpen && mission.rustBridge
+            ? el('div', { class: 'ebpf-drawer' },
+                el('div', { class: 'u-row-between u-mb-6' },
+                  el('div', { class: 'ebpf-lbl', text: mission.rustBridge.title }),
+                  el('a', { class: 'btn sm', href: mission.rustBridge.repoUrl, target: '_blank', rel: 'noopener noreferrer', text: 'Author GitHub ↗' })
+                ),
+                el('p', { class: 'ebpf-p-sm u-mb-6', text: mission.rustBridge.note }),
+                el('pre', { class: 'ebpf-c-code', text: mission.rustBridge.code })
+              )
+            : null,
+          labState.cOpen && mission.cEquivalent
+            ? el('div', { class: 'ebpf-drawer' },
+                el('div', { class: 'ebpf-lbl', text: 'Production libbpf C Equivalent (clang -O2 -target bpf)' }),
+                el('pre', { class: 'ebpf-c-code', text: mission.cEquivalent })
+              )
+            : null,
+          labState.hintOpen
+            ? el('div', { class: 'ebpf-hint-box' },
+                el('strong', { text: 'Hint: ' }),
+                el('span', { text: mission.hint })
+              )
+            : null
+        );
 
     const chipBar = el('div', { class: 'ebpf-snippets' },
       el('span', { class: 'ebpf-lbl-inline', text: 'Insert:' })
@@ -693,11 +936,21 @@
       }
     }
 
+    const deltaBox = stepDeltas.length > 0
+      ? el('div', { class: 'ebpf-delta-box' },
+          el('div', { class: 'ebpf-lbl', text: `Step Effect (${activeStep ? activeStep.text : ''})` }),
+          el('div', { class: 'ebpf-delta-list' },
+            ...stepDeltas.map(d => el('span', { class: 'ebpf-delta-pill', text: d.reg >= 0 ? `R${d.reg}: ${d.summary}` : d.summary }))
+          )
+        )
+      : null;
+
     const regCard = el('div', { class: 'card ebpf-card' },
       el('div', { class: 'section-title' },
         el('span', { text: 'Live Register State (R0-R10)' }),
         el('span', { class: 'badge muted', text: activeStep ? `Step ${activeStep.stepIdx + 1}/${vRes.steps.length} • pc=${activeStep.pc}` : 'no trace' })
       ),
+      deltaBox,
       el('div', { class: 'tbl-wrap' },
         el('table', { class: 'ebpf-reg-tbl' },
           el('thead', {},
@@ -723,7 +976,7 @@
     );
 
     const pktList = el('div', { class: 'ebpf-pkt-list' });
-    const rows = (xRes && xRes.results) || mission.packets.map(p => ({
+    const rows = (xRes && xRes.results) || pkts.map(p => ({
       name: p.name,
       summary: p.summary,
       len: p.bytes.length,
@@ -734,7 +987,7 @@
     }));
     rows.forEach((r, idx) => {
       const isHexOpen = labState.openPktHexIdx === idx;
-      const rawBytes = mission.packets[idx] ? mission.packets[idx].bytes : new Uint8Array(0);
+      const rawBytes = pkts[idx] ? pkts[idx].bytes : new Uint8Array(0);
       pktList.appendChild(
         el('div', { class: `ebpf-pkt-item${xRes ? (r.passed ? ' ok' : ' err') : ''}` },
           el('button', {
@@ -767,7 +1020,15 @@
       pktList
     );
 
-    const rightCol = el('div', { class: 'ebpf-col' }, regCard, pktCard, xdpCard);
+    const cfgCard = el('div', { class: 'card ebpf-card' },
+      el('div', { class: 'section-title' },
+        el('span', { text: 'Verifier Control-Flow Graph (CFG)' }),
+        el('span', { class: 'badge muted', text: cfg && cfg.ok ? `${cfg.blocks.length} blocks • ${cfg.edges.length} edges` : 'n/a' })
+      ),
+      buildCfgSvg(cfg, activePc, errPc)
+    );
+
+    const rightCol = el('div', { class: 'ebpf-col' }, regCard, cfgCard, pktCard, xdpCard);
     root.appendChild(el('div', { class: 'ebpf-grid' }, leftCol, rightCol));
     root.appendChild(buildLearningPathStrip());
 
@@ -776,7 +1037,11 @@
     const gut = document.getElementById('ebpfGutter');
     if (ta) {
       ta.addEventListener('input', () => {
-        labState.codeByMission[mission.id] = ta.value;
+        if (labState.sandboxMode) {
+          labState.sandboxCode = ta.value;
+        } else {
+          labState.codeByMission[mission.id] = ta.value;
+        }
         syncGutterLines(gut, ta.value, -1, -1);
       });
       ta.addEventListener('scroll', () => {
@@ -801,12 +1066,15 @@
     const arg = btn.dataset.ebpfArg || '';
 
     if (action === 'select-mission') selectMission(Number(arg));
+    else if (action === 'open-sandbox') openSandbox();
+    else if (action === 'share-url') shareCurrentCode();
     else if (action === 'run') runVerification(true);
     else if (action === 'reset-starter') resetStarter();
     else if (action === 'reset-progress') resetAllProgress();
     else if (action === 'toggle-hint') { labState.hintOpen = !labState.hintOpen; render(); }
     else if (action === 'toggle-isa') { labState.isaOpen = !labState.isaOpen; render(); }
     else if (action === 'toggle-c') { labState.cOpen = !labState.cOpen; render(); }
+    else if (action === 'toggle-rust') { labState.rustOpen = !labState.rustOpen; render(); }
     else if (action === 'toggle-pkt-hex') {
       const idx = Number(arg);
       labState.openPktHexIdx = labState.openPktHexIdx === idx ? -1 : idx;
@@ -830,6 +1098,15 @@
     if (!root || !engine()) return;
     if (!labState.mounted) {
       loadProgress();
+      const rawHash = window.location.hash || '';
+      const decoded = decodeCodeFromHash(rawHash);
+      if (decoded) {
+        labState.sandboxMode = true;
+        labState.sandboxCode = decoded;
+      } else {
+        const mMatch = /^#m=([1-6])$/.exec(rawHash);
+        if (mMatch) labState.missionId = Number(mMatch[1]);
+      }
       root.addEventListener('click', handleRootClick);
       labState.mounted = true;
       runVerification(false);
@@ -841,12 +1118,16 @@
   window.ScopeScanEbpfLab = {
     mount,
     selectMission,
+    openSandbox,
+    encodeCodeToHash,
+    decodeCodeFromHash,
     getProgress,
   };
 
-  // Handle #ebpf deep-link race where viewEbpf is already active before deferred script ran
+  // Auto-mount on standalone /labs/ebpf/ page or if #viewEbpf is active
+  const standaloneRoot = document.getElementById('ebpfLabRoot');
   const viewEl = document.getElementById('viewEbpf');
-  if (viewEl && viewEl.classList.contains('active')) {
+  if (standaloneRoot && (!viewEl || viewEl.classList.contains('active'))) {
     mount();
   }
 })();

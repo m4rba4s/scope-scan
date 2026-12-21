@@ -936,6 +936,29 @@
       align-items: center;
       flex-wrap: wrap;
     }
+    .brand-handle { font-family: var(--mono); font-weight: 700; color: #e2e8f0; }
+    .chip.wire-cta { border-color: rgba(56, 189, 248, 0.55); background: rgba(56, 189, 248, 0.14); color: #e0f2fe; }
+    .chip.wire-cta:hover { border-color: #38bdf8; background: rgba(56, 189, 248, 0.24); }
+    .wf-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; font-family: var(--mono); font-size: 0.63rem; color: var(--muted); }
+    .wf-dot { display: inline-block; width: 7px; height: 7px; border-radius: 999px; margin-right: 3px; }
+    .wf-dot.dns { background: #a855f7; }
+    .wf-dot.tcp { background: #38bdf8; }
+    .wf-dot.tls { background: #22c55e; }
+    .wf-dot.http { background: #f59e0b; }
+    .wf-dot.quic { background: #14b8a6; }
+    .wire-subgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+    @media (max-width: 780px) { .wire-subgrid { grid-template-columns: 1fr; } }
+    .wire-subbox { background: #070b12; border: 1px solid var(--border-soft); border-radius: 9px; padding: 9px 11px; }
+    .sess-expand-btn { background: transparent; border: 0; color: var(--text); font-family: var(--mono); font-weight: 700; cursor: pointer; padding: 2px 4px; text-align: left; }
+    .sess-expand-btn:hover { color: #7dd3fc; }
+    .sess-child-row { background: rgba(7, 11, 18, 0.65); }
+    .sess-child-row td:first-child { padding-left: 22px; color: var(--muted); }
+    .diff-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 760px) { .diff-grid { grid-template-columns: 1fr; } }
+    .diff-row { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 6px 8px; border-radius: 7px; background: #070b12; border: 1px solid var(--border-soft); font-family: var(--mono); font-size: 0.72rem; margin-bottom: 5px; }
+    .diff-row.add { border-color: rgba(34, 197, 94, 0.45); color: #86efac; }
+    .diff-row.rem { border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+    .diff-row.chg { border-color: rgba(245, 158, 11, 0.45); color: #fde68a; }
 
     @media (max-width: 780px) {
       .app { padding: 10px 10px 44px; }
@@ -1616,8 +1639,6 @@
     .red-check-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .red-card-done { border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.04); }
   </style>
-  <script src="/assets/ebpf-engine.js" defer></script>
-  <script src="/assets/ebpf-lab.js" defer></script>
   <script src="/assets/red-ops.js" defer></script>
 </head>
 <body>
@@ -1631,7 +1652,7 @@
         <button type="button" class="suite-link active" id="suiteScopeScan" data-action="set-view" data-arg="audit">&bull; ScopeScan Engine</button>
         <a class="suite-link" href="/labs/aslr/">ASLR Lab</a>
         <a class="suite-link" href="/labs/kaslr/">KASLR Lab</a>
-        <button type="button" class="suite-link" id="suiteEbpf" data-action="set-view" data-arg="ebpf">eBPF &amp; XDP Lab</button>
+        <a class="suite-link" id="suiteEbpf" href="/labs/ebpf/">eBPF &amp; XDP Lab</a>
       </div>
       <button type="button" class="suite-author-btn" data-action="open-contact-modal" title="Contact &amp; Author Profile">engineered by <strong>the 0utspoken</strong></button>
     </div>
@@ -1642,8 +1663,8 @@
         <div>
           <h1>
             <span>ScopeScan Engine</span>
-            <span class="badge green" id="hdrModeBadge">LIVE REAL ENGINE</span>
-            <span class="badge muted" id="hdrStatsBadge">v3.0</span>
+            <span class="badge green" id="hdrModeBadge">LIVE ENGINE</span>
+            <span class="badge muted" id="hdrStatsBadge">v3.2</span>
           </h1>
           <div class="sub">Real-Time Web Perimeter Posture, Verified Config Audit &amp; Hardening SaaS</div>
         </div>
@@ -1656,10 +1677,9 @@
         <button class="nav-btn" id="navPlaybook" data-action="set-view" data-arg="playbook">4. Red Ops &amp; Playbook</button>
         <button class="nav-btn" id="navGuide" data-action="set-view" data-arg="guide">5. Junior Red Guide</button>
         <button class="nav-btn sim-tab" id="navSim" data-action="set-view" data-arg="sim">6. Simulator [DEMO]</button>
-        <button class="nav-btn ebpf-tab" id="navEbpf" data-action="set-view" data-arg="ebpf">7. eBPF &amp; XDP Lab</button>
         <span class="nav-divider" aria-hidden="true"></span>
         <div class="nav-utils">
-          <button class="nav-btn labs-tab" id="navLabsBtn" data-action="open-labs-modal">Labs &bull; 0/17</button>
+          <button class="btn sm" id="navCicdBtn" data-action="open-cicd-modal">CI/CD Gate</button>
           <button class="btn sm" data-action="open-arch-modal">Architecture</button>
           <button class="btn sm" data-action="print-pdf">PDF</button>
         </div>
@@ -1687,6 +1707,7 @@
         <div id="scanProgressWrap"></div>
         <div class="mod-chips sx-03">
           <span class="sx-04">Quick demo:</span>
+          <button class="chip wire-cta" data-action="inspect-live-wire-demo">Inspect Live Wire (Demo)</button>
           <button class="chip" data-action="quick-scan" data-arg="low-level-labs.org">low-level-labs.org</button>
           <button class="chip" data-action="quick-scan" data-arg="example.com">example.com</button>
         </div>
@@ -1808,7 +1829,7 @@
               </div>
             </div>
             <div class="sx-12">
-              <button type="button" class="btn sm primary" id="ebpfLabCta" data-action="open-ebpf-lab">Open eBPF Lab →</button>
+              <a class="btn sm primary" id="ebpfLabCta" href="/labs/ebpf/">Launch eBPF Lab ↗</a>
               <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
             </div>
           </div>
@@ -1893,18 +1914,14 @@
       <div id="simWrap"></div>
     </section>
 
-    <!-- VIEW 7: EBPF VERIFIER & XDP LAB (CLIENT-SIDE BIGINT SIMULATOR) -->
-    <section class="view-section" id="viewEbpf">
-      <div id="ebpfLabRoot"></div>
-    </section>
-
     <footer class="site-footer">
       <div>
-        <strong>ScopeScan Engine v3.0</strong> &bull; Engineered by <strong>the 0utspoken</strong> &bull;
-        Zero-Dep Python Stdlib &bull; Raw TLS/JA4S &amp; ML-KEM &bull; QUIC/HTTP3 &bull; HTTP/2 Frames &bull; Kernel TCP_INFO &bull; eBPF XDP Lab &bull; SHA-256 CSP
+        <strong>ScopeScan Engine v3.2</strong> &bull; Engineered by <span class="brand-handle">the 0utspoken</span> &bull;
+        Zero-Dep Python Stdlib &bull; Raw TLS/JA4S &amp; ML-KEM &bull; QUIC/HTTP3 &amp; ECH &bull; HTTP/2 Frames &bull; Kernel TCP_INFO &bull; SHA-256 CSP
       </div>
       <div class="footer-links">
         <button class="btn sm green" data-action="audit-self-portal">Audit This Portal</button>
+        <button class="btn sm" data-action="open-cicd-modal">CI/CD Gate</button>
         <button class="btn sm primary" data-action="open-labs-modal">Interactive Labs</button>
         <button class="btn sm" data-action="open-arch-modal">Architecture &amp; Proof</button>
         <button class="btn sm" data-action="open-contact-modal">Contact</button>
@@ -1993,7 +2010,7 @@
               </div>
             </div>
             <div class="sx-12">
-              <button type="button" class="btn sm primary" data-action="open-ebpf-lab">Open In-Tab Lab →</button>
+              <a class="btn sm primary" href="/labs/ebpf/">Launch eBPF Lab ↗</a>
               <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
             </div>
           </div>
@@ -2099,7 +2116,7 @@
               <div class="sx-41">
                 <a class="cve-link" href="/labs/aslr/">Open ASLR Lab</a>
                 <a class="cve-link" href="/labs/kaslr/">Open KASLR Lab</a>
-                <button type="button" class="cve-link cve-link-btn" data-action="open-ebpf-from-contact">Open eBPF &amp; XDP Lab</button>
+                <a class="cve-link" href="/labs/ebpf/">Open eBPF &amp; XDP Lab</a>
                 <a class="cve-link" href="https://github.com/m4rba4s/KASLR-advantures" target="_blank" rel="noopener noreferrer">Repos ↗</a>
               </div>
             </div>
@@ -2130,6 +2147,50 @@
           <button class="btn sm" data-action="download-dossier-md">Download .md</button>
         </div>
         <button class="btn sm" data-action="close-dossier">Close (Esc)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Audit Run Diff Modal (/diff/<id1>..<id2>) -->
+  <div class="modal-backdrop" id="diffModal" data-action="backdrop-close">
+    <div class="modal-panel sx-23">
+      <div class="modal-head">
+        <div>
+          <h2 class="sx-24" id="diffModalTitle">Audit Run Diff</h2>
+          <div class="sx-25" id="diffModalSubtitle">Compare headers, JA4S, TLS certificate, HTTP/2, TCP_INFO, and findings between two scans</div>
+        </div>
+        <div class="sx-42" id="diffModalBadges"></div>
+      </div>
+      <div class="modal-body" id="diffModalBody"></div>
+      <div class="modal-foot">
+        <div class="sx-22">
+          <button class="btn sm primary" data-action="copy-diff-permalink">Copy Diff Permalink</button>
+        </div>
+        <button class="btn sm" data-action="close-diff-modal">Close (Esc)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CI/CD Gate Integration Modal -->
+  <div class="modal-backdrop" id="cicdModal" data-action="backdrop-close">
+    <div class="modal-panel sx-23">
+      <div class="modal-head">
+        <div>
+          <h2 class="sx-24">CI/CD Perimeter Security Gate (SARIF 2.1.0)</h2>
+          <div class="sx-25">Copy-ready GitHub Actions workflow &amp; curl/jq gate to fail deploys on score drop, missing HSTS, or PQC regression</div>
+        </div>
+        <div class="sx-26">
+          <span class="badge green">SARIF 2.1.0</span>
+          <span class="badge">GitHub Actions</span>
+          <span class="badge muted">Zero Secrets Needed</span>
+        </div>
+      </div>
+      <div class="modal-body" id="cicdModalBody"></div>
+      <div class="modal-foot">
+        <div class="sx-22">
+          <button class="btn sm primary" data-action="copy-cicd-active">Copy Snippet</button>
+        </div>
+        <button class="btn sm" data-action="close-cicd-modal">Close (Esc)</button>
       </div>
     </div>
   </div>
@@ -2284,7 +2345,14 @@
         leastPriv: false,
         kernelPatch: false
       },
-      simTested: false
+      simTested: false,
+      expandedSessionDomains: {},
+      diffData: null,
+      diffError: '',
+      diffLoading: false,
+      diffPair: null,
+      cicdTab: 'gha',
+      scrollToWireAfterScan: false
     };
 
     const MODULE_LABELS = {
@@ -2334,7 +2402,11 @@
     }
 
     function setView(view) {
-      const valid = ['audit', 'verify', 'purple', 'playbook', 'guide', 'sim', 'ebpf'];
+      if (view === 'ebpf') {
+        window.location.assign('/labs/ebpf/');
+        return;
+      }
+      const valid = ['audit', 'verify', 'purple', 'playbook', 'guide', 'sim'];
       state.activeView = valid.includes(view) ? view : 'audit';
       valid.forEach(v => {
         document.getElementById(`view${v[0].toUpperCase()}${v.slice(1)}`).classList.toggle('active', v === state.activeView);
@@ -2345,23 +2417,6 @@
       document.getElementById('navPlaybook').classList.toggle('active', state.activeView === 'playbook');
       document.getElementById('navGuide').classList.toggle('active', state.activeView === 'guide');
       document.getElementById('navSim').classList.toggle('active', state.activeView === 'sim');
-      document.getElementById('navEbpf').classList.toggle('active', state.activeView === 'ebpf');
-      const suiteSc = document.getElementById('suiteScopeScan');
-      const suiteEb = document.getElementById('suiteEbpf');
-      if (suiteSc && suiteEb) {
-        const isEbpf = state.activeView === 'ebpf';
-        suiteSc.classList.toggle('active', !isEbpf);
-        suiteSc.textContent = isEbpf ? 'ScopeScan Engine' : '• ScopeScan Engine';
-        suiteEb.classList.toggle('ebpf-active', isEbpf);
-        suiteEb.textContent = isEbpf ? '• eBPF & XDP Lab' : 'eBPF & XDP Lab';
-      }
-      if (window.history && window.history.replaceState) {
-        if (state.activeView === 'ebpf' && window.location.hash !== '#ebpf') {
-          window.history.replaceState(null, '', window.location.pathname + window.location.search + '#ebpf');
-        } else if (state.activeView !== 'ebpf' && window.location.hash === '#ebpf') {
-          window.history.replaceState(null, '', window.location.pathname + window.location.search);
-        }
-      }
       if (state.activeView === 'verify') {
         const inp = document.getElementById('verifyDomainInput');
         if (!inp.value && state.domain) inp.value = state.domain;
@@ -2375,16 +2430,12 @@
         renderGuideView();
       } else if (state.activeView === 'sim') {
         renderSimView();
-      } else if (state.activeView === 'ebpf') {
-        if (window.ScopeScanEbpfLab && typeof window.ScopeScanEbpfLab.mount === 'function') {
-          window.ScopeScanEbpfLab.mount();
-        }
       }
     }
 
     function renderHeaderAndChips() {
       const modeBadge = document.getElementById('hdrModeBadge');
-      modeBadge.textContent = state.serverMode === 'local' ? 'LOCAL SCOPE MODE' : 'PUBLIC SAAS • LIVE ENGINE';
+      modeBadge.textContent = state.serverMode === 'local' ? 'LOCAL WORKBENCH' : 'LIVE ENGINE';
       modeBadge.className = state.serverMode === 'local' ? 'badge amber' : 'badge green';
       const cvesCount = Number(state.stats.cve_count || 0);
       const kevCount = Number(state.stats.kev_count || 0);
@@ -2556,7 +2607,7 @@
       const ebpfModal = document.getElementById('ebpfModalBadge');
       if (ebpfTxt) ebpfTxt.textContent = `${p.ebpfDone}/${p.ebpfTotal} completed (${ebpfPct}%)`;
       if (ebpfFill) ebpfFill.value = ebpfPct;
-      if (ebpfCta) ebpfCta.textContent = p.ebpfDone > 0 && p.ebpfDone < p.ebpfTotal ? 'Continue eBPF Lab →' : (p.ebpfDone === p.ebpfTotal ? 'Replay eBPF Lab →' : 'Open eBPF Lab →');
+      if (ebpfCta) ebpfCta.textContent = p.ebpfDone > 0 && p.ebpfDone < p.ebpfTotal ? 'Continue eBPF Lab ↗' : (p.ebpfDone === p.ebpfTotal ? 'Replay eBPF Lab ↗' : 'Launch eBPF Lab ↗');
       if (ebpfModal) ebpfModal.textContent = `eBPF • ${p.ebpfDone}/${p.ebpfTotal}`;
     }
 
@@ -2683,17 +2734,37 @@
       return container;
     }
 
-    function renderWireCard(wire) {
-      if (!wire || (!wire.reachable && !(wire.dual_stack && wire.dual_stack.checked))) return null;
+    function renderWireCard(wire, tlsInfo) {
+      if (!wire || (!wire.reachable && !(wire.dual_stack && (wire.dual_stack.checked || wire.dual_stack.dns_dual_stack)))) return null;
       const wireTls = wire.tls_wire || {};
       const wireTcp = wire.tcp_info || {};
       const wireH2 = wire.http2 || {};
       const wireQuic = wire.quic || {};
       const wireDs = wire.dual_stack || {};
       const wireTimings = wire.timings || {};
-      const totalWireMs = Math.max(1, (Number(wireTimings.tcp_connect_ms) || 0) + (Number(wireTimings.tls_handshake_ms) || 0));
-      const tcpPct = Math.min(100, Math.round(((Number(wireTimings.tcp_connect_ms) || 0) / totalWireMs) * 100));
-      const tlsPct = Math.max(0, 100 - tcpPct);
+      const httpsRr = wireQuic.https_rr || {};
+      const echCfg = httpsRr.ech_config || null;
+      const certMeta = tlsInfo || {};
+      const caaCheck = certMeta.caa_check || {};
+
+      const wfStages = [
+        { key: 'dns', label: 'DNS', ms: Number(wireTimings.dns_ms) || 0, color: '#a855f7' },
+        { key: 'tcp', label: 'TCP', ms: Number(wireTimings.tcp_connect_ms) || 0, color: '#38bdf8' },
+        { key: 'tls', label: 'TLS', ms: Number(wireTimings.tls_handshake_ms) || 0, color: '#22c55e' },
+        { key: 'http', label: 'HTTP', ms: Number(wireTimings.http_ttfb_ms) || 0, color: '#f59e0b' },
+        { key: 'quic', label: 'QUIC', ms: wireQuic.ok ? (Number(wireQuic.udp_rtt_ms) || 0) : 0, color: '#14b8a6' },
+      ].filter(st => st.ms > 0);
+      const wfTotalMs = Math.max(1, wfStages.reduce((acc, st) => acc + st.ms, 0));
+      let wfCursor = 0;
+      const wfRects = wfStages.map(st => {
+        const w = Math.max(2, (st.ms / wfTotalMs) * 100);
+        const r = svgEl('rect', { x: wfCursor.toFixed(2), y: 0, width: Math.min(w, 100 - wfCursor).toFixed(2), height: 7, fill: st.color });
+        wfCursor = Math.min(100, wfCursor + w);
+        return r;
+      });
+      const wfLegend = el('div', { class: 'wf-legend' },
+        ...wfStages.map(st => el('span', {}, el('span', { class: `wf-dot ${st.key}` }), `${st.label} ${st.ms.toFixed(1)}ms`))
+      );
 
       const badges = el('div', { class: 'u-row' });
       if (wireTls.ok) {
@@ -2715,6 +2786,23 @@
       if (wireTls.hex_dump) {
         badges.appendChild(el('button', { class: 'btn sm', dataset: { action: 'copy-wire-hex' }, text: 'Copy Hex Dump' }));
       }
+
+      const dsTitle = wireDs.status === 'parity'
+        ? 'Parity Verified'
+        : wireDs.status === 'drift'
+          ? 'Drift Detected'
+          : wireDs.status === 'ipv6-egress-unavailable'
+            ? 'Dual-Stack in DNS (Host IPv4-Only)'
+            : wireDs.status === 'blocked-non-public-v6'
+              ? 'Dual-Stack AAAA Blocked (Non-Public)'
+              : 'Single-Stack (No AAAA in DNS)';
+      const dsDetail = wireDs.status === 'drift'
+        ? (wireDs.drifts || []).join('; ')
+        : wireDs.status === 'ipv6-egress-unavailable'
+          ? `DNS advertises A + AAAA (${(wireDs.dns_ipv6 || [])[0] || wireDs.ipv6 || 'v6'}); scanner host lacks IPv6 egress.`
+          : wireDs.ipv6
+            ? `${wireDs.ipv4 || ''} ↔ ${wireDs.ipv6}`
+            : 'Only IPv4 (A) record advertised in DNS';
 
       const metaGrid = el('div', { class: 'meta-grid' },
         el('div', { class: 'meta-box' },
@@ -2743,39 +2831,69 @@
         el('div', { class: 'meta-box' },
           el('div', { class: 'meta-lbl', text: 'L4 / L7 Handshake Waterfall' }),
           el('div', { class: 'meta-val', text: `TCP ${wireTimings.tcp_connect_ms ?? 'n/a'}ms + TLS ${wireTimings.tls_handshake_ms ?? 'n/a'}ms` }),
-          svgEl('svg', { class: 'wf-svg', viewBox: '0 0 100 7', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
-            svgEl('rect', { x: 0, y: 0, width: tcpPct, height: 7, fill: '#38bdf8' }),
-            svgEl('rect', { x: tcpPct, y: 0, width: tlsPct, height: 7, fill: '#22c55e' })
-          )
+          svgEl('svg', { class: 'wf-svg', viewBox: '0 0 100 7', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, ...wfRects),
+          wfLegend
         ),
         el('div', { class: 'meta-box' },
           el('div', { class: 'meta-lbl', text: 'QUIC / HTTP/3 UDP & ECH' }),
           el('div', { class: 'meta-val', text: wireQuic.ok ? (wireQuic.versions || []).join(', ') : (wireQuic.reason || 'Filtered / Unavailable') }),
           el('div', {
             class: 'u-mono-xs u-mt-4',
-            text: `Alt-Svc h3: ${wireQuic.alt_svc_h3 ? 'yes' : 'no'} • ECH RR: ${(wireQuic.https_rr && wireQuic.https_rr.ech_present) ? 'present' : 'none'}${wireQuic.ok ? ` • RTT ${wireQuic.udp_rtt_ms}ms` : ''}`
+            text: `Alt-Svc h3: ${wireQuic.alt_svc_h3 ? 'yes' : 'no'} • ECH RR: ${httpsRr.ech_present ? 'present' : 'none'}${wireQuic.ok ? ` • RTT ${wireQuic.udp_rtt_ms}ms` : ''}`
           })
         ),
         el('div', { class: 'meta-box' },
           el('div', { class: 'meta-lbl', text: 'Dual-Stack Parity (IPv4 / IPv6)' }),
-          el('div', {
-            class: 'meta-val',
-            text: wireDs.status === 'parity' ? 'Parity Verified' : wireDs.status === 'drift' ? 'Drift Detected' : wireDs.status === 'unavailable' ? 'IPv6 Unreachable' : 'Single-Stack'
-          }),
-          el('div', {
-            class: 'u-mono-xs u-mt-4',
-            text: wireDs.status === 'drift' ? (wireDs.drifts || []).join('; ') : (wireDs.ipv6 ? `${wireDs.ipv4 || ''} ↔ ${wireDs.ipv6}` : 'Only one IP family advertised')
-          })
+          el('div', { class: 'meta-val', text: dsTitle }),
+          el('div', { class: 'u-mono-xs u-mt-4', text: dsDetail })
         )
       );
 
-      const card = el('div', { class: 'card u-card-wire' },
+      const card = el('div', { class: 'card u-card-wire', id: 'wireInspectorCard' },
         el('div', { class: 'section-title' },
-          el('span', { text: 'Low-Level Wire Inspector (TLS • JA4S • QUIC/HTTP3 • Dual-Stack • HTTP/2 • Kernel TCP_INFO)' }),
+          el('span', { text: 'Low-Level Wire Inspector (TLS • JA4S • QUIC/HTTP3 • ECH • Dual-Stack • HTTP/2 • TCP_INFO)' }),
           badges
         ),
         metaGrid
       );
+
+      // DNS HTTPS (Type 65 / SVCB) + ECHConfigList & TLS Certificate Chain / SCT / CAA boxes
+      const httpsRrBox = el('div', { class: 'wire-subbox' },
+        el('div', { class: 'meta-lbl u-mb-4', text: 'DNS HTTPS (Type 65 / SVCB) & ECHConfigList' }),
+        httpsRr.raw_count
+          ? el('div', { class: 'u-mono-col' },
+              el('span', { text: `Priority ${httpsRr.priority ?? 1} (${httpsRr.target_name || '.'}) • ALPN: ${(httpsRr.alpn || []).join(', ') || 'none'}` }),
+              (httpsRr.ipv4hint && httpsRr.ipv4hint.length) ? el('span', { text: `ipv4hint: ${httpsRr.ipv4hint.join(', ')}` }) : null,
+              (httpsRr.ipv6hint && httpsRr.ipv6hint.length) ? el('span', { class: 'u-break-all', text: `ipv6hint: ${httpsRr.ipv6hint.join(', ')}` }) : null,
+              echCfg && echCfg.ok
+                ? el('span', { class: 'u-text-green', text: `ECH ${echCfg.version} • ID=${echCfg.config_id} • ${echCfg.kem_name} • public_name=${echCfg.public_name || 'n/a'}` })
+                : el('span', { text: httpsRr.ech_present ? 'ECH RR present (opaque config)' : 'No ECH config advertised' })
+            )
+          : el('div', { class: 'u-mono-xs', text: 'No HTTPS (Type 65) SVCB record advertised.' })
+      );
+
+      const chainBox = el('div', { class: 'wire-subbox' },
+        el('div', { class: 'meta-lbl u-mb-4', text: 'TLS Certificate Chain, SCT & CAA Sanity' }),
+        certMeta.reachable
+          ? el('div', { class: 'u-mono-col' },
+              el('span', { class: 'u-break-all', text: `Leaf (${certMeta.subject_cn || 'n/a'}) → Issuer (${certMeta.issuer_org || certMeta.issuer_cn || certMeta.issuer || 'n/a'})` }),
+              el('span', {
+                class: certMeta.sct_present ? 'u-text-green' : 'u-text-amber',
+                text: `CT SCT (RFC 6962): ${certMeta.sct_present ? 'Embedded in X.509v3' : 'Not embedded'} • ${certMeta.days_left ?? '?'}d left`
+              }),
+              el('span', {
+                class: caaCheck.status === 'matched' ? 'u-text-green' : '',
+                text: caaCheck.status === 'matched'
+                  ? `CAA Match: ${caaCheck.matched_ca} authorized`
+                  : caaCheck.status === 'unverified'
+                    ? `CAA Present (${(caaCheck.caa_issuers || []).join(', ')}) — issuer alias unverified`
+                    : 'CAA: None published'
+              })
+            )
+          : el('div', { class: 'u-mono-xs', text: 'TLS certificate metadata unavailable.' })
+      );
+
+      card.appendChild(el('div', { class: 'wire-subgrid' }, httpsRrBox, chainBox));
 
       if (wireTls.ok && Array.isArray(wireTls.extensions) && wireTls.extensions.length) {
         const extChips = el('div', { class: 'mod-chips u-mt-10' });
@@ -2933,7 +3051,7 @@
         ));
       }
 
-      const wireCard = renderWireCard(wire);
+      const wireCard = renderWireCard(wire, tls);
       if (wireCard) wrap.appendChild(wireCard);
 
       const cveIntel = s.cve_intel || {};
@@ -3156,23 +3274,64 @@
 
       const recWrap = document.getElementById('recentScansWrap');
       clearEl(recWrap);
-      if (!state.recentScans.length) {
+      const sourceList = state.serverMode !== 'local' ? readSessionScans() : state.recentScans;
+      if (!sourceList.length) {
         recWrap.appendChild(el('div', { class: 'u-muted-sm', text: 'No session audits yet. Your scans stay private to this browser and are not listed publicly.' }));
       } else {
+        const groups = new Map();
+        sourceList.forEach(row => {
+          if (!row || !row.target) return;
+          if (!groups.has(row.target)) groups.set(row.target, []);
+          groups.get(row.target).push(row);
+        });
         const tbody = el('tbody', {});
-        state.recentScans.forEach(row => {
+        groups.forEach((runs, dom) => {
+          const latest = runs[0];
+          const oldest = runs[runs.length - 1];
+          const prev = runs[1] || null;
+          const expanded = Boolean(state.expandedSessionDomains[dom]);
+          const trendDelta = runs.length > 1 ? (Number(latest.security_score || 0) - Number(oldest.security_score || 0)) : null;
+          const scoreCell = el('td', { class: 'u-mono-td' },
+            document.createTextNode(runs.length > 1 ? `${oldest.security_score} → ${latest.security_score} ` : `${latest.security_score}/100 `),
+            trendDelta !== null
+              ? el('span', { class: `badge ${trendDelta > 0 ? 'green' : trendDelta < 0 ? 'red' : 'muted'}`, text: trendDelta > 0 ? `+${trendDelta}` : String(trendDelta) })
+              : null
+          );
+          const actCell = el('td', { class: 'u-row' },
+            el('button', { class: 'btn sm', dataset: { action: 'open-scan-id', arg: latest.scan_id }, text: 'Load' }),
+            prev ? el('button', { class: 'btn sm', dataset: { action: 'open-diff', arg: `${prev.scan_id}..${latest.scan_id}` }, text: 'Diff' }) : null
+          );
+          const domBtn = runs.length > 1
+            ? el('button', { type: 'button', class: 'sess-expand-btn', dataset: { action: 'toggle-sess-group', arg: dom }, text: `${expanded ? '▾' : '▸'} ${dom}` })
+            : el('span', { class: 'u-mono-td-b', text: dom });
+          const domTd = el('td', {}, domBtn, runs.length > 1 ? el('span', { class: 'badge muted u-ml-auto', text: `${runs.length} runs` }) : null);
           tbody.appendChild(el('tr', {},
-            el('td', { class: 'u-mono-td-b', text: row.target }),
-            el('td', {}, el('span', { class: `badge ${row.security_score >= 85 ? 'green' : row.security_score >= 55 ? 'amber' : 'red'}`, text: row.grade })),
-            el('td', { class: 'u-mono-td', text: `${row.security_score}/100` }),
-            el('td', { class: 'u-mono-td', text: row.server }),
-            el('td', {}, el('button', { class: 'btn sm', dataset: { action: 'open-scan-id', arg: row.scan_id }, text: 'Load' }))
+            domTd,
+            el('td', {}, el('span', { class: `badge ${latest.security_score >= 85 ? 'green' : latest.security_score >= 55 ? 'amber' : 'red'}`, text: latest.grade })),
+            scoreCell,
+            el('td', { class: 'u-mono-td', text: latest.server }),
+            actCell
           ));
+          if (expanded && runs.length > 1) {
+            runs.forEach((run, rIdx) => {
+              const ts = String(run.scanned_at || '').slice(0, 19).replace('T', ' ');
+              tbody.appendChild(el('tr', { class: 'sess-child-row' },
+                el('td', { class: 'u-mono-xs', text: `${ts}${rIdx === 0 ? ' (latest)' : ''}` }),
+                el('td', {}, el('span', { class: `badge ${run.security_score >= 85 ? 'green' : run.security_score >= 55 ? 'amber' : 'red'}`, text: run.grade })),
+                el('td', { class: 'u-mono-xs', text: `${run.security_score}/100` }),
+                el('td', { class: 'u-mono-xs', text: run.server }),
+                el('td', { class: 'u-row' },
+                  el('button', { class: 'btn sm', dataset: { action: 'open-scan-id', arg: run.scan_id }, text: 'Open' }),
+                  rIdx > 0 ? el('button', { class: 'btn sm', dataset: { action: 'open-diff', arg: `${run.scan_id}..${latest.scan_id}` }, text: 'vs Latest' }) : null
+                )
+              ));
+            });
+          }
         });
         recWrap.appendChild(el('div', { class: 'tbl-wrap' },
           el('table', { class: 'tbl' },
             el('thead', {}, el('tr', {},
-              el('th', { text: 'Domain' }), el('th', { text: 'Grade' }), el('th', { text: 'Score' }), el('th', { text: 'Server' }), el('th', {})
+              el('th', { text: 'Domain' }), el('th', { text: 'Grade' }), el('th', { text: 'Trend / Score' }), el('th', { text: 'Server' }), el('th', {})
             )),
             tbody
           )
@@ -4102,6 +4261,163 @@
       loadDomainHistory(state.domain);
       loadRecentScans();
       loadHealth();
+      if (state.scrollToWireAfterScan) {
+        state.scrollToWireAfterScan = false;
+        const wCard = document.getElementById('wireInspectorCard');
+        if (wCard && wCard.scrollIntoView) {
+          wCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    }
+
+    function openDiffModal(pairArg) {
+      const m = /^([a-zA-Z0-9-]{4,32})\.\.([a-zA-Z0-9-]{4,32})$/.exec(String(pairArg || '').trim());
+      if (!m) { showToast('Invalid diff scan IDs'); return; }
+      const idA = m[1];
+      const idB = m[2];
+      state.diffPair = { a: idA, b: idB };
+      state.diffData = null;
+      state.diffError = '';
+      state.diffLoading = true;
+      const modal = document.getElementById('diffModal');
+      if (modal) modal.classList.add('open');
+      renderDiffModal();
+      fetch(`/api/diff?a=${encodeURIComponent(idA)}&b=${encodeURIComponent(idB)}`)
+        .then(async resp => {
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+          state.diffData = data;
+          state.diffLoading = false;
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, '', `/diff/${idA}..${idB}`);
+          }
+          renderDiffModal();
+        })
+        .catch(err => {
+          state.diffLoading = false;
+          state.diffError = err.message || 'Failed to compute diff';
+          renderDiffModal();
+        });
+    }
+
+    function closeDiffModal() {
+      const modal = document.getElementById('diffModal');
+      if (modal) modal.classList.remove('open');
+    }
+
+    function renderDiffModal() {
+      const body = document.getElementById('diffModalBody');
+      const badges = document.getElementById('diffModalBadges');
+      const title = document.getElementById('diffModalTitle');
+      const sub = document.getElementById('diffModalSubtitle');
+      if (!body || !badges) return;
+      clearEl(body);
+      clearEl(badges);
+      if (state.diffLoading) {
+        body.appendChild(el('div', { class: 'u-muted-md', text: 'Computing perimeter posture diff...' }));
+        return;
+      }
+      if (state.diffError || !state.diffData) {
+        body.appendChild(el('div', { class: 'alert err' }, el('span', { text: state.diffError || 'No diff data loaded.' })));
+        return;
+      }
+      const d = state.diffData;
+      const delta = Number(d.score_delta || 0);
+      title.textContent = d.same_target ? `Diff: ${d.target_a}` : `Diff: ${d.target_a} vs ${d.target_b}`;
+      sub.textContent = `${String(d.scanned_at_a || '').slice(0, 19).replace('T', ' ')} → ${String(d.scanned_at_b || '').slice(0, 19).replace('T', ' ')}`;
+      badges.appendChild(el('span', { class: 'badge muted', text: `${d.grade_a} (${d.score_a}) → ${d.grade_b} (${d.score_b})` }));
+      badges.appendChild(el('span', { class: `badge ${delta > 0 ? 'green' : delta < 0 ? 'red' : 'muted'}`, text: delta > 0 ? `+${delta} pts` : `${delta} pts` }));
+
+      const checksBox = el('div', { class: 'dossier-step' },
+        el('strong', { text: `Checks (${d.summary.fixed_count} fixed • ${d.summary.regressed_count} regressed)` }),
+        ...(d.checks_fixed || []).map(c => el('div', { class: 'diff-row add' }, el('span', { text: `+ FIXED: ${c.title}` }), el('span', { text: c.severity.toUpperCase() }))),
+        ...(d.checks_regressed || []).map(c => el('div', { class: 'diff-row rem' }, el('span', { text: `- REGRESSED: ${c.title}` }), el('span', { text: c.severity.toUpperCase() }))),
+        (!d.checks_fixed.length && !d.checks_regressed.length) ? el('div', { class: 'u-muted-xs u-mt-4', text: 'No check status transitions between runs.' }) : null
+      );
+      body.appendChild(checksBox);
+
+      const wireBox = el('div', { class: 'dossier-step' },
+        el('strong', { text: `Wire, TLS & HTTP/2 Deltas (${(d.wire_changes || []).length + (d.tls_changes || []).length})` }),
+        ...(d.wire_changes || []).map(c => el('div', { class: 'diff-row chg' }, el('span', { text: c.field }), el('span', { text: `${c.before ?? 'n/a'} → ${c.after ?? 'n/a'}` }))),
+        ...(d.tls_changes || []).map(c => el('div', { class: 'diff-row chg' }, el('span', { text: `tls.${c.field}` }), el('span', { text: `${c.before ?? 'n/a'} → ${c.after ?? 'n/a'}` }))),
+        (!(d.wire_changes || []).length && !(d.tls_changes || []).length) ? el('div', { class: 'u-muted-xs u-mt-4', text: 'Identical JA4S, key share, HTTP/2 SETTINGS, TLS cert, and TCP_INFO.' }) : null
+      );
+      body.appendChild(wireBox);
+
+      const hdrBox = el('div', { class: 'dossier-step' },
+        el('strong', { text: `HTTP Headers (${d.summary.headers_added_count} added • ${d.summary.headers_removed_count} removed • ${(d.headers_changed || []).length} changed)` }),
+        ...(d.headers_added || []).map(h => el('div', { class: 'diff-row add' }, el('span', { text: `+ ${h.header}` }), el('span', { class: 'u-break-all', text: String(h.after || '').slice(0, 80) }))),
+        ...(d.headers_removed || []).map(h => el('div', { class: 'diff-row rem' }, el('span', { text: `- ${h.header}` }), el('span', { class: 'u-break-all', text: String(h.before || '').slice(0, 80) }))),
+        ...(d.headers_changed || []).map(h => el('div', { class: 'diff-row chg' }, el('span', { text: `~ ${h.header}` }), el('span', { class: 'u-break-all', text: `${String(h.before || '').slice(0, 36)} → ${String(h.after || '').slice(0, 36)}` }))),
+        (!(d.headers_added || []).length && !(d.headers_removed || []).length && !(d.headers_changed || []).length) ? el('div', { class: 'u-muted-xs u-mt-4', text: 'No response header differences detected.' }) : null
+      );
+      body.appendChild(hdrBox);
+    }
+
+    function buildCicdSnippets() {
+      const dom = (state.currentScan && state.currentScan.target) || state.domain || 'example.com';
+      const base = window.location.origin;
+      const gha = [
+        `name: ScopeScan Perimeter Gate`,
+        `on:`,
+        `  schedule: [{ cron: '0 6 * * 1' }]`,
+        `  workflow_dispatch:`,
+        `permissions:`,
+        `  security-events: write`,
+        `  contents: read`,
+        `jobs:`,
+        `  audit:`,
+        `    runs-on: ubuntu-latest`,
+        `    steps:`,
+        `      - name: Run ScopeScan live passive audit`,
+        `        id: scan`,
+        `        run: |`,
+        `          RESP=$(curl -fsS -X POST "${base}/api/scan" \\`,
+        `            -H "Content-Type: application/json" \\`,
+        `            -d '{"domain":"${dom}","modules":["headers","tls","dns","hygiene","wire"]}')`,
+        `          SCORE=$(echo "$RESP" | jq -r '.security_score')`,
+        `          SCAN_ID=$(echo "$RESP" | jq -r '.scan_id')`,
+        `          echo "score=$SCORE scan_id=$SCAN_ID"`,
+        `          curl -fsS "${base}/api/scans/$SCAN_ID/sarif" -o scopescan.sarif`,
+        `          test "$SCORE" -ge 85`,
+        `      - name: Upload SARIF to GitHub Security`,
+        `        if: always()`,
+        `        uses: github/codeql-action/upload-sarif@v3`,
+        `        with:`,
+        `          sarif_file: scopescan.sarif`,
+      ].join('\n');
+      const curl = [
+        `# Fail CI pipeline if ${dom} drops below score 85 or loses HSTS`,
+        `RESP=$(curl -fsS -X POST "${base}/api/scan" \\`,
+        `  -H "Content-Type: application/json" \\`,
+        `  -d '{"domain":"${dom}","modules":["headers","tls","dns","hygiene","wire"]}')`,
+        `echo "$RESP" | jq '{target, grade, security_score, ja4s: .details.wire.tls_wire.ja4s, pqc: .details.wire.tls_wire.pqc_supported}'`,
+        `SCORE=$(echo "$RESP" | jq -r '.security_score')`,
+        `HSTS=$(echo "$RESP" | jq -r '.missing_headers | index("strict-transport-security") == null')`,
+        `test "$SCORE" -ge 85 && test "$HSTS" = "true"`,
+      ].join('\n');
+      return { gha, curl };
+    }
+
+    function openCicdModal() {
+      const m = document.getElementById('cicdModal');
+      if (m) m.classList.add('open');
+      renderCicdModal();
+    }
+    function closeCicdModal() {
+      const m = document.getElementById('cicdModal');
+      if (m) m.classList.remove('open');
+    }
+    function renderCicdModal() {
+      const body = document.getElementById('cicdModalBody');
+      if (!body) return;
+      clearEl(body);
+      const snips = buildCicdSnippets();
+      body.appendChild(el('div', { class: 'u-row u-mb-10' },
+        el('button', { type: 'button', class: `btn sm${state.cicdTab === 'gha' ? ' primary' : ''}`, dataset: { action: 'set-cicd-tab', arg: 'gha' }, text: 'GitHub Actions (.yml)' }),
+        el('button', { type: 'button', class: `btn sm${state.cicdTab === 'curl' ? ' primary' : ''}`, dataset: { action: 'set-cicd-tab', arg: 'curl' }, text: 'curl + jq Gate (CLI)' })
+      ));
+      body.appendChild(el('pre', { class: 'code-box u-code-cyan u-m-0', text: state.cicdTab === 'curl' ? snips.curl : snips.gha }));
     }
 
     const SCAN_STAGES = [
@@ -4318,6 +4634,8 @@
         closeArchModal();
         closeLabsModal();
         closeContactModal();
+        closeDiffModal();
+        closeCicdModal();
         return;
       }
 
@@ -4330,8 +4648,26 @@
       else if (action === 'copy-contact-email') copyText('security@low-level-labs.org', 'email address');
       else if (action === 'open-labs-modal') openLabsModal();
       else if (action === 'close-labs-modal') closeLabsModal();
-      else if (action === 'open-ebpf-lab') { closeLabsModal(); setView('ebpf'); }
-      else if (action === 'open-ebpf-from-contact') { closeContactModal(); setView('ebpf'); }
+      else if (action === 'open-cicd-modal') openCicdModal();
+      else if (action === 'close-cicd-modal') closeCicdModal();
+      else if (action === 'set-cicd-tab') { state.cicdTab = arg === 'curl' ? 'curl' : 'gha'; renderCicdModal(); }
+      else if (action === 'copy-cicd-active') {
+        const snips = buildCicdSnippets();
+        copyText(state.cicdTab === 'curl' ? snips.curl : snips.gha, state.cicdTab === 'curl' ? 'curl CI gate' : 'GitHub Actions workflow');
+      } else if (action === 'open-diff' && arg) openDiffModal(arg);
+      else if (action === 'close-diff-modal') closeDiffModal();
+      else if (action === 'copy-diff-permalink' && state.diffPair) {
+        copyText(`${window.location.origin}/diff/${state.diffPair.a}..${state.diffPair.b}`, 'diff permalink');
+      } else if (action === 'toggle-sess-group' && arg) {
+        state.expandedSessionDomains[arg] = !state.expandedSessionDomains[arg];
+        renderHistoryAndRecent();
+      } else if (action === 'inspect-live-wire-demo') {
+        state.scrollToWireAfterScan = true;
+        document.getElementById('domainInput').value = 'low-level-labs.org';
+        state.modules.wire = true;
+        renderHeaderAndChips();
+        runLiveScan(false);
+      }
       else if (action === 'audit-self-portal') {
         closeArchModal();
         setView('audit');
@@ -4485,6 +4821,8 @@
         closeArchModal();
         closeLabsModal();
         closeContactModal();
+        closeDiffModal();
+        closeCicdModal();
       } else if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
         const ae = document.activeElement;
         const tag = ae ? ae.tagName : '';
@@ -4508,12 +4846,14 @@
     window.addEventListener('focus', renderLabsProgress);
     window.addEventListener('ebpf-progress-updated', renderLabsProgress);
     if (window.location.hash === '#contact') openContactModal();
-    if (window.location.hash === '#ebpf') setView('ebpf');
+    if (window.location.hash === '#ebpf') window.location.replace('/labs/ebpf/');
     window.addEventListener('hashchange', () => {
       if (window.location.hash === '#contact') openContactModal();
-      else if (window.location.hash === '#ebpf') setView('ebpf');
+      else if (window.location.hash === '#ebpf') window.location.replace('/labs/ebpf/');
     });
 
+    const diffMatch = window.location.pathname.match(/^\/diff\/([a-zA-Z0-9-]{4,32}\.\.[a-zA-Z0-9-]{4,32})$/);
+    if (diffMatch) openDiffModal(diffMatch[1]);
     const permMatch = window.location.pathname.match(/^\/r\/([a-zA-Z0-9-]{4,32})$/);
     if (permMatch) openScanById(permMatch[1]);
   </script>

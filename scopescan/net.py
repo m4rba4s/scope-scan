@@ -481,6 +481,9 @@ def pinned_tls_probe(host: str, pinned_ip: str, timeout: float = 6.0) -> dict[st
             ctx.wrap_socket(raw_sock, server_hostname=host) as tls_sock,
         ):
             cert = tls_sock.getpeercert() or {}
+            der_bytes = tls_sock.getpeercert(binary_form=True) or b""
+            # RFC 6962 SignedCertificateTimestampList X.509v3 extension OID 1.3.6.1.4.1.11129.2.4.2
+            sct_present = b"\x06\x0a\x2b\x06\x01\x04\x01\xd6\x79\x02\x04\x02" in der_bytes
             protocol = tls_sock.version() or "unknown"
             cipher_tuple = tls_sock.cipher()
             cipher = cipher_tuple[0] if cipher_tuple else "unknown"
@@ -495,6 +498,8 @@ def pinned_tls_probe(host: str, pinned_ip: str, timeout: float = 6.0) -> dict[st
                 except ValueError:
                     days_left = None
             issuer_parts: list[str] = []
+            issuer_org = ""
+            issuer_cn = ""
             raw_issuer = cert.get("issuer", ())
             if isinstance(raw_issuer, tuple):
                 for rdn in raw_issuer:
@@ -503,12 +508,29 @@ def pinned_tls_probe(host: str, pinned_ip: str, timeout: float = 6.0) -> dict[st
                     for pair in rdn:
                         if isinstance(pair, tuple) and len(pair) == 2 and pair[0] in {"organizationName", "commonName"}:
                             issuer_parts.append(f"{pair[0]}={pair[1]}")
+                            if pair[0] == "organizationName" and not issuer_org:
+                                issuer_org = str(pair[1])
+                            elif pair[0] == "commonName" and not issuer_cn:
+                                issuer_cn = str(pair[1])
+            subject_cn = ""
+            raw_subject = cert.get("subject", ())
+            if isinstance(raw_subject, tuple):
+                for rdn in raw_subject:
+                    if not isinstance(rdn, tuple):
+                        continue
+                    for pair in rdn:
+                        if isinstance(pair, tuple) and len(pair) == 2 and pair[0] == "commonName" and not subject_cn:
+                            subject_cn = str(pair[1])
             san_list: list[str] = []
             raw_san = cert.get("subjectAltName", ())
             if isinstance(raw_san, tuple):
                 for entry in raw_san:
                     if isinstance(entry, tuple) and len(entry) == 2 and entry[0] == "DNS":
                         san_list.append(str(entry[1]))
+            ca_issuers = [str(u) for u in (cert.get("caIssuers") or ())[:2]]
+            ocsp_urls = [str(u) for u in (cert.get("OCSP") or ())[:2]]
+            serial_number = str(cert.get("serialNumber") or "")
+            cert_version = int(cert.get("version") or 0)
             return {
                 "reachable": True,
                 "pinned_ip": pinned_ip,
@@ -516,6 +538,14 @@ def pinned_tls_probe(host: str, pinned_ip: str, timeout: float = 6.0) -> dict[st
                 "cipher": cipher,
                 "cipher_bits": cipher_bits,
                 "issuer": ", ".join(issuer_parts) or "(unknown)",
+                "issuer_org": issuer_org,
+                "issuer_cn": issuer_cn,
+                "subject_cn": subject_cn,
+                "ca_issuers": ca_issuers,
+                "ocsp": ocsp_urls,
+                "serial_number": serial_number,
+                "cert_version": cert_version,
+                "sct_present": sct_present,
                 "not_before": not_before_raw or "(unknown)",
                 "not_after": not_after_raw or "(unknown)",
                 "days_left": days_left,
@@ -531,6 +561,14 @@ def pinned_tls_probe(host: str, pinned_ip: str, timeout: float = 6.0) -> dict[st
             "cipher": "",
             "cipher_bits": 0,
             "issuer": "",
+            "issuer_org": "",
+            "issuer_cn": "",
+            "subject_cn": "",
+            "ca_issuers": [],
+            "ocsp": [],
+            "serial_number": "",
+            "cert_version": 0,
+            "sct_present": False,
             "not_before": "",
             "not_after": "",
             "days_left": None,

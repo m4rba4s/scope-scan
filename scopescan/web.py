@@ -25,7 +25,7 @@ from . import __version__
 from .badge import render_grade_badge
 from .config import AppConfig
 from .cve_db import build_cve_dossier, ensure_seeded, match_target_cves, sync_cisa_kev
-from .engine import ALL_MODULES, export_sarif, run_passive_audit
+from .engine import ALL_MODULES, compute_scan_diff, export_sarif, run_passive_audit
 from .net import (
     Scope,
     ScopeError,
@@ -40,6 +40,7 @@ from .singleflight import Singleflight
 from .storage import Storage
 
 _SCAN_ID_RE = re.compile(r"^[a-zA-Z0-9-]{4,32}$")
+_DIFF_PATH_RE = re.compile(r"^/diff/([a-zA-Z0-9-]{4,32})\.\.([a-zA-Z0-9-]{4,32})$")
 _CVE_ID_RE = re.compile(r"^CVE-\d{4}-\d{4,19}$")
 _SAFE_FILENAME_RE = re.compile(r"[^a-zA-Z0-9._-]+")
 _INLINE_SCRIPT_RE = re.compile(rb"<script>([\s\S]*?)</script>")
@@ -115,6 +116,11 @@ class ScopeScanWSGIApp:
         self._ebpf_engine_bytes = (assets_dir / "ebpf-engine.js").read_bytes() if (assets_dir / "ebpf-engine.js").is_file() else b""
         self._ebpf_lab_bytes = (assets_dir / "ebpf-lab.js").read_bytes() if (assets_dir / "ebpf-lab.js").is_file() else b""
         self._red_ops_bytes = (assets_dir / "red-ops.js").read_bytes() if (assets_dir / "red-ops.js").is_file() else b""
+        ebpf_html_path = assets_dir / "ebpf.html"
+        if ebpf_html_path.is_file():
+            self._ebpf_html_bytes, self._ebpf_http_csp = self._load_html(ebpf_html_path)
+        else:
+            self._ebpf_html_bytes, self._ebpf_http_csp = b"", self._http_csp
         self._outbound_sem = threading.BoundedSemaphore(_MAX_CONCURRENT_OUTBOUND_SCANS)
         self._singleflight = Singleflight()
 
@@ -165,6 +171,7 @@ class ScopeScanWSGIApp:
         cache_control: str = "no-store",
         is_html: bool = False,
         corp: str = "same-origin",
+        csp_override: str | None = None,
     ) -> list[tuple[str, str]]:
         headers = [
             ("X-Content-Type-Options", "nosniff"),
@@ -176,7 +183,7 @@ class ScopeScanWSGIApp:
             ("Cache-Control", cache_control),
         ]
         if is_html:
-            headers.append(("Content-Security-Policy", self._http_csp))
+            headers.append(("Content-Security-Policy", csp_override or self._http_csp))
         return headers
 
     def _respond(
@@ -189,6 +196,7 @@ class ScopeScanWSGIApp:
         extra_headers: list[tuple[str, str]] | None = None,
         cache_control: str = "no-store",
         corp: str = "same-origin",
+        csp_override: str | None = None,
         head_only: bool = False,
         req_id: str = "",
     ) -> list[bytes]:
@@ -196,7 +204,12 @@ class ScopeScanWSGIApp:
         headers = [
             ("Content-Type", content_type),
             ("Content-Length", str(len(body))),
-            *self._security_headers(cache_control=cache_control, is_html=is_html, corp=corp),
+            *self._security_headers(
+                cache_control=cache_control,
+                is_html=is_html,
+                corp=corp,
+                csp_override=csp_override,
+            ),
         ]
         if req_id:
             headers.append(("X-Request-Id", req_id))
@@ -364,15 +377,41 @@ class ScopeScanWSGIApp:
         head_only: bool = False,
         req_id: str = "",
     ) -> list[bytes]:
-        # Frontend SPA & Permalink routes (/ and /r/<scan_id>)
-        if path in {"/", "/index.html"} or (path.startswith("/r/") and _SCAN_ID_RE.fullmatch(path[3:])):
-            extra = [("X-Robots-Tag", "noindex, nofollow")] if path.startswith("/r/") else None
+        # Frontend SPA, Permalink & Diff routes (/, /r/<scan_id>, /diff/<id1>..<id2>)
+        if (
+            path in {"/", "/index.html"}
+            or (path.startswith("/r/") and _SCAN_ID_RE.fullmatch(path[3:]))
+            or _DIFF_PATH_RE.fullmatch(path)
+        ):
+            extra = [("X-Robots-Tag", "noindex, nofollow")] if (path.startswith("/r/") or path.startswith("/diff/")) else None
             return self._respond(
                 start_response,
                 "200 OK",
                 "text/html; charset=utf-8",
                 self._html_bytes,
                 extra_headers=extra,
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path == "/labs/ebpf":
+            return self._respond(
+                start_response,
+                "301 Moved Permanently",
+                "text/plain; charset=utf-8",
+                b"Redirecting to /labs/ebpf/",
+                extra_headers=[("Location", "/labs/ebpf/")],
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path in {"/labs/ebpf/", "/labs/ebpf/index.html"} and self._ebpf_html_bytes:
+            return self._respond(
+                start_response,
+                "200 OK",
+                "text/html; charset=utf-8",
+                self._ebpf_html_bytes,
+                csp_override=self._ebpf_http_csp,
                 head_only=head_only,
                 req_id=req_id,
             )
@@ -442,7 +481,9 @@ class ScopeScanWSGIApp:
                 "Allow: /\n"
                 "Allow: /labs/aslr/\n"
                 "Allow: /labs/kaslr/\n"
+                "Allow: /labs/ebpf/\n"
                 "Disallow: /r/\n"
+                "Disallow: /diff/\n"
             ).encode()
             return self._respond(
                 start_response,
@@ -516,6 +557,35 @@ class ScopeScanWSGIApp:
                     "cache_ttl_sec": self.config.cache_ttl_sec,
                     "stats": self.storage.get_stats(),
                 },
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path == "/api/diff":
+            id_a = str((query.get("a") or [""])[0]).strip()
+            id_b = str((query.get("b") or [""])[0]).strip()
+            if not _SCAN_ID_RE.fullmatch(id_a) or not _SCAN_ID_RE.fullmatch(id_b):
+                return self._json(
+                    start_response,
+                    "400 Bad Request",
+                    {"error": "Parameters 'a' and 'b' must be valid scan IDs."},
+                    head_only=head_only,
+                    req_id=req_id,
+                )
+            scan_a = self.storage.get_scan(id_a)
+            scan_b = self.storage.get_scan(id_b)
+            if scan_a is None or scan_b is None:
+                return self._json(
+                    start_response,
+                    "404 Not Found",
+                    {"error": "One or both scan IDs were not found."},
+                    head_only=head_only,
+                    req_id=req_id,
+                )
+            return self._json(
+                start_response,
+                "200 OK",
+                compute_scan_diff(scan_a, scan_b),
                 head_only=head_only,
                 req_id=req_id,
             )

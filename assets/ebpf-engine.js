@@ -2412,6 +2412,34 @@
       pitfall: 'In little-endian wire layout: UDP port 53 (0x0035) reads via ldxh as 0x3500, and port 123 (0x007b) reads as 0x7b00. Proving only 14B allows reading +12, NOT +23 or +36.',
       hint: 'After checking `jne r3, 0x0008, pass`, add:\nmov r3, r2\nadd r3, 38\njgt r3, r4, drop\nThen read proto at [r2+23] (UDP=17) and dst port at [r2+36] (0x3500, 0x7b00).',
       takeaway: 'Layered L2 -> L3 -> L4 bounds checks drop amplification floods at NIC driver speed before sk_buff allocation.',
+      rustBridge: {
+        title: 'Production Rust / Aya-eBPF Equivalent (XDP)',
+        repoUrl: 'https://github.com/m4rba4s',
+        note: 'In production Rust XDP (aya-ebpf), the same bounds proofs live inside a #[inline(always)] ptr_at<T>() helper before unsafe pointer reads. The LLVM BPF backend lowers this directly to the exact jgt r3, r4, drop instruction sequence you verified above.',
+        code: [
+          '#[inline(always)]',
+          'fn ptr_at<T>(ctx: &XdpContext, offset: usize) -> Result<*const T, ()> {',
+          '    let start = ctx.data();',
+          '    let end = ctx.data_end();',
+          '    let len = core::mem::size_of::<T>();',
+          '    if start + offset + len > end { return Err(()); }',
+          '    Ok((start + offset) as *const T)',
+          '}',
+          '',
+          '#[xdp]',
+          'pub fn xdp_ddos_filter(ctx: XdpContext) -> u32 {',
+          '    let eth: *const EthHdr = match ptr_at(&ctx, 0) { Ok(p) => p, Err(_) => return XDP_DROP };',
+          '    if unsafe { (*eth).ether_type } != EtherType::Ipv4 { return XDP_PASS; }',
+          '    let ip: *const Ipv4Hdr = match ptr_at(&ctx, EthHdr::LEN) { Ok(p) => p, Err(_) => return XDP_DROP };',
+          '    if unsafe { (*ip).proto } != IpProto::Udp { return XDP_PASS; }',
+          '    let udp: *const UdpHdr = match ptr_at(&ctx, EthHdr::LEN + Ipv4Hdr::LEN) { Ok(p) => p, Err(_) => return XDP_DROP };',
+          '    match u16::from_be(unsafe { (*udp).dest }) {',
+          '        53 | 123 => XDP_DROP,',
+          '        _ => XDP_PASS,',
+          '    }',
+          '}',
+        ].join('\n'),
+      },
       cEquivalent: [
         'SEC("xdp")',
         'int xdp_ddos_filter(struct xdp_md *ctx) {',
@@ -2531,13 +2559,133 @@
     { label: 'map lookup + NULL check', code: 'stxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, allow\n' },
   ];
 
+  const SANDBOX_PRESETS = {
+    defaultCode: [
+      '; Free Sandbox Mode — edit & share via URL hash (#code=...)',
+      '; Packets: IPv4 TCP:443, IPv4 UDP:53, IPv6 TCP, 10B Runt',
+      'ldxw r2, [r1 + 0]',
+      'ldxw r4, [r1 + 4]',
+      'mov r3, r2',
+      'add r3, 14',
+      'jgt r3, r4, drop',
+      'ldxh r3, [r2 + 12]',
+      'jne r3, 0x0008, pass',
+      'mov r3, r2',
+      'add r3, 38',
+      'jgt r3, r4, drop',
+      'ldxb r3, [r2 + 23]',
+      'jne r3, 17, pass',
+      'ldxh r3, [r2 + 36]',
+      'jeq r3, 0x3500, drop',
+      'pass:',
+      'mov r0, XDP_PASS',
+      'exit',
+      'drop:',
+      'mov r0, XDP_DROP',
+      'exit',
+    ].join('\n'),
+    packets: [
+      {
+        name: 'IPv4 TCP:443',
+        summary: 'Standard HTTPS traffic (54B)',
+        bytes: buildPacket({ ethType: 0x0800, proto: 6, dstPort: 443, length: 54 }),
+        expected: 2,
+      },
+      {
+        name: 'IPv4 UDP:53',
+        summary: 'DNS amplification packet (64B)',
+        bytes: buildPacket({ ethType: 0x0800, proto: 17, dstPort: 53, length: 64 }),
+        expected: 1,
+      },
+      {
+        name: 'IPv6 TCP:443',
+        summary: 'EthType 0x86dd (64B)',
+        bytes: buildPacket({ ethType: 0x86dd, length: 64 }),
+        expected: 2,
+      },
+      {
+        name: 'Malformed Runt (10B)',
+        summary: 'Shorter than 14B Ethernet header',
+        bytes: buildPacket({ ethType: 0x0800, truncateTo: 10 }),
+        expected: 1,
+      },
+    ],
+  };
+
+  function buildControlFlowGraph(source) {
+    const assembled = typeof source === 'string' ? assembleProgram(source) : source;
+    if (!assembled || !assembled.ok || !assembled.insns || !assembled.insns.length) {
+      return { ok: false, blocks: [], edges: [] };
+    }
+    const insns = assembled.insns;
+    const labelsByPc = Object.create(null);
+    if (assembled.labels) {
+      for (const [name, pc] of Object.entries(assembled.labels)) {
+        if (!labelsByPc[pc]) labelsByPc[pc] = name;
+      }
+    }
+    const leaderSet = new Set([0]);
+    for (let pc = 0; pc < insns.length; pc += 1) {
+      const insn = insns[pc];
+      if (insn.kind === 'jmp' || insn.op === 'ja') {
+        if (Number.isInteger(insn.targetPc) && insn.targetPc >= 0 && insn.targetPc < insns.length) {
+          leaderSet.add(insn.targetPc);
+        }
+        if (pc + 1 < insns.length) leaderSet.add(pc + 1);
+      } else if (insn.op === 'exit' && pc + 1 < insns.length) {
+        leaderSet.add(pc + 1);
+      }
+    }
+    const leaders = Array.from(leaderSet).sort((a, b) => a - b);
+    const blockByStart = Object.create(null);
+    const blocks = [];
+    for (let i = 0; i < leaders.length; i += 1) {
+      const startPc = leaders[i];
+      const endPc = (i + 1 < leaders.length ? leaders[i + 1] : insns.length) - 1;
+      const slice = insns.slice(startPc, endPc + 1);
+      const last = slice[slice.length - 1];
+      const b = {
+        id: i,
+        startPc,
+        endPc,
+        label: labelsByPc[startPc] || `BB${i}`,
+        insns: slice.map((x, idx) => ({ pc: startPc + idx, text: x.text, op: x.op })),
+        termOp: last ? last.op : 'exit',
+      };
+      blocks.push(b);
+      blockByStart[startPc] = i;
+    }
+    const edges = [];
+    for (const b of blocks) {
+      const last = insns[b.endPc];
+      if (!last || last.op === 'exit') continue;
+      if (last.op === 'ja') {
+        if (blockByStart[last.targetPc] !== undefined) {
+          edges.push({ from: b.id, to: blockByStart[last.targetPc], kind: 'uncond', cond: 'ja' });
+        }
+      } else if (last.kind === 'jmp') {
+        if (blockByStart[last.targetPc] !== undefined) {
+          edges.push({ from: b.id, to: blockByStart[last.targetPc], kind: 'taken', cond: last.op });
+        }
+        if (blockByStart[b.endPc + 1] !== undefined) {
+          edges.push({ from: b.id, to: blockByStart[b.endPc + 1], kind: 'fall', cond: 'fall' });
+        }
+      } else if (blockByStart[b.endPc + 1] !== undefined) {
+        edges.push({ from: b.id, to: blockByStart[b.endPc + 1], kind: 'fall', cond: '' });
+      }
+    }
+    return { ok: true, blocks, edges };
+  }
+
   return {
     XDP_VERDICTS,
     EBPF_MISSIONS,
+    SANDBOX_PRESETS,
     SNIPPETS,
     MAX_INSNS,
     MAX_LINES,
     assembleProgram,
+    buildControlFlowGraph,
     verifyProgram,
     runXdpProgram,
     buildPacket,

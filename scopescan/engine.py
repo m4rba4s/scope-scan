@@ -8,6 +8,7 @@ Standards aligned:
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import shutil
 import time
@@ -23,6 +24,7 @@ from .net import (
     Scope,
     ScopeError,
     dig_records,
+    is_public_routable_ip,
     normalize_domain,
     pinned_http_request,
     pinned_tls_probe,
@@ -206,12 +208,65 @@ def analyze_dns_policy_quality(dns_info: dict[str, Any]) -> list[str]:
     return issues
 
 
+def _filter_ip_records(records: list[str], version: int) -> list[str]:
+    valid: list[str] = []
+    for raw in records:
+        text = str(raw or "").strip()
+        try:
+            addr = ipaddress.ip_address(text)
+        except ValueError:
+            continue
+        if addr.version == version and addr.compressed not in valid:
+            valid.append(addr.compressed)
+    return valid
+
+
+def _evaluate_caa_match(tls_info: dict[str, Any], caa_records: list[str]) -> dict[str, Any]:
+    """Cross-check negotiated TLS certificate issuer against DNS CAA issue/issuewild values."""
+    issuers: list[str] = []
+    for raw in caa_records:
+        m = re.search(r'(?:issue|issuewild)\s+"?([^"\s;]+)', str(raw or ""), re.IGNORECASE)
+        if m:
+            val = m.group(1).strip().lower().rstrip(".")
+            if val and val not in issuers:
+                issuers.append(val)
+    if not issuers:
+        return {"status": "no-caa", "caa_issuers": [], "matched_ca": ""}
+    issuer_blob = " ".join([
+        str(tls_info.get("issuer") or ""),
+        str(tls_info.get("issuer_org") or ""),
+        str(tls_info.get("issuer_cn") or ""),
+    ]).lower()
+    ca_aliases = {
+        "letsencrypt.org": ("let's encrypt", "letsencrypt", "isrg"),
+        "pki.goog": ("google trust", "pki.goog", "gts "),
+        "digicert.com": ("digicert",),
+        "sectigo.com": ("sectigo", "comodo"),
+        "globalsign.com": ("globalsign",),
+        "ssl.com": ("ssl.com", "ssl corporation"),
+        "cloudflare.com": ("cloudflare",),
+        "amazon.com": ("amazon",),
+        "zerossl.com": ("zerossl",),
+    }
+    for caa_ca in issuers:
+        if caa_ca == ";":
+            continue
+        if caa_ca in issuer_blob or caa_ca.split(".")[0] in issuer_blob:
+            return {"status": "matched", "caa_issuers": issuers[:6], "matched_ca": caa_ca}
+        for alias in ca_aliases.get(caa_ca, ()):
+            if alias in issuer_blob:
+                return {"status": "matched", "caa_issuers": issuers[:6], "matched_ca": caa_ca}
+    return {"status": "unverified", "caa_issuers": issuers[:6], "matched_ca": ""}
+
+
 def _passive_dns_probe(domain: str, timeout: float) -> dict[str, Any]:
     root = root_domain(domain)
     if not shutil.which("dig"):
         return {
             "available": False,
             "root": root,
+            "a": [],
+            "aaaa": [],
             "spf": [],
             "dmarc": [],
             "caa": [],
@@ -219,13 +274,17 @@ def _passive_dns_probe(domain: str, timeout: float) -> dict[str, Any]:
             "mta_sts": [],
             "https_rr": [],
         }
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        f_a = pool.submit(dig_records, domain, "A", timeout)
+        f_aaaa = pool.submit(dig_records, domain, "AAAA", timeout)
         f_txt = pool.submit(dig_records, root, "TXT", timeout)
         f_dmarc = pool.submit(dig_records, f"_dmarc.{root}", "TXT", timeout)
         f_caa = pool.submit(dig_records, root, "CAA", timeout)
         f_mx = pool.submit(dig_records, root, "MX", timeout)
         f_sts = pool.submit(dig_records, f"_mta-sts.{root}", "TXT", timeout)
         f_https_rr = pool.submit(dig_records, domain, "HTTPS", timeout)
+        a_records = _filter_ip_records(f_a.result(), 4)
+        aaaa_records = _filter_ip_records(f_aaaa.result(), 6)
         txt_records = f_txt.result()
         dmarc_records = f_dmarc.result()
         caa = f_caa.result()
@@ -238,6 +297,8 @@ def _passive_dns_probe(domain: str, timeout: float) -> dict[str, Any]:
     return {
         "available": True,
         "root": root,
+        "a": a_records[:8],
+        "aaaa": aaaa_records[:8],
         "spf": spf,
         "dmarc": dmarc,
         "caa": caa,
@@ -438,19 +499,36 @@ def _probe_dual_stack_parity(
     primary_tls: dict[str, Any],
     primary_cdn: str | None,
     timeout: float,
+    *,
+    dns_a: list[str] | None = None,
+    dns_aaaa: list[str] | None = None,
+    scope: Scope | None = None,
 ) -> dict[str, Any]:
-    """Compare IPv4 and IPv6 edge posture to catch origin leaks and security header drift."""
-    ipv4_list = [a for a in addresses if "." in a]
-    ipv6_list = [a for a in addresses if ":" in a]
+    """Compare IPv4 and IPv6 edge posture, clearly separating DNS advertisement from L3/L4 reachability."""
+    ipv4_list = list(dict.fromkeys([a for a in addresses if "." in a] + [a for a in (dns_a or []) if "." in a]))
+    ipv6_list = list(dict.fromkeys([a for a in addresses if ":" in a] + [a for a in (dns_aaaa or []) if ":" in a]))
     if not ipv4_list or not ipv6_list:
         return {
             "checked": False,
             "status": "single-stack",
+            "dns_dual_stack": False,
+            "dns_ipv4": ipv4_list[:2],
+            "dns_ipv6": ipv6_list[:2],
             "ipv4": ipv4_list[:1],
             "ipv6": ipv6_list[:1],
         }
     v4_ip = ipv4_list[0]
     v6_ip = ipv6_list[0]
+    if not is_public_routable_ip(v6_ip) and not (scope is not None and scope.allows(v6_ip)):
+        return {
+            "checked": False,
+            "status": "blocked-non-public-v6",
+            "dns_dual_stack": True,
+            "dns_ipv4": ipv4_list[:2],
+            "dns_ipv6": ipv6_list[:2],
+            "ipv4": v4_ip,
+            "ipv6": v6_ip,
+        }
     bounded = min(3.0, max(1.5, timeout))
     with ThreadPoolExecutor(max_workers=2) as pool:
         f_v6_http = pool.submit(
@@ -469,8 +547,11 @@ def _probe_dual_stack_parity(
     if not v6_http.get("reachable") and not v6_tls.get("reachable"):
         return {
             "checked": False,
-            "status": "unavailable",
-            "reason": "ipv6-egress-unavailable",
+            "status": "ipv6-egress-unavailable",
+            "reason": "scanner-host-ipv4-only",
+            "dns_dual_stack": True,
+            "dns_ipv4": ipv4_list[:2],
+            "dns_ipv6": ipv6_list[:2],
             "ipv4": v4_ip,
             "ipv6": v6_ip,
         }
@@ -511,6 +592,9 @@ def _probe_dual_stack_parity(
     return {
         "checked": True,
         "status": "drift" if drifts else "parity",
+        "dns_dual_stack": True,
+        "dns_ipv4": ipv4_list[:2],
+        "dns_ipv6": ipv6_list[:2],
         "ipv4": v4_ip,
         "ipv6": v6_ip,
         "v4_cdn": primary_cdn,
@@ -570,7 +654,9 @@ def run_passive_audit(
         scope.require(target)
 
     _emit("dns", "running", f"Resolving and pinning IP for {target}")
+    t_dns0 = time.perf_counter()
     addresses = resolve_and_validate(target, scope=scope)
+    dns_ms = round((time.perf_counter() - t_dns0) * 1000.0, 2)
     pinned_ip = addresses[0]
     bounded_timeout = max(2.0, min(15.0, float(timeout)))
     selected = [m for m in (modules or list(ALL_MODULES)) if m in ALL_MODULES] or ["headers"]
@@ -580,12 +666,14 @@ def run_passive_audit(
     https_probe: dict[str, Any] = {"reachable": False, "status": 0, "headers": {}, "cookies": [], "error": None}
     http_probe: dict[str, Any] = {"reachable": False, "status": 0, "headers": {}, "cookies": [], "error": None}
     tls_info: dict[str, Any] = {"reachable": False, "error": None}
-    dns_info: dict[str, Any] = {"available": False, "root": root_domain(target), "https_rr": []}
+    dns_info: dict[str, Any] = {"available": False, "root": root_domain(target), "a": [], "aaaa": [], "https_rr": []}
     hygiene: dict[str, Any] = {}
     wire_info: dict[str, Any] = {"reachable": False}
     quic_info: dict[str, Any] = {"ok": False, "udp_reachable": False, "reason": "not-run"}
+    http_ttfb_ms: float | None = None
 
     _emit("http", "running", "Probing HTTPS/HTTP, TLS, DNS, Wire, and QUIC/UDP")
+    t_http0 = time.perf_counter()
     with ThreadPoolExecutor(max_workers=6) as pool:
         f_https = (
             pool.submit(
@@ -629,6 +717,7 @@ def run_passive_audit(
 
         if f_https is not None:
             https_probe = f_https.result()
+            http_ttfb_ms = round((time.perf_counter() - t_http0) * 1000.0, 2)
             _emit("http", "done", f"HTTPS {https_probe.get('status') or 'unreachable'}")
         if f_http is not None:
             http_probe = f_http.result()
@@ -1328,15 +1417,35 @@ def run_passive_audit(
                 )
             )
 
+    if tls_info.get("reachable"):
+        tls_info["caa_check"] = _evaluate_caa_match(tls_info, list(dns_info.get("caa") or []))
+
     if "wire" in selected:
         alt_svc_hdr = str(((module_details.get("headers") or {}).get("response_headers") or {}).get("alt-svc") or "")
         https_rr_meta = parse_https_rr_records(list(dns_info.get("https_rr") or []))
         quic_info["alt_svc_h3"] = "h3=" in alt_svc_hdr.lower() or "h3-29=" in alt_svc_hdr.lower()
         quic_info["https_rr"] = https_rr_meta
         wire_info["quic"] = quic_info
+        timings = dict(wire_info.get("timings") or {})
+        timings["dns_ms"] = dns_ms
+        if http_ttfb_ms is not None:
+            timings["http_ttfb_ms"] = http_ttfb_ms
+        if quic_info.get("ok") and quic_info.get("udp_rtt_ms") is not None:
+            timings["quic_rtt_ms"] = quic_info.get("udp_rtt_ms")
+        wire_info["timings"] = timings
 
-    dual_stack_info: dict[str, Any] = {"checked": False, "status": "single-stack"}
-    if "headers" in selected and any("." in a for a in addresses) and any(":" in a for a in addresses):
+    dns_a_list = list(dns_info.get("a") or [])
+    dns_aaaa_list = list(dns_info.get("aaaa") or [])
+    has_v4 = any("." in a for a in addresses) or bool(dns_a_list)
+    has_v6 = any(":" in a for a in addresses) or bool(dns_aaaa_list)
+    dual_stack_info: dict[str, Any] = {
+        "checked": False,
+        "status": "single-stack",
+        "dns_dual_stack": False,
+        "dns_ipv4": (dns_a_list or [a for a in addresses if "." in a])[:2],
+        "dns_ipv6": (dns_aaaa_list or [a for a in addresses if ":" in a])[:2],
+    }
+    if "headers" in selected and has_v4 and has_v6:
         _emit("dual-stack", "running", "Checking IPv4 vs IPv6 perimeter parity")
         dual_stack_info = _probe_dual_stack_parity(
             canonical_host,
@@ -1345,9 +1454,12 @@ def run_passive_audit(
             tls_info,
             cdn_detected,
             bounded_timeout,
+            dns_a=dns_a_list,
+            dns_aaaa=dns_aaaa_list,
+            scope=scope,
         )
-        wire_info["dual_stack"] = dual_stack_info
         _emit("dual-stack", "done", str(dual_stack_info.get("status") or "checked"))
+    wire_info["dual_stack"] = dual_stack_info
 
     if "wire" in selected:
         module_details["wire"] = wire_info
@@ -1590,6 +1702,122 @@ def run_passive_audit(
             "100% real passive perimeter audit (SSRF-safe pinned IP). "
             "For internal Nginx alias/dotfile checks, verify domain ownership in the Verified Audit panel."
         ),
+    }
+
+
+def compute_scan_diff(scan_a: dict[str, Any], scan_b: dict[str, Any]) -> dict[str, Any]:
+    """Compute a deterministic security posture diff between two stored audits (A -> B)."""
+    hdrs_a = dict(((scan_a.get("details") or {}).get("headers") or {}).get("response_headers") or {})
+    hdrs_b = dict(((scan_b.get("details") or {}).get("headers") or {}).get("response_headers") or {})
+    keys_a = {str(k).lower(): str(v) for k, v in hdrs_a.items()}
+    keys_b = {str(k).lower(): str(v) for k, v in hdrs_b.items()}
+
+    headers_added = [{"header": k, "after": keys_b[k]} for k in sorted(keys_b.keys() - keys_a.keys())]
+    headers_removed = [{"header": k, "before": keys_a[k]} for k in sorted(keys_a.keys() - keys_b.keys())]
+    headers_changed = [
+        {"header": k, "before": keys_a[k], "after": keys_b[k]}
+        for k in sorted(keys_a.keys() & keys_b.keys())
+        if keys_a[k] != keys_b[k]
+    ]
+
+    wire_a = (scan_a.get("details") or {}).get("wire") or {}
+    wire_b = (scan_b.get("details") or {}).get("wire") or {}
+    wire_fields = (
+        ("ja4s", (wire_a.get("tls_wire") or {}).get("ja4s"), (wire_b.get("tls_wire") or {}).get("ja4s")),
+        ("ja3s", (wire_a.get("tls_wire") or {}).get("ja3s"), (wire_b.get("tls_wire") or {}).get("ja3s")),
+        ("key_share_group", (wire_a.get("tls_wire") or {}).get("key_share_group"), (wire_b.get("tls_wire") or {}).get("key_share_group")),
+        ("pqc_supported", (wire_a.get("tls_wire") or {}).get("pqc_supported"), (wire_b.get("tls_wire") or {}).get("pqc_supported")),
+        ("http2.max_concurrent_streams", (wire_a.get("http2") or {}).get("max_concurrent_streams"), (wire_b.get("http2") or {}).get("max_concurrent_streams")),
+        ("tcp_info.snd_mss", (wire_a.get("tcp_info") or {}).get("snd_mss"), (wire_b.get("tcp_info") or {}).get("snd_mss")),
+        ("tcp_info.pmtu", (wire_a.get("tcp_info") or {}).get("pmtu"), (wire_b.get("tcp_info") or {}).get("pmtu")),
+        ("quic.ok", (wire_a.get("quic") or {}).get("ok"), (wire_b.get("quic") or {}).get("ok")),
+        ("dual_stack.status", (wire_a.get("dual_stack") or {}).get("status"), (wire_b.get("dual_stack") or {}).get("status")),
+    )
+    wire_changes = [
+        {"field": name, "before": before, "after": after}
+        for name, before, after in wire_fields
+        if before != after and (before is not None or after is not None)
+    ]
+
+    tls_a = (scan_a.get("details") or {}).get("tls") or {}
+    tls_b = (scan_b.get("details") or {}).get("tls") or {}
+    tls_fields = (
+        ("protocol", tls_a.get("protocol"), tls_b.get("protocol")),
+        ("cipher", tls_a.get("cipher"), tls_b.get("cipher")),
+        ("issuer", tls_a.get("issuer"), tls_b.get("issuer")),
+        ("days_left", tls_a.get("days_left"), tls_b.get("days_left")),
+        ("sct_present", tls_a.get("sct_present"), tls_b.get("sct_present")),
+    )
+    tls_changes = [
+        {"field": name, "before": before, "after": after}
+        for name, before, after in tls_fields
+        if before != after and (before is not None or after is not None)
+    ]
+
+    def _status_map(scan: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for chk in scan.get("checks") or []:
+            cid = str(chk.get("id") or "")
+            if cid:
+                out[cid] = chk
+        return out
+
+    ca = _status_map(scan_a)
+    cb = _status_map(scan_b)
+    issues_a = {cid for cid, c in ca.items() if c.get("status") in {"fail", "warn"}}
+    issues_b = {cid for cid, c in cb.items() if c.get("status") in {"fail", "warn"}}
+
+    checks_fixed = [
+        {"id": cid, "title": str(ca[cid].get("title") or cid), "severity": str(ca[cid].get("severity") or "info")}
+        for cid in sorted(issues_a - issues_b)
+    ]
+    checks_regressed = [
+        {"id": cid, "title": str(cb[cid].get("title") or cid), "severity": str(cb[cid].get("severity") or "info")}
+        for cid in sorted(issues_b - issues_a)
+    ]
+    checks_unchanged_issues = [
+        {"id": cid, "title": str(cb[cid].get("title") or cid), "severity": str(cb[cid].get("severity") or "info")}
+        for cid in sorted(issues_a & issues_b)
+    ]
+
+    cves_a = {str(m.get("cve_id") or "") for m in ((scan_a.get("cve_intel") or {}).get("matches") or []) if m.get("cve_id")}
+    cves_b = {str(m.get("cve_id") or "") for m in ((scan_b.get("cve_intel") or {}).get("matches") or []) if m.get("cve_id")}
+
+    score_a = int(scan_a.get("security_score") or 0)
+    score_b = int(scan_b.get("security_score") or 0)
+    target_a = str(scan_a.get("target") or "")
+    target_b = str(scan_b.get("target") or "")
+
+    return {
+        "scan_a_id": str(scan_a.get("scan_id") or ""),
+        "scan_b_id": str(scan_b.get("scan_id") or ""),
+        "target_a": target_a,
+        "target_b": target_b,
+        "same_target": target_a.lower() == target_b.lower(),
+        "scanned_at_a": str(scan_a.get("scanned_at") or ""),
+        "scanned_at_b": str(scan_b.get("scanned_at") or ""),
+        "score_a": score_a,
+        "score_b": score_b,
+        "score_delta": score_b - score_a,
+        "grade_a": str(scan_a.get("grade") or "?"),
+        "grade_b": str(scan_b.get("grade") or "?"),
+        "headers_added": headers_added,
+        "headers_removed": headers_removed,
+        "headers_changed": headers_changed,
+        "wire_changes": wire_changes,
+        "tls_changes": tls_changes,
+        "checks_fixed": checks_fixed,
+        "checks_regressed": checks_regressed,
+        "checks_unchanged_issues": checks_unchanged_issues,
+        "cve_added": sorted(cves_b - cves_a),
+        "cve_removed": sorted(cves_a - cves_b),
+        "summary": {
+            "fixed_count": len(checks_fixed),
+            "regressed_count": len(checks_regressed),
+            "headers_added_count": len(headers_added),
+            "headers_removed_count": len(headers_removed),
+            "wire_changes_count": len(wire_changes),
+        },
     }
 
 
