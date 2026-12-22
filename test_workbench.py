@@ -3521,6 +3521,12 @@ console.log('EBPF_LINUX_739_FIXES_OK');
         self.assertIn("EBPF-007", r_html)
         self.assertIn("EBPF-008", r_html)
         self.assertIn("EBPF-009", r_html)
+        self.assertIn("EBPF-010", r_html)
+        self.assertIn("EBPF-011", r_html)
+        self.assertIn("unreachable dead paths", r_html)
+        self.assertIn("What we did", r_html)
+        self.assertIn("<details", r_html)
+        self.assertNotIn("0 / 50,000*", r_html)
         self.assertIn("50,000", r_html)
         self.assertIn("24,309", r_html)
         self.assertIn("6,708", r_html)
@@ -3533,7 +3539,7 @@ console.log('EBPF_LINUX_739_FIXES_OK');
         self.assertIn("https://medium.com/@funcybot", r_html)
 
         hashes = re.findall(r'href="/labs/ebpf/(#code=[A-Za-z0-9_-]+)"', r_html)
-        self.assertEqual(len(hashes), 9)
+        self.assertEqual(len(hashes), 11)
         import base64 as _b64
 
         for h in hashes:

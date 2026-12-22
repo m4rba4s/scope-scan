@@ -150,6 +150,41 @@
     .kpi-val.green { color: #86efac; }
     .kpi-val.amber { color: #fde68a; }
     .kpi-val.red { color: #fca5a5; }
+    .kpi-sub { font-family: var(--mono); font-size: 0.62rem; color: var(--muted); margin-top: 4px; line-height: 1.35; }
+    .tldr-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--green);
+      border-radius: 10px;
+      padding: 12px 15px;
+      margin: 16px 0 8px;
+      display: grid;
+      gap: 7px;
+      font-size: 0.9rem;
+    }
+    .tldr-row { display: grid; grid-template-columns: 168px 1fr; gap: 10px; align-items: baseline; color: #cbd5e1; }
+    .tldr-k { font-family: var(--mono); font-size: 0.7rem; font-weight: 700; color: #86efac; text-transform: uppercase; letter-spacing: 0.04em; }
+    @media (max-width: 640px) { .tldr-row { grid-template-columns: 1fr; gap: 2px; } }
+    .drift-details {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--green);
+      border-radius: 8px;
+      margin: 16px 0;
+      font-size: 0.9rem;
+      color: #cbd5e1;
+    }
+    .drift-details summary {
+      cursor: pointer;
+      padding: 11px 15px;
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: #e2e8f0;
+      list-style-position: inside;
+    }
+    .drift-details summary strong { color: #86efac; }
+    .drift-details[open] summary { border-bottom: 1px solid var(--border-soft); }
+    .drift-details .drift-body { padding: 11px 15px 13px; }
     .badge {
       display: inline-flex;
       align-items: center;
@@ -285,10 +320,25 @@
 
     <div class="actions">
       <a class="btn primary" href="#note-02">Note #02: Linux 7.3.9 Diff Fuzz</a>
-      <a class="btn" href="#break-my-simulator">Break My Simulator (9 entries)</a>
+      <a class="btn" href="#break-my-simulator">Break My Simulator (11 entries)</a>
       <a class="btn" href="#note-01">Note #01: Raw TLS / ML-KEM</a>
       <a class="btn" href="https://medium.com/@funcybot" target="_blank" rel="noopener noreferrer">Medium (@funcybot) ↗</a>
       <a class="btn" href="https://github.com/m4rba4s/scope-scan/blob/main/research/ebpf_diff_fuzzer.py" target="_blank" rel="noopener noreferrer">Fuzzer Source ↗</a>
+    </div>
+
+    <div class="tldr-box" role="region" aria-label="Research summary">
+      <div class="tldr-row">
+        <span class="tldr-k">What we did</span>
+        <span>Differential-fuzzed the browser BigInt eBPF verifier (<code>assets/ebpf-engine.js</code>) against real Linux <code>7.3.9</code> <code>BPF_PROG_LOAD</code> across 50,000 generated XDP programs (5 seeds, <code>1,561 prog/s</code>).</span>
+      </div>
+      <div class="tldr-row">
+        <span class="tldr-k">What we found</span>
+        <span>Fixed 5 real verifier/ISA bugs (<code>EBPF-001</code>&ndash;<code>EBPF-004</code>, <code>EBPF-007</code>), cut <code>CLASS_C</code> state drift 4.2&times; (<code>182 &rarr; 43</code>) via exact <code>tnumAdd</code>/<code>tnumSub</code>/<code>tnumIntersect</code>, and documented 2 Linux <code>7.3.9</code> dead-branch pruning quirks (<code>EBPF-008</code>, <code>EBPF-009</code>).</span>
+      </div>
+      <div class="tldr-row">
+        <span class="tldr-k">What it doesn&rsquo;t prove</span>
+        <span>Single-kernel empirical sweep (<code>7.3.9-300.fc45.x86_64</code>) over 6 self-authored generators &mdash; not a formal soundness proof; cross-kernel runs on Linux <code>6.6 LTS</code> and <code>6.12 LTS</code> remain the primary next milestone.</span>
+      </div>
     </div>
 
     <article id="note-02">
@@ -314,9 +364,21 @@
         <div class="kpi"><div class="kpi-lbl">5-Seed Sweep</div><div class="kpi-val">50,000 / 1,561/s</div></div>
         <div class="kpi"><div class="kpi-lbl">6 Missions (×2 var)</div><div class="kpi-val green">12 / 12 Agree</div></div>
         <div class="kpi"><div class="kpi-lbl">Agree (Pass / Rej)</div><div class="kpi-val">24,309 / 18,968</div></div>
-        <div class="kpi"><div class="kpi-lbl">Runtime Unsound</div><div class="kpi-val green">0 / 50,000*</div></div>
-        <div class="kpi"><div class="kpi-lbl">Class B (50k)</div><div class="kpi-val amber">6,708</div></div>
-        <div class="kpi"><div class="kpi-lbl">State Drift (10% sub)</div><div class="kpi-val green">43 / ~2,431 (1.77%)</div></div>
+        <div class="kpi">
+          <div class="kpi-lbl">Class A Unsound</div>
+          <div class="kpi-val amber">15 / 50,000</div>
+          <div class="kpi-sub">All 15 accepted on unreachable dead paths (0 runtime unsound)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-lbl">Class B (50k)</div>
+          <div class="kpi-val amber">6,708</div>
+          <div class="kpi-sub">100% mapped: EBPF-005/006/010/011</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-lbl">State Drift (10% sub)</div>
+          <div class="kpi-val green">43 / ~2,431 (1.77%)</div>
+          <div class="kpi-sub">Down 4.2&times; from 182 pre-tnum</div>
+        </div>
         <div class="kpi"><div class="kpi-lbl">Assembly Errors</div><div class="kpi-val green">0</div></div>
       </div>
 
@@ -392,18 +454,23 @@
         </table>
       </div>
 
-      <div class="callout green">
-        <strong>Secondary Metric — <code>CLASS_C_STATE_DRIFT</code> (not additive to the program total):</strong>
-        Measured on a 10% <code>log_level=2</code> sample of <code>AGREE_PASS</code> programs. Baseline logged
-        <code>25</code> drift hits; Post-Fix #1 logged <code>44</code> after adding constant-register parsing
-        (<code>32</code> opposite-DFS <code>R0</code> exit-order noise, <code>1</code> hex-signed formatting bug,
-        <code>11</code> benign <code>tnum_intersect</code> tightness diffs). On the 5-seed 50k sweep, fixing both
-        comparator bugs left <code>182</code> benign tightness diffs across ~<code>2,428</code> sampled programs
-        (<code>7.5%</code>). After implementing <code>tnumAdd</code>, <code>tnumSub</code>, and
-        <code>tnumIntersect</code>, the <strong>identical 50k post-<code>tnum</code> sweep</strong> collapsed
-        <code>CLASS_C_STATE_DRIFT</code> <strong>4.2&times; (<code>-76.4%</code>): <code>182 &rarr; 43</code></strong>
-        across ~<code>2,431</code> sampled programs (<strong><code>1.77%</code></strong>).
-      </div>
+      <details class="drift-details">
+        <summary>
+          <strong>Secondary Metric &mdash; <code>CLASS_C_STATE_DRIFT</code> (not additive):</strong>
+          <code>43 / ~2,431</code> sampled <code>AGREE_PASS</code> (<code>1.77%</code>, down 4.2&times; from <code>182</code>) &mdash; History &amp; methodology
+        </summary>
+        <div class="drift-body">
+          Measured on a 10% <code>log_level=2</code> sample of <code>AGREE_PASS</code> programs. Baseline logged
+          <code>25</code> drift hits; Post-Fix #1 logged <code>44</code> after adding constant-register parsing
+          (<code>32</code> opposite-DFS <code>R0</code> exit-order noise, <code>1</code> hex-signed formatting bug,
+          <code>11</code> benign <code>tnum_intersect</code> tightness diffs). On the 5-seed 50k sweep, fixing both
+          comparator bugs left <code>182</code> benign tightness diffs across ~<code>2,428</code> sampled programs
+          (<code>7.5%</code>). After implementing <code>tnumAdd</code>, <code>tnumSub</code>, and
+          <code>tnumIntersect</code>, the <strong>identical 50k post-<code>tnum</code> sweep</strong> collapsed
+          <code>CLASS_C_STATE_DRIFT</code> <strong>4.2&times; (<code>-76.4%</code>): <code>182 &rarr; 43</code></strong>
+          across ~<code>2,431</code> sampled programs (<strong><code>1.77%</code></strong>).
+        </div>
+      </details>
 
       <h3>Complete <code>CLASS_B_IMPRECISION</code> Breakdown (Zero Unexplained Tail)</h3>
       <div class="tbl-wrap">
@@ -449,7 +516,7 @@
               <td class="num">32</td>
               <td class="num">612</td>
               <td class="num">595</td>
-              <td><code>485 + 109 + 1</code> (down <code>-17</code> post-<code>tnum</code>): simulator rejects <code>add r0, r3</code> eagerly when <code>r3.umax &gt; 64B</code> even with no dereference; Linux checks lazily at <code>check_mem_access()</code>.</td>
+              <td><code>485 + 109 + 1</code> (down <code>-17</code> post-<code>tnum</code>): simulator rejects <code>add r0, r3</code> eagerly when <code>r3.umax &gt; 64B</code> even with no dereference; Linux checks lazily at <code>check_mem_access()</code> &mdash; <span class="badge amber">OPEN (EBPF-010)</span></td>
             </tr>
             <tr>
               <td><code>tnum_intersect</code> / pow2 range boundary</td>
@@ -457,7 +524,7 @@
               <td class="num">0</td>
               <td class="num">19</td>
               <td class="num">4</td>
-              <td>Down <code>-15</code> after <code>tnumIntersect</code>; remaining 4 are <code>or r3, 31; jslt r3, 63; jsgt r3, 64</code> where <code>tnum_range(63, 64)</code> spans <code>[0..127]</code>, leaving <code>umax=64</code> vs Linux&rsquo;s <code>63</code>.</td>
+              <td>Down <code>-15</code> after <code>tnumIntersect</code>; remaining 4 are <code>or r3, 31; jslt r3, 63; jsgt r3, 64</code> where <code>tnum_range(63, 64)</code> spans <code>[0..127]</code>, leaving <code>umax=64</code> vs Linux&rsquo;s <code>63</code> &mdash; <span class="badge amber">OPEN (EBPF-011)</span></td>
             </tr>
             <tr>
               <td><strong>Total <code>CLASS_B_IMPRECISION</code></strong></td>
@@ -806,6 +873,28 @@ math between map_value pointer and -4294967296 is not allowed</pre>
               <td>Sim: prunes dead path (<code>umax &lt; U64_MAX</code>)<br />Linux <code>7.3.9</code>: collapses dead path to <code>R3=0xffffffff00000000</code></td>
               <td><span class="badge muted">DOCUMENTED</span></td>
               <td>50k 5-seed sweep (4 hits)</td>
+            </tr>
+            <tr>
+              <td><code>EBPF-010</code></td>
+              <td><span class="badge amber">CLASS_B_IMPRECISION</span></td>
+              <td>
+                <code>ldxb r3, [r6 + 14]; add r0, r3</code> (no deref)<br />
+                <a class="btn" href="/labs/ebpf/#code=bGR4dyByNiwgW3IxICsgMF0KbGR4dyByNywgW3IxICsgNF0KbW92IHIzLCByNgphZGQgcjMsIDI0CmpndCByMywgcjcsIGRyb3AKc3R4dyBbcjEwIC0gNF0sIDAKbW92IHIxLCAxCm1vdiByMiwgcjEwCmFkZCByMiwgLTQKY2FsbCBicGZfbWFwX2xvb2t1cF9lbGVtCmplcSByMCwgMCwgZHJvcApsZHhiIHIzLCBbcjYgKyAxNF0KYWRkIHIwLCByMwpkcm9wOgptb3YgcjAsIFhEUF9EUk9QCmV4aXQ">Open in Lab →</a>
+              </td>
+              <td>Sim: REJECT eagerly at <code>add r0, r3</code> (<code>umax=0xff &gt; 64B</code>)<br />Kernel: ACCEPT (checks bounds lazily at <code>check_mem_access()</code>)</td>
+              <td><span class="badge amber">OPEN</span></td>
+              <td>50k 5-seed sweep (595 hits: 485+109+1)</td>
+            </tr>
+            <tr>
+              <td><code>EBPF-011</code></td>
+              <td><span class="badge amber">CLASS_B_IMPRECISION</span></td>
+              <td>
+                <code>or r3, 31; jslt r3, 63; jsgt r3, 64; add r0, r3; ldxb r4, [r0 + 0]</code><br />
+                <a class="btn" href="/labs/ebpf/#code=bGR4dyByNiwgW3IxICsgMF0KbGR4dyByNywgW3IxICsgNF0KbW92IHIzLCByNgphZGQgcjMsIDI0CmpndCByMywgcjcsIGRyb3AKc3R4dyBbcjEwIC0gNF0sIDAKbW92IHIxLCAxCm1vdiByMiwgcjEwCmFkZCByMiwgLTQKY2FsbCBicGZfbWFwX2xvb2t1cF9lbGVtCmplcSByMCwgMCwgZHJvcApsZHhoIHIzLCBbcjYgKyAxN10Kb3IgcjMsIDMxCmpzbHQgcjMsIDYzLCBkcm9wCmpzZ3QgcjMsIDY0LCBkcm9wCmFkZCByMCwgcjMKbGR4YiByNCwgW3IwICsgMF0KZHJvcDoKbW92IHIwLCBYRFBfRFJPUApleGl0">Open in Lab →</a>
+              </td>
+              <td>Sim: REJECT (<code>maxEnd=65</code>; <code>tnum_range(63, 64)</code> spans <code>[0..127]</code>)<br />Kernel: ACCEPT (tightens <code>umax</code> to <code>63</code> via bit-constraint sync)</td>
+              <td><span class="badge amber">OPEN</span></td>
+              <td>50k post-tnum sweep (4 hits)</td>
             </tr>
           </tbody>
         </table>
