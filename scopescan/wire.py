@@ -402,7 +402,7 @@ def parse_tls_server_hello(wire_bytes: bytes, *, negotiated_alpn: str = "") -> d
             elif eid == 0x0033 and len(edata) >= 2:
                 key_share_group_id = struct.unpack("!H", edata[:2])[0]
                 g_name, is_pqc_ext = TLS_GROUPS.get(key_share_group_id, (f"group_0x{key_share_group_id:04x}", False))
-                summary = f"{g_name} ({'Post-Quantum' if is_pqc_ext else 'Classical'}, {elen}B)"
+                summary = f"{g_name} ({'Hybrid PQ KEX' if is_pqc_ext else 'Classical'}, {elen}B)"
             elif eid == 0x0010 and len(edata) >= 3:
                 proto_len = edata[2]
                 if 3 + proto_len <= len(edata):

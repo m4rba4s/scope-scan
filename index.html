@@ -2005,7 +2005,7 @@
   </div>
 
   <!-- Interactive Low-Level Labs Modal -->
-  <div class="modal-backdrop" id="labsModal" data-action="backdrop-close">
+  <div class="modal-backdrop" id="labsModal" data-action="backdrop-close" role="dialog" aria-modal="true" aria-hidden="true">
     <div class="modal-panel sx-23">
       <div class="modal-head">
         <div>
@@ -2073,7 +2073,7 @@
                 <span class="badge green" id="ebpfModalBadge">eBPF &bull; 0/6</span>
               </div>
               <div class="sx-10">
-                Interactive in-tab Linux eBPF verifier &amp; XDP packet simulator with R0-R10 BigInt interval tracking, tnum masks, ALU32/64 traps, and real L2/L3/L4 packet tests.
+                Standalone Linux eBPF verifier &amp; XDP packet simulator with R0-R10 BigInt interval tracking, tnum masks, ALU32/64 traps, and real L2/L3/L4 packet tests.
               </div>
               <div class="mod-chips sx-11">
                 <span class="badge muted">R0-R10 Ranges</span>
@@ -2099,7 +2099,7 @@
   </div>
 
   <!-- Architecture & Author Proof Modal -->
-  <div class="modal-backdrop" id="archModal" data-action="backdrop-close">
+  <div class="modal-backdrop" id="archModal" data-action="backdrop-close" role="dialog" aria-modal="true" aria-hidden="true">
     <div class="modal-panel sx-31">
       <div class="modal-head">
         <div>
@@ -2159,7 +2159,7 @@
   </div>
 
   <!-- Author & Contact Modal (#contact) -->
-  <div class="modal-backdrop" id="contactModal" data-action="backdrop-close">
+  <div class="modal-backdrop" id="contactModal" data-action="backdrop-close" role="dialog" aria-modal="true" aria-hidden="true">
     <div class="modal-panel sx-34">
       <div class="modal-head">
         <div>
@@ -2221,7 +2221,7 @@
   </div>
 
   <!-- CVE Purple Team Dossier Modal -->
-  <div class="modal-backdrop" id="cveDossierModal" data-action="backdrop-close">
+  <div class="modal-backdrop" id="cveDossierModal" data-action="backdrop-close" role="dialog" aria-modal="true" aria-hidden="true">
     <div class="modal-panel">
       <div class="modal-head">
         <div>
@@ -2242,7 +2242,7 @@
   </div>
 
   <!-- Audit Run Diff Modal (/diff/<id1>..<id2>) -->
-  <div class="modal-backdrop" id="diffModal" data-action="backdrop-close">
+  <div class="modal-backdrop" id="diffModal" data-action="backdrop-close" role="dialog" aria-modal="true" aria-hidden="true">
     <div class="modal-panel sx-23">
       <div class="modal-head">
         <div>
@@ -2262,7 +2262,7 @@
   </div>
 
   <!-- CI/CD Gate Integration Modal -->
-  <div class="modal-backdrop" id="cicdModal" data-action="backdrop-close">
+  <div class="modal-backdrop" id="cicdModal" data-action="backdrop-close" role="dialog" aria-modal="true" aria-hidden="true">
     <div class="modal-panel sx-23">
       <div class="modal-head">
         <div>
@@ -2599,15 +2599,17 @@
       return 'F';
     }
 
-    function openArchModal() { document.getElementById('archModal').classList.add('open'); }
-    function closeArchModal() { document.getElementById('archModal').classList.remove('open'); }
-    function openContactModal() {
-      const m = document.getElementById('contactModal');
-      if (m) m.classList.add('open');
+    function setModalOpen(id, open) {
+      const m = document.getElementById(id);
+      if (!m) return;
+      m.classList.toggle('open', !!open);
+      m.setAttribute('aria-hidden', open ? 'false' : 'true');
     }
+    function openArchModal() { setModalOpen('archModal', true); }
+    function closeArchModal() { setModalOpen('archModal', false); }
+    function openContactModal() { setModalOpen('contactModal', true); }
     function closeContactModal() {
-      const m = document.getElementById('contactModal');
-      if (m) m.classList.remove('open');
+      setModalOpen('contactModal', false);
       if (window.location.hash === '#contact' && window.history && window.history.replaceState) {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
       }
@@ -2705,9 +2707,9 @@
 
     function openLabsModal() {
       renderLabsProgress();
-      document.getElementById('labsModal').classList.add('open');
+      setModalOpen('labsModal', true);
     }
-    function closeLabsModal() { document.getElementById('labsModal').classList.remove('open'); }
+    function closeLabsModal() { setModalOpen('labsModal', false); }
 
     function downloadClientMarkdown(s) {
       if (!s) return;
@@ -2726,13 +2728,14 @@
         `- **Edge / Server:** ${s.server || '(hidden)'} | **CDN:** ${s.cdn_detected || 'Direct Origin'}`,
         ...(s.details && s.details.wire && s.details.wire.tls_wire && s.details.wire.tls_wire.ok
           ? [
-              `- **Wire Fingerprint:** JA4S \`${s.details.wire.tls_wire.ja4s}\` | Key Share: \`${s.details.wire.tls_wire.key_share_group}\` (${s.details.wire.tls_wire.pqc_supported ? 'Post-Quantum' : 'Classical'})`,
+              `- **Wire Fingerprint:** JA4S \`${s.details.wire.tls_wire.ja4s}\` | Key Share: \`${s.details.wire.tls_wire.key_share_group}\` (${s.details.wire.tls_wire.pqc_supported ? 'Hybrid PQ KEX (classical cert auth)' : 'Classical'})`,
               ...(s.details.wire.http2 && s.details.wire.http2.ok
                 ? [`- **HTTP/2 Binary SETTINGS:** MAX_CONCURRENT_STREAMS=${s.details.wire.http2.max_concurrent_streams ?? 'unbounded'} (${s.details.wire.http2.rapid_reset_posture})`]
                 : [])
             ]
           : []),
         `- **Summary:** ${(s.summary && s.summary.passed) || 0} passed, ${(s.summary && s.summary.issues) || 0} issue(s)`,
+        `- **Scope Note:** Score reflects passive perimeter checks only (not full application or infrastructure security).`,
         '',
         '## Prioritized Findings',
         ...(issues.length
@@ -2896,7 +2899,7 @@
         badges.appendChild(el('span', { class: 'badge mono-raw', text: `JA4S ${String(wireTls.ja4s || '').toLowerCase()}` }));
         badges.appendChild(el('span', {
           class: wireTls.pqc_supported ? 'badge green mono-raw' : 'badge muted mono-raw',
-          text: `${wireTls.pqc_supported ? 'PQC' : 'Classical'}: ${wireTls.key_share_group}`
+          text: `${wireTls.pqc_supported ? 'Hybrid PQ KEX' : 'Classical KEX'}: ${wireTls.key_share_group}`
         }));
         if (wireTls.downgrade_sentinel) {
           badges.appendChild(el('span', { class: 'badge amber mono-raw', text: `Sentinel: ${wireTls.downgrade_sentinel}` }));
@@ -2913,25 +2916,25 @@
       }
 
       const dsTitle = wireDs.status === 'parity'
-        ? 'Parity Verified'
+        ? 'DNS A+AAAA • IPv6 Verified (Parity)'
         : wireDs.status === 'drift'
-          ? 'Drift Detected'
+          ? 'DNS A+AAAA • IPv6 Drift Detected'
           : wireDs.status === 'ipv6-egress-unavailable'
-            ? 'Dual-Stack in DNS (Host IPv4-Only)'
+            ? 'DNS A+AAAA Advertised • IPv6 Unverified'
             : wireDs.status === 'blocked-non-public-v6'
-              ? 'Dual-Stack AAAA Blocked (Non-Public)'
+              ? 'DNS A+AAAA Blocked (Non-Public)'
               : 'Single-Stack (No AAAA in DNS)';
       const dsDetail = wireDs.status === 'drift'
         ? (wireDs.drifts || []).join('; ')
         : wireDs.status === 'ipv6-egress-unavailable'
-          ? `DNS advertises A + AAAA (${(wireDs.dns_ipv6 || [])[0] || wireDs.ipv6 || 'v6'}); scanner host lacks IPv6 egress.`
+          ? `DNS advertises A + AAAA (${(wireDs.dns_ipv6 || [])[0] || wireDs.ipv6 || 'v6'}); IPv6 connectivity unverified (scanner host is IPv4-only).`
           : wireDs.ipv6
             ? `${wireDs.ipv4 || ''} ↔ ${wireDs.ipv6}`
             : 'Only IPv4 (A) record advertised in DNS';
 
       const metaGrid = el('div', { class: 'meta-grid' },
         el('div', { class: 'meta-box' },
-          el('div', { class: 'meta-lbl', text: 'TLS ServerHello Wire (PQC Probe)' }),
+          el('div', { class: 'meta-lbl', text: 'TLS ServerHello Wire (Hybrid PQ Probe)' }),
           el('div', { class: 'meta-val', text: wireTls.ok ? `${wireTls.negotiated_version} • ${wireTls.cipher_hex} (${wireTls.wire_bytes}B)` : (wireTls.error || 'Unavailable') }),
           el('div', { class: 'u-mono-col' },
             wireTls.ok ? el('span', { class: 'u-break-all', text: `JA4S: ${String(wireTls.ja4s || '').toLowerCase()}` }) : null,
@@ -3068,6 +3071,7 @@
           )
         ),
         el('div', { class: 'u-muted-xs', text: `${(s.summary && s.summary.passed) || 0} passed • ${(s.summary && s.summary.issues) || 0} issue(s)` }),
+        el('div', { class: 'u-muted-xs', text: 'Passive perimeter checks only — not full app/infra security.' }),
         el('div', { class: 'u-row-center' },
           el('span', { class: 'badge muted', text: `${s.duration_ms || 0} ms` }),
           el('span', { class: s.cached ? 'badge amber' : 'badge green', text: s.cached ? 'Cached' : 'Live' })
@@ -3227,7 +3231,13 @@
           });
           cveCard.appendChild(grid);
         } else {
-          cveCard.appendChild(el('div', { class: 'u-muted-md', text: 'Detected stack version already meets or exceeds known upstream CVE fix baselines in the current catalog.' }));
+          const hasVer = cveFps.some(fp => Boolean(fp && fp.version));
+          const patchStatus = cveIntel.patch_status || (hasVer ? 'no-catalog-match' : 'unknown');
+          if (patchStatus === 'unknown') {
+            cveCard.appendChild(el('div', { class: 'u-muted-md', text: 'PATCH STATUS: UNKNOWN — Server version is not disclosed, so applicability against upstream CVE fix baselines cannot be determined passively. Verify installed package version internally.' }));
+          } else {
+            cveCard.appendChild(el('div', { class: 'u-muted-md', text: 'NO CATALOG MATCH — Disclosed version has no match in the current CVE catalog. This does not guarantee full patching against unlisted CVEs or custom modules.' }));
+          }
         }
         wrap.appendChild(cveCard);
       }
@@ -3842,12 +3852,12 @@
         state.cveDossier = data;
         state.cveDossierDetTab = 'sigma';
         renderCveDossierModal();
-        document.getElementById('cveDossierModal').classList.add('open');
+        setModalOpen('cveDossierModal', true);
       } catch (_err) {
         showToast(`Failed to load dossier for ${cveId}`);
       }
     }
-    function closeCveDossier() { document.getElementById('cveDossierModal').classList.remove('open'); }
+    function closeCveDossier() { setModalOpen('cveDossierModal', false); }
 
     function renderCveDossierModal() {
       const d = state.cveDossier;
@@ -4212,7 +4222,7 @@
       { term: 'QUIC / ECH (RFC 9000/9460)', desc: 'UDP-based HTTP/3 transport and Encrypted Client Hello in DNS HTTPS RR.' },
       { term: 'SARIF 2.1.0', desc: 'Standard JSON format for uploading security findings to GitHub Code Scanning.' },
       { term: 'JA4S / JA3S', desc: 'TLS ServerHello fingerprints identifying server stacks (GREASE filtered in JA4S).' },
-      { term: 'ML-KEM (PQC)', desc: 'NIST FIPS 203 post-quantum key exchange (X25519MLKEM768) resisting future decryption.' },
+      { term: 'ML-KEM (Hybrid PQ KEX)', desc: 'NIST FIPS 203 hybrid key exchange (X25519MLKEM768) resisting harvest-now-decrypt-later; cert auth remains classical.' },
       { term: 'HTTP/2 Rapid Reset', desc: 'CVE-2023-44487 DoS via RST_STREAM bursts; mitigated by rate limits and stream caps.' },
       { term: 'Dual-Stack Origin Leak', desc: 'IPv4 sits behind a CDN/WAF while AAAA points directly to the unprotected origin.' },
       { term: 'HSTS Preload', desc: 'Permanent browser HTTPS-only list — verify every subdomain before enabling preload.' },
@@ -4461,8 +4471,7 @@
       state.diffData = null;
       state.diffError = '';
       state.diffLoading = true;
-      const modal = document.getElementById('diffModal');
-      if (modal) modal.classList.add('open');
+      setModalOpen('diffModal', true);
       renderDiffModal();
       fetch(`/api/diff?a=${encodeURIComponent(idA)}&b=${encodeURIComponent(idB)}`)
         .then(async resp => {
@@ -4483,8 +4492,7 @@
     }
 
     function closeDiffModal() {
-      const modal = document.getElementById('diffModal');
-      if (modal) modal.classList.remove('open');
+      setModalOpen('diffModal', false);
     }
 
     function renderDiffModal() {
@@ -4582,13 +4590,11 @@
     }
 
     function openCicdModal() {
-      const m = document.getElementById('cicdModal');
-      if (m) m.classList.add('open');
+      setModalOpen('cicdModal', true);
       renderCicdModal();
     }
     function closeCicdModal() {
-      const m = document.getElementById('cicdModal');
-      if (m) m.classList.remove('open');
+      setModalOpen('cicdModal', false);
     }
     function renderCicdModal() {
       const body = document.getElementById('cicdModalBody');

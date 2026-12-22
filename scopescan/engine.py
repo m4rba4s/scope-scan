@@ -1489,11 +1489,11 @@ def run_passive_audit(
                     _check(
                         "wire-pqc-kex",
                         "tls",
-                        f"Post-Quantum TLS Key Exchange ({tls_wire.get('key_share_group')})",
+                        f"Hybrid PQ TLS Key Exchange ({tls_wire.get('key_share_group')})",
                         "pass",
                         "info",
                         0,
-                        f"Negotiated hybrid Post-Quantum key share {tls_wire.get('key_share_group')} (JA4S={tls_wire.get('ja4s')}).",
+                        f"Negotiated hybrid PQ key exchange {tls_wire.get('key_share_group')} (JA4S={tls_wire.get('ja4s')}); certificate signatures/authentication remain classical.",
                         "NIST FIPS 203 (ML-KEM) / RFC 8446",
                         "tls",
                     )

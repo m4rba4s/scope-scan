@@ -981,6 +981,7 @@ def match_target_cves(
             "os_hint": os_hint,
             "fingerprints": [],
             "matches": [],
+            "patch_status": "unknown",
             "counts": {"total": 0, "kev": 0, "version_match": 0, "advisory": 0},
         }
 
@@ -1081,10 +1082,19 @@ def match_target_cves(
     )
     matches = matches[:20]
 
+    has_disclosed_version = any(bool(fp.get("version")) for fp in fingerprints)
+    if matches:
+        patch_status = "matched"
+    elif has_disclosed_version:
+        patch_status = "no-catalog-match"
+    else:
+        patch_status = "unknown"
+
     return {
         "os_hint": os_hint,
         "fingerprints": fingerprints,
         "matches": matches,
+        "patch_status": patch_status,
         "counts": {
             "total": len(matches),
             "kev": sum(1 for m in matches if m.get("is_kev")),

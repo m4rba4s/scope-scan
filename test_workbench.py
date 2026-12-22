@@ -2747,6 +2747,73 @@ console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.
             assert still_there is not None
             self.assertEqual(still_there["cvss"], 9.8)
 
+    def test_release_checklist_patch_status_hybrid_pq_and_modal_a11y(self) -> None:
+        # 1) Undisclosed version with zero matches MUST report patch_status="unknown" (not implied patched)
+        res_unknown = cve_db.match_target_cves(
+            None,
+            server_header="",
+            powered_by="",
+            headers={},
+            tls_info={"reachable": False},
+        )
+        self.assertEqual(res_unknown["patch_status"], "unknown")
+
+        # Banner without version for a product with zero catalog matches MUST also stay "unknown"
+        with tempfile.TemporaryDirectory() as tmp:
+            empty_repo = storage.Storage(Path(tmp) / "empty.db")
+            self.addCleanup(empty_repo.close)
+            res_hidden = cve_db.match_target_cves(
+                empty_repo,
+                server_header="nginx",
+                powered_by="",
+                headers={},
+                tls_info={"reachable": False},
+            )
+            self.assertEqual(res_hidden["patch_status"], "unknown")
+
+            # Disclosed version with zero catalog matches reports "no-catalog-match"
+            res_disclosed = cve_db.match_target_cves(
+                empty_repo,
+                server_header="nginx/1.99.0",
+                powered_by="",
+                headers={},
+                tls_info={"reachable": False},
+            )
+            self.assertEqual(res_disclosed["patch_status"], "no-catalog-match")
+
+        # Matched CVE reports "matched"
+        res_matched = cve_db.match_target_cves(
+            None,
+            server_header="nginx/1.24.0",
+            powered_by="",
+            headers={},
+            tls_info={"reachable": False},
+        )
+        self.assertEqual(res_matched["patch_status"], "matched")
+
+        # 2) Hybrid PQ KEX terminology in wire parser & engine
+        wire_src = (REPO_DIR / "scopescan" / "wire.py").read_text(encoding="utf-8")
+        engine_src = (REPO_DIR / "scopescan" / "engine.py").read_text(encoding="utf-8")
+        self.assertIn("Hybrid PQ KEX", wire_src)
+        self.assertIn("Hybrid PQ TLS Key Exchange", engine_src)
+        self.assertIn("classical", engine_src)
+
+        # 3) Modal ARIA attributes, Standalone eBPF copy, honest CVE/score/dual-stack copy
+        ui_html = (REPO_DIR / "index.html").read_text(encoding="utf-8")
+        for modal_id in ("labsModal", "archModal", "contactModal", "cveDossierModal", "diffModal", "cicdModal"):
+            self.assertIn(
+                f'id="{modal_id}" data-action="backdrop-close" role="dialog" aria-modal="true" aria-hidden="true"',
+                ui_html,
+            )
+        self.assertIn("function setModalOpen(", ui_html)
+        self.assertIn("Standalone Linux eBPF verifier", ui_html)
+        self.assertNotIn("Interactive in-tab Linux eBPF verifier", ui_html)
+        self.assertIn("PATCH STATUS: UNKNOWN", ui_html)
+        self.assertIn("NO CATALOG MATCH", ui_html)
+        self.assertIn("Passive perimeter checks only", ui_html)
+        self.assertIn("Hybrid PQ KEX", ui_html)
+        self.assertIn("DNS A+AAAA Advertised • IPv6 Unverified", ui_html)
+
 
 if __name__ == "__main__":
     unittest.main()
