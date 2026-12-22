@@ -135,7 +135,7 @@ class FrontendIntegrityTests(unittest.TestCase):
         self.assertNotIn("11 hands-on", html)
         self.assertNotIn('id="hdrStatsBadge">v2.0<', html)
         self.assertNotIn('id="viewEbpf"', html)
-        self.assertNotIn("/assets/ebpf-engine.js", html)
+        self.assertNotIn('src="/assets/ebpf-engine.js"', html)
         self.assertIn('<a class="brand" href="/"', html)
         self.assertIn('<a class="suite-brand" href="/"', html)
         self.assertIn(r"\${cb}a", html)
@@ -2845,7 +2845,7 @@ console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.
         self.assertIn("Passive perimeter checks only", ui_html)
         self.assertIn("Hybrid PQ KEX", ui_html)
         self.assertIn("DNS A+AAAA Advertised • IPv6 Unverified", ui_html)
-        self.assertIn("Curated CVEs:", ui_html)
+        self.assertIn("curated CVEs", ui_html)
         self.assertNotIn("Web Rules:", ui_html)
         self.assertIn("(CDN Edge)", ui_html)
         self.assertIn("Edge-terminated via", ui_html)
@@ -3136,6 +3136,50 @@ console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.
         )
         self.assertTrue(diff_same["same_target"])
         self.assertEqual(diff_same["cross_target_warning"], "")
+
+    def test_tls_writeup_route_and_portfolio_cleanup(self) -> None:
+        import re
+
+        # 1) Standalone zero-JS TLS ServerHello writeup route & CSP
+        st_redir, hdrs_redir, _ = _wsgi_call(self.app, "GET", "/writeups/tls-serverhello")
+        self.assertEqual(st_redir, 301)
+        self.assertEqual(hdrs_redir.get("location"), "/writeups/tls-serverhello/")
+
+        st_w, hdrs_w, raw_w = _wsgi_call(self.app, "GET", "/writeups/tls-serverhello/")
+        self.assertEqual(st_w, 200)
+        csp_w = hdrs_w.get("content-security-policy", "")
+        self.assertIn("script-src 'none'", csp_w)
+        self.assertIn("style-src 'sha256-", csp_w)
+        self.assertNotIn("'unsafe-inline'", csp_w)
+        w_html = raw_w.decode("utf-8")
+        self.assertIsNone(re.search(r"[\u0400-\u04FF]", w_html))
+        self.assertNotRegex(w_html, r"(?i)<script\b")
+        self.assertIn("3329", w_html)
+        self.assertIn("_tls_buffer_complete", w_html)
+
+        # 2) Home page cleanup: unified naming, inline About, zero-click sample report, no Mullvad/Haruspex/LIVE ENGINE
+        st_h, _, raw_h = _wsgi_call(self.app, "GET", "/")
+        self.assertEqual(st_h, 200)
+        html = raw_h.decode("utf-8")
+        self.assertNotIn("Mullvad", html)
+        self.assertNotIn("Haruspex", html)
+        self.assertNotIn("LIVE ENGINE", html)
+        self.assertIn("about-strip", html)
+        self.assertIn("Open to Senior Security", html)
+        self.assertIn("View Sample Report (Instant)", html)
+        self.assertIn("SAMPLE_AUDIT_SNAPSHOT", html)
+        self.assertIn("/writeups/tls-serverhello/", html)
+        self.assertIn("https://github.com/m4rba4s/scope-scan/blob/main/assets/ebpf-engine.js", html)
+
+        # Primary topbar nav keeps only 4 operational tool tabs (Guide & Simulator moved into Labs)
+        nav_m = re.search(r'<nav class="nav-tabs"[^>]*>([\s\S]*?)</nav>', html)
+        self.assertIsNotNone(nav_m)
+        assert nav_m is not None
+        nav_block = nav_m.group(1)
+        self.assertNotIn('id="navGuide"', nav_block)
+        self.assertNotIn('id="navSim"', nav_block)
+        self.assertIn('id="viewGuide"', html)
+        self.assertIn('id="viewSim"', html)
 
 
 if __name__ == "__main__":

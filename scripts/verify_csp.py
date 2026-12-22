@@ -59,6 +59,27 @@ def main() -> int:
             print(f"OK: {html_path.name} CSP hash-locked & verified ({size} bytes).")
             print(f"  {csp}")
 
+    for static_path in (ROOT / "assets" / "writeup-tls.html",):
+        if not static_path.is_file():
+            errors.append(f"Missing expected static HTML asset: {static_path}")
+            continue
+        rendered_bytes, http_csp = ScopeScanWSGIApp._load_static_html(static_path)
+        html = rendered_bytes.decode("utf-8")
+        name = static_path.name
+        if "script-src 'none'" not in http_csp:
+            errors.append(f"{name}: static HTML CSP must enforce script-src 'none': {http_csp}")
+        if "style-src 'sha256-" not in http_csp:
+            errors.append(f"{name}: static HTML CSP missing SHA-256 hash in style-src")
+        if "'unsafe-inline'" in http_csp or "'unsafe-eval'" in http_csp or "style-src-attr" in http_csp:
+            errors.append(f"{name}: static HTML CSP contains unsafe directive: {http_csp}")
+        if re.search(r"<script\b", html, re.IGNORECASE):
+            errors.append(f"{name}: zero-JS writeup must not contain <script> tags")
+        if _INLINE_HANDLER_RE.findall(html):
+            errors.append(f"{name}: found forbidden inline event handlers")
+        else:
+            print(f"OK: {name} zero-JS CSP hash-locked & verified ({len(rendered_bytes)} bytes).")
+            print(f"  {http_csp}")
+
     for js_name in ("ebpf-engine.js", "ebpf-lab.js", "red-ops.js"):
         js_path = ROOT / "assets" / js_name
         if js_path.is_file():

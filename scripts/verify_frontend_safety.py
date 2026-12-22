@@ -47,6 +47,7 @@ def main() -> int:
     targets = [
         ROOT / "index.html",
         ROOT / "assets" / "ebpf.html",
+        ROOT / "assets" / "writeup-tls.html",
         ROOT / "assets" / "ebpf-engine.js",
         ROOT / "assets" / "ebpf-lab.js",
         ROOT / "assets" / "red-ops.js",

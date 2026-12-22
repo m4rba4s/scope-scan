@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';" />
+  <title>Parsing Raw TLS 1.3 ServerHello &amp; ML-KEM Key Shares in Pure Python Stdlib — Low-Level Labs</title>
+  <meta name="description" content="Field notes on building a zero-dependency RFC 8446 TLS ServerHello, JA4S, and X25519MLKEM768 wire parser in pure Python stdlib: byte layout, FIPS 203 modulus traps, fragmentation, cipher order drift, and IP pinning." />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <style>
+    :root {
+      --bg: #070b12;
+      --panel: #0d1524;
+      --border: #1e293b;
+      --border-soft: #142033;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    .suite-bar {
+      background: #05080f;
+      border-bottom: 1px solid var(--border-soft);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .suite-bar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 9px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .suite-brand {
+      display: inline-flex;
+      flex-direction: column;
+      text-decoration: none;
+      color: #f8fafc;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      line-height: 1.15;
+    }
+    .suite-hex { font-size: 0.56rem; font-weight: 500; color: #475569; letter-spacing: 0.08em; }
+    .suite-links { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .suite-link {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: var(--muted);
+      text-decoration: none;
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+    }
+    .suite-link:hover { color: var(--text); border-color: var(--border); }
+    .suite-link.active { color: #bae6fd; border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.08); }
+    .suite-author { font-family: var(--mono); font-size: 0.71rem; color: var(--muted); text-decoration: none; }
+    .suite-author strong { color: var(--text); }
+    .suite-author:hover strong { color: var(--accent); }
+    main { max-width: 820px; margin: 0 auto; padding: 36px 20px 56px; }
+    .meta {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    h1 {
+      font-size: clamp(1.55rem, 3.2vw, 2.15rem);
+      line-height: 1.2;
+      margin: 0 0 14px;
+      color: #f8fafc;
+      letter-spacing: -0.02em;
+    }
+    .lead {
+      font-size: 1.02rem;
+      color: #cbd5e1;
+      margin: 0 0 28px;
+      border-left: 3px solid var(--accent);
+      padding-left: 14px;
+    }
+    h2 {
+      font-size: 1.22rem;
+      margin: 34px 0 12px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+      color: #f8fafc;
+    }
+    h3 { font-size: 1rem; margin: 22px 0 8px; color: #bae6fd; }
+    p { margin: 0 0 14px; color: #cbd5e1; }
+    ul { margin: 0 0 16px; padding-left: 20px; color: #cbd5e1; }
+    li { margin-bottom: 6px; }
+    code {
+      font-family: var(--mono);
+      font-size: 0.85em;
+      background: #0d1524;
+      border: 1px solid var(--border-soft);
+      border-radius: 4px;
+      padding: 1px 5px;
+      color: #e2e8f0;
+    }
+    pre {
+      background: #05080f;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      line-height: 1.55;
+      color: #dbeafe;
+      margin: 12px 0 18px;
+    }
+    .tbl-wrap { overflow-x: auto; margin: 14px 0 20px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    th, td {
+      padding: 9px 11px;
+      border-bottom: 1px solid var(--border-soft);
+      text-align: left;
+      vertical-align: top;
+    }
+    th { color: var(--muted); text-transform: uppercase; font-size: 0.67rem; letter-spacing: 0.05em; }
+    tr:last-child td { border-bottom: 0; }
+    .callout {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--amber);
+      border-radius: 8px;
+      padding: 12px 15px;
+      margin: 18px 0;
+      font-size: 0.9rem;
+      color: #cbd5e1;
+    }
+    .callout strong { color: #fde68a; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      text-decoration: none;
+    }
+    .btn:hover { border-color: var(--accent); color: #bae6fd; }
+    .site-footer {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 18px 18px 34px;
+      border-top: 1px solid var(--border-soft);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+    .footer-links { display: flex; gap: 8px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div class="suite-bar">
+    <div class="suite-bar-inner">
+      <a class="suite-brand" href="/" title="Return to Low-Level Labs Home">
+        <span>LOW-LEVEL-LABS.ORG</span>
+        <span class="suite-hex">6D 65 6C 74 69 6E 67 5F 72 65 61 6C 69 74 79</span>
+      </a>
+      <nav class="suite-links" aria-label="Low-Level Labs Suite">
+        <a class="suite-link" href="/">ScopeScan</a>
+        <a class="suite-link" href="/labs/aslr/">ASLR Lab</a>
+        <a class="suite-link" href="/labs/kaslr/">KASLR Lab</a>
+        <a class="suite-link" href="/labs/ebpf/">eBPF &amp; XDP Lab</a>
+        <span class="suite-link active">&bull; Writeup</span>
+      </nav>
+      <a class="suite-author" href="/#contact">by <strong>the 0utspoken</strong></a>
+    </div>
+  </div>
+
+  <main>
+    <article>
+      <div class="meta">
+        <span>Low-Level Labs &middot; Engineering Note</span>
+        <span>Author: the 0utspoken</span>
+        <span>Code: scopescan/wire.py</span>
+        <span>No JS on this page</span>
+      </div>
+
+      <h1>Parsing Raw TLS 1.3 ServerHello &amp; ML-KEM Key Shares in Pure Python Stdlib</h1>
+      <p class="lead">
+        Most web scanners call <code>ssl.wrap_socket()</code> (or shell out to <code>openssl s_client</code>) and stop at
+        protocol version and cipher name. That throws away the raw wire bytes needed to compute JA4S, detect hybrid
+        post-quantum key exchange, catch RFC 8446 downgrade sentinels, or verify exact extension offsets. Here is how
+        ScopeScan parses a live <code>ServerHello</code> directly off a pinned TCP socket in ~300 lines of Python
+        standard library — and the four bugs that bit along the way.
+      </p>
+
+      <h2>1. Why Not <code>ssl</code>, <code>scapy</code>, or <code>cryptography</code>?</h2>
+      <ul>
+        <li><strong><code>ssl.SSLSocket</code> hides the wire:</strong> Python&rsquo;s <code>ssl</code> module negotiates cleanly, but gives you no access to extension order, RFC 8701 GREASE identifiers, the <code>server_random</code> downgrade canary, or the raw <code>key_share</code> payload bytes.</li>
+        <li><strong>Third-party packet stacks widen the blast radius:</strong> ScopeScan runs as a public perimeter scanner that touches arbitrary remote hosts. Avoiding <code>scapy</code>, <code>dpkt</code>, or compiled crypto wrappers keeps the runtime dependency graph at zero and eliminates transitive supply-chain CVEs.</li>
+        <li><strong>We only need the first round-trip:</strong> Fingerprinting a server&rsquo;s TLS posture only requires constructing one <code>ClientHello</code> and dissecting the returned <code>ServerHello</code>. We never derive traffic secrets or decrypt application data on the raw socket; certificate chain verification stays delegated to stdlib <code>ssl</code> on a parallel IP-pinned socket.</li>
+      </ul>
+
+      <h2>2. Byte Layout of a Real 1,215-Byte Hybrid PQ <code>ServerHello</code></h2>
+      <p>
+        Against a Cloudflare-fronted TLS 1.3 endpoint negotiating <code>X25519MLKEM768</code>, the raw response record is
+        1,215 bytes (5-byte TLS record header + 1,210-byte handshake payload). Every field is fixed or length-prefixed:
+      </p>
+
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Wire Offset</th>
+              <th>Length</th>
+              <th>Bytes (example)</th>
+              <th>Field / Meaning</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>0x00</code></td>
+              <td>5 B</td>
+              <td><code>16 03 03 04 ba</code></td>
+              <td>Record header: Handshake (<code>0x16</code>), legacy TLS 1.2 (<code>0x0303</code>), length <code>1210</code> B.</td>
+            </tr>
+            <tr>
+              <td><code>0x05</code></td>
+              <td>4 B</td>
+              <td><code>02 00 04 b6</code></td>
+              <td>Handshake header: <code>ServerHello</code> (<code>0x02</code>), body length <code>1206</code> B.</td>
+            </tr>
+            <tr>
+              <td><code>0x09</code></td>
+              <td>2 B</td>
+              <td><code>03 03</code></td>
+              <td>Legacy version (always <code>0x0303</code> in TLS 1.3; real version sits in extension <code>0x002b</code>).</td>
+            </tr>
+            <tr>
+              <td><code>0x0b</code></td>
+              <td>32 B</td>
+              <td><code>&hellip;</code></td>
+              <td><code>server_random</code>. Last 8 bytes checked for <code>DOWNGRD\x01</code> (TLS 1.2) or <code>DOWNGRD\x00</code> (TLS 1.1) downgrade sentinels.</td>
+            </tr>
+            <tr>
+              <td><code>0x2b</code></td>
+              <td>1 + N B</td>
+              <td><code>20 &hellip;</code></td>
+              <td>Echoed <code>legacy_session_id</code> (32 B middlebox compatibility mode).</td>
+            </tr>
+            <tr>
+              <td><code>0x4c</code></td>
+              <td>2 + 1 B</td>
+              <td><code>13 02 00</code></td>
+              <td>Cipher suite <code>TLS_AES_256_GCM_SHA384</code> (<code>0x1302</code>) + null compression (<code>0x00</code>).</td>
+            </tr>
+            <tr>
+              <td><code>0x51</code></td>
+              <td>1,128 B</td>
+              <td><code>00 33 04 64 11 ec 04 60 &hellip;</code></td>
+              <td>Extension <code>key_share</code> (<code>0x0033</code>): group <code>X25519MLKEM768</code> (<code>0x11ec</code>), 1,120 B ciphertext + X25519 share.</td>
+            </tr>
+            <tr>
+              <td><code>0x4b9</code></td>
+              <td>6 B</td>
+              <td><code>00 2b 00 02 03 04</code></td>
+              <td>Extension <code>supported_versions</code> (<code>0x002b</code>): negotiated TLS 1.3 (<code>0x0304</code>).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>3. Four Real Pitfalls We Hit &amp; Fixed</h2>
+
+      <h3>Pitfall 1: Random Bytes Fail FIPS 203 ML-KEM-768 Validation (<code>q = 3329</code>)</h3>
+      <p>
+        To trigger a server to select <code>X25519MLKEM768</code> (<code>0x11ec</code>), the <code>ClientHello</code> has to
+        include a 1,216-byte <code>key_share</code>: a 1,184-byte ML-KEM-768 encapsulation key followed by a 32-byte
+        X25519 public key. The naive shortcut — filling the 1,184 bytes with <code>os.urandom(1184)</code> — fails immediately
+        with TLS Alert <code>illegal_parameter</code>.
+      </p>
+      <p>
+        Why? FIPS 203 packs 768 12-bit polynomial coefficients mod <code>q = 3329</code> into the first 1,152 bytes
+        (3 bytes hold two 12-bit coefficients). A random 12-bit integer is in <code>[0, 4095]</code>, so the probability that
+        all 768 random coefficients are strictly below <code>3329</code> is
+        <code>(3329 / 4096)^768 &approx; 10^-69</code>. Strict peers (including OpenSSL 3.5+ and BoringSSL) validate the
+        encoded modulus on receipt and drop the handshake.
+      </p>
+      <p>
+        Because our probe only inspects <code>ServerHello</code> and never completes encapsulation, we do not need full
+        lattice key generation — just a valid byte encoding. Repeating <code>b"\x11\x01\x01"</code> decodes every pair of
+        12-bit coefficients to <code>(273, 16)</code>, both strictly below <code>3329</code>:
+      </p>
+<pre>def _build_dummy_mlkem768_x25519_keyshare() -&gt; bytes:
+    # Three bytes [0x11, 0x01, 0x01] decode to coefficients (273, 16), both &lt; 3329.
+    t_hat = b"\x11\x01\x01" * 384   # 1152 bytes (768 coefficients &lt; 3329)
+    rho_seed = os.urandom(32)       # 32 bytes -&gt; 1184-byte ML-KEM-768 ek
+    x25519_pub = bytearray(os.urandom(32))
+    x25519_pub[31] &amp;= 0x7F          # valid Curve25519 u-coordinate
+    return t_hat + rho_seed + bytes(x25519_pub)</pre>
+      <div class="callout">
+        <strong>Note:</strong> This key share is strictly for passive handshake probing. Never reuse dummy parameters
+        for any connection that carries sensitive data or relies on cryptographic security.
+      </div>
+
+      <h3>Pitfall 2: Fragmented <code>ServerHello</code> Across Multiple TLS Records</h3>
+      <p>
+        A classical X25519 <code>ServerHello</code> fits in ~127 bytes — almost always a single TCP packet and a single
+        <code>0x16</code> TLS record. An <code>X25519MLKEM768</code> response is ~1,215 bytes, and servers or middleboxes
+        can split one handshake message across multiple <code>0x16</code> records. Our first <code>_recv_bounded()</code>
+        helper broke out of the loop as soon as the <em>first</em> record was complete, leaving trailing extensions like
+        <code>0x002b</code> truncated.
+      </p>
+      <p>
+        The fix in <code>_tls_buffer_complete()</code> walks all buffered <code>0x16</code> records, sums their handshake
+        payload lengths, reads the 3-byte handshake length header across record boundaries, and keeps reading until
+        <code>total_hs &gt;= expected_hs</code> (or a TLS Alert / hard byte cap is hit). The parallel HTTP/2 helper
+        <code>_h2_settings_complete()</code> solves the analogous framing bug: skipping early <code>SETTINGS ACK</code>
+        frames (<code>flags &amp; 0x01</code>) until the actual server <code>SETTINGS</code> frame arrives.
+      </p>
+
+      <h3>Pitfall 3: Cipher Preference Drift (<code>0x1301</code> vs <code>0x1302</code>) &amp; GREASE in JA4S</h3>
+      <p>
+        Early reports showed a subtle contradiction on the same host: the raw wire probe reported
+        <code>0x1301</code> (<code>TLS_AES_128_GCM_SHA256</code>), while the parallel stdlib <code>ssl</code> check
+        reported <code>TLS_AES_256_GCM_SHA384</code> (<code>0x1302</code>). Both were accurate — the two probes simply
+        offered ciphers in a different order. Aligning the manual <code>ClientHello</code> cipher list to OpenSSL 3.x&rsquo;s
+        preference (<code>0x1302, 0x1303, 0x1301, &hellip;</code>) removed the confusion.
+      </p>
+      <p>
+        For FoxIO JA4S, RFC 8701 GREASE extension IDs (<code>(eid &amp; 0x0F0F) == 0x0A0A</code>) must be filtered out
+        before counting extensions and hashing the comma-separated hex list with SHA-256, and the final fingerprint must be
+        emitted in lowercase (<code>t1302h2_1302_234ea6891581</code>).
+      </p>
+
+      <h3>Pitfall 4: Single-Resolve IP Pinning &amp; Kernel <code>TCP_INFO</code></h3>
+      <p>
+        Resolving a hostname once, rejecting non-public ranges (RFC1918, loopback, CGNAT, NAT64, cloud metadata), and
+        connecting directly via <code>socket.create_connection((pinned_ip, 443))</code> defeats DNS-rebinding TOCTOU while
+        still sending the hostname in TLS SNI (<code>0x0000</code>). On Linux, calling
+        <code>getsockopt(IPPROTO_TCP, 11, 104)</code> on that same socket gives RTT, MSS, PMTU, CWND, and TCP window scale
+        straight from the kernel — with no pcap or raw-socket privileges required.
+      </p>
+
+      <h2>4. Known Limits &amp; Tradeoffs</h2>
+      <ul>
+        <li><strong>Hybrid KEX is not full post-quantum TLS:</strong> <code>X25519MLKEM768</code> protects the key exchange against harvest-now-decrypt-later collection. Certificate signatures and peer authentication remain classical (ECDSA/RSA).</li>
+        <li><strong>No decryption on the raw path:</strong> Certificate SANs, SCTs, and expiry dates are inspected via stdlib <code>ssl</code> on a separate IP-pinned socket rather than implementing HKDF/AEAD key schedule decryption in Python.</li>
+        <li><strong>Dual-stack depends on egress:</strong> When the scanner host lacks IPv6 routing, ScopeScan reports DNS <code>AAAA</code> advertisement separately and marks live IPv6 reachability as unverified rather than claiming single-stack.</li>
+        <li><strong>Synthetic probe fallback:</strong> If a server rejects the hybrid PQ <code>ClientHello</code> with an alert or unexpected record, the probe retries once with classical groups (<code>X25519</code>, <code>P-256</code>, <code>P-384</code>).</li>
+      </ul>
+
+      <p>
+        Full source: <a class="btn" href="https://github.com/m4rba4s/scope-scan/blob/main/scopescan/wire.py" target="_blank" rel="noopener noreferrer">scopescan/wire.py on GitHub ↗</a>
+        <a class="btn" href="/">Try it in ScopeScan</a>
+      </p>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <span>Low-Level Labs &middot; Written by <strong>the 0utspoken</strong> &middot; Pure HTML/CSS, zero JavaScript, SHA-256 CSP</span>
+    <div class="footer-links">
+      <a class="btn" href="/">ScopeScan</a>
+      <a class="btn" href="/labs/aslr/">ASLR Lab</a>
+      <a class="btn" href="/labs/kaslr/">KASLR Lab</a>
+      <a class="btn" href="/labs/ebpf/">eBPF &amp; XDP Lab</a>
+    </div>
+  </footer>
+</body>
+</html>

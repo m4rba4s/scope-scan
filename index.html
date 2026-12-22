@@ -1704,6 +1704,34 @@
       flex-direction: column;
       gap: 5px;
     }
+    .u-hidden { display: none; }
+    .about-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 12px 16px;
+      margin-bottom: 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .about-main { display: flex; flex-direction: column; gap: 3px; min-width: 240px; flex: 1; }
+    .about-title { font-size: 0.88rem; color: #f8fafc; line-height: 1.35; }
+    .about-sub { font-size: 0.78rem; color: var(--muted); line-height: 1.35; }
+    .about-actions { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+    .labs-extra-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-soft);
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
   </style>
   <script src="/assets/red-ops.js" defer></script>
 </head>
@@ -1715,16 +1743,17 @@
         <span class="suite-hex">6D 65 6C 74 69 6E 67 5F 72 65 61 6C 69 74 79</span>
       </a>
       <div class="suite-links">
-        <button type="button" class="suite-link active" id="suiteScopeScan" data-action="set-view" data-arg="audit">&bull; ScopeScan Engine</button>
+        <button type="button" class="suite-link active" id="suiteScopeScan" data-action="set-view" data-arg="audit">&bull; ScopeScan</button>
         <a class="suite-link" href="/labs/aslr/">ASLR Lab</a>
         <a class="suite-link" href="/labs/kaslr/">KASLR Lab</a>
         <a class="suite-link" id="suiteEbpf" href="/labs/ebpf/">eBPF &amp; XDP Lab</a>
+        <a class="suite-link" href="/writeups/tls-serverhello/">Writeup</a>
       </div>
-      <button type="button" class="suite-author-btn" data-action="open-contact-modal" title="Contact &amp; Author Profile">engineered by <strong>the 0utspoken</strong></button>
+      <button type="button" class="suite-author-btn" data-action="open-contact-modal" title="Contact &amp; Author Profile">by <strong>the 0utspoken</strong></button>
     </div>
 
     <header class="topbar">
-      <a class="brand" href="/" title="Return to ScopeScan Engine Home">
+      <a class="brand" href="/" title="Return to ScopeScan Home">
         <div class="brand-icon" aria-hidden="true">
           <svg class="brand-svg" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path d="M7.5 13 L7.5 8.5 Q7.5 7.5 8.5 7.5 L13 7.5" stroke="#bae6fd" stroke-opacity="0.55" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
@@ -1737,52 +1766,63 @@
         </div>
         <div>
           <h1>
-            <span>ScopeScan Engine</span>
-            <span class="badge green" id="hdrModeBadge">LIVE ENGINE</span>
+            <span>ScopeScan</span>
+            <span class="badge amber u-hidden" id="hdrModeBadge">LOCAL</span>
             <span class="badge muted" id="hdrStatsBadge">v3.3</span>
           </h1>
-          <div class="sub">Real-Time Web Perimeter Telemetry, Verified Config Audit &amp; Hardening Engine</div>
+          <div class="sub">Web perimeter audit, raw TLS/H2/QUIC wire dissector, and config hardening.</div>
         </div>
       </a>
 
       <nav class="nav-tabs" aria-label="Primary sections">
-        <button class="nav-btn active" id="navAudit" data-action="set-view" data-arg="audit">1. Live Audit</button>
-        <button class="nav-btn" id="navVerify" data-action="set-view" data-arg="verify">2. Verified Deep Audit</button>
-        <button class="nav-btn purple-tab" id="navPurple" data-action="set-view" data-arg="purple">3. Purple &amp; CVE Hub</button>
-        <button class="nav-btn" id="navPlaybook" data-action="set-view" data-arg="playbook">4. Red Ops &amp; Playbook</button>
-        <button class="nav-btn" id="navGuide" data-action="set-view" data-arg="guide">5. Junior Red Guide</button>
-        <button class="nav-btn sim-tab" id="navSim" data-action="set-view" data-arg="sim">6. Simulator [DEMO]</button>
+        <button class="nav-btn active" id="navAudit" data-action="set-view" data-arg="audit">Audit</button>
+        <button class="nav-btn" id="navVerify" data-action="set-view" data-arg="verify">Deep Config</button>
+        <button class="nav-btn purple-tab" id="navPurple" data-action="set-view" data-arg="purple">CVE Intel</button>
+        <button class="nav-btn" id="navPlaybook" data-action="set-view" data-arg="playbook">Playbook</button>
         <span class="nav-divider" aria-hidden="true"></span>
         <div class="nav-utils">
-          <button class="btn sm" id="navCicdBtn" data-action="open-cicd-modal">CI/CD Gate</button>
+          <button class="btn sm" id="navCicdBtn" data-action="open-cicd-modal">CI/CD</button>
           <button class="btn sm" data-action="open-arch-modal">Architecture</button>
+          <a class="btn sm" href="/writeups/tls-serverhello/">Writeup</a>
           <button class="btn sm" data-action="print-pdf">PDF</button>
         </div>
       </nav>
     </header>
 
-    <!-- VIEW 1: 100% REAL LIVE PERIMETER AUDIT -->
+    <!-- VIEW 1: PASSIVE PERIMETER AUDIT -->
     <section class="view-section active" id="viewAudit">
+      <div class="about-strip" aria-label="About the author">
+        <div class="about-main">
+          <div class="about-title"><strong>the 0utspoken</strong> &mdash; Security &amp; Systems Engineer</div>
+          <div class="about-sub">Protocol analysis, Linux kernel/eBPF internals, and defensive tooling. Open to Senior Security / Systems roles &amp; focused consulting.</div>
+        </div>
+        <div class="about-actions">
+          <a class="btn sm primary" href="mailto:security@low-level-labs.org">security@low-level-labs.org</a>
+          <a class="btn sm" href="/writeups/tls-serverhello/">Writeup: TLS ServerHello</a>
+          <a class="btn sm" href="https://github.com/m4rba4s" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        </div>
+      </div>
+
       <div class="hero-scan">
         <div class="section-title sx-01">
-          <span>Instant Real-Time Perimeter Security Audit (OWASP Secure Headers (OSHP) &bull; Mozilla TLS &bull; RFC 7208/7489/9116)</span>
-          <span class="badge" title="Single-resolve IP pinning, RFC1918/loopback/CGNAT/metadata blocklist, canonical same-root redirects only — verified by unit tests">SSRF-Hardened &bull; IP-Pinned</span>
+          <span>Passive Perimeter Audit (OWASP OSHP &bull; Mozilla TLS &bull; RFC 7208/7489/9116)</span>
+          <span class="badge" title="Single-resolve IP pinning, RFC1918/loopback/CGNAT/metadata blocklist, canonical same-root redirects only — verified by unit tests">SSRF-Hardened</span>
         </div>
         <div class="sx-02">
-          Enter any public domain to run real parallel HTTP/HTTPS, TLS crypto, cookie/CORS, DNS email, and web hygiene checks with transparent A+&ndash;F grading and tailored patches.
+          Check HTTP headers, TLS handshake/cipher posture, cookies/CORS, DNS email policy, and wire telemetry for any public domain.
         </div>
         <div class="scan-bar">
           <div class="kbd-wrap">
             <input class="text-input" id="domainInput" type="text" placeholder="Enter domain (e.g. example.com)" maxlength="180" />
             <span class="kbd-hint" title="Press / to focus">/</span>
           </div>
-          <button class="btn primary" id="btnRunScan" data-action="run-scan">Run Live Audit</button>
-          <button class="btn" id="btnForceScan" data-action="run-scan-force" title="Bypass 5-minute result cache">Fresh Re-Scan</button>
+          <button class="btn primary" id="btnRunScan" data-action="run-scan">Run Audit</button>
+          <button class="btn" id="btnForceScan" data-action="run-scan-force" title="Bypass 5-minute result cache">Re-Scan</button>
         </div>
         <div id="scanProgressWrap"></div>
         <div class="mod-chips sx-03">
-          <span class="sx-04">Quick demo:</span>
-          <button class="chip wire-cta" data-action="inspect-live-wire-demo">Inspect Live Wire (Demo)</button>
+          <span class="sx-04">Examples:</span>
+          <button class="chip wire-cta" data-action="load-sample-report">View Sample Report (Instant)</button>
           <button class="chip" data-action="quick-scan" data-arg="low-level-labs.org">low-level-labs.org</button>
           <button class="chip" data-action="quick-scan" data-arg="example.com">example.com</button>
         </div>
@@ -1905,9 +1945,15 @@
             </div>
             <div class="sx-12">
               <a class="btn sm primary" id="ebpfLabCta" href="/labs/ebpf/">Launch eBPF Lab ↗</a>
-              <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+              <a class="btn sm" href="https://github.com/m4rba4s/scope-scan/blob/main/assets/ebpf-engine.js" target="_blank" rel="noopener noreferrer">Source ↗</a>
             </div>
           </div>
+        </div>
+        <div class="labs-extra-row">
+          <span>Training resources:</span>
+          <button type="button" class="btn sm" data-action="set-view" data-arg="guide">Red Team Field Guide</button>
+          <button type="button" class="btn sm" data-action="set-view" data-arg="sim">Nginx Path-Resolution Simulator</button>
+          <a class="btn sm" href="/writeups/tls-serverhello/">Writeup: Raw TLS ServerHello</a>
         </div>
       </div>
     </section>
@@ -1991,14 +2037,15 @@
 
     <footer class="site-footer">
       <div>
-        <strong>ScopeScan Engine v3.3</strong> &bull; Engineered by <span class="brand-handle">the 0utspoken</span> &bull;
-        Zero-Dep Python Stdlib &bull; Raw TLS/JA4S &amp; ML-KEM &bull; QUIC/HTTP3 &amp; ECH &bull; HTTP/2 Frames &bull; Kernel TCP_INFO &bull; KEV+EPSS+NVD &bull; SHA-256 CSP
+        <strong>ScopeScan v3.3</strong> &bull; Low-Level Labs &bull; <span class="brand-handle">the 0utspoken</span> &bull;
+        Python stdlib &bull; TLS/JA4S &amp; ML-KEM &bull; HTTP/2 &amp; QUIC &bull; Linux TCP_INFO &bull; SHA-256 CSP
       </div>
       <div class="footer-links">
         <button class="btn sm green" data-action="audit-self-portal">Audit This Portal</button>
-        <button class="btn sm" data-action="open-cicd-modal">CI/CD Gate</button>
-        <button class="btn sm primary" data-action="open-labs-modal">Interactive Labs</button>
-        <button class="btn sm" data-action="open-arch-modal">Architecture &amp; Proof</button>
+        <button class="btn sm" data-action="open-cicd-modal">CI/CD</button>
+        <button class="btn sm primary" data-action="open-labs-modal">Labs</button>
+        <a class="btn sm" href="/writeups/tls-serverhello/">Writeup</a>
+        <button class="btn sm" data-action="open-arch-modal">Architecture</button>
         <button class="btn sm" data-action="open-contact-modal">Contact</button>
         <a class="btn sm" href="/abuse" target="_blank" rel="noopener noreferrer">Abuse &amp; Policy</a>
         <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
@@ -2086,9 +2133,14 @@
             </div>
             <div class="sx-12">
               <a class="btn sm primary" href="/labs/ebpf/">Launch eBPF Lab ↗</a>
-              <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+              <a class="btn sm" href="https://github.com/m4rba4s/scope-scan/blob/main/assets/ebpf-engine.js" target="_blank" rel="noopener noreferrer">Source ↗</a>
             </div>
           </div>
+        </div>
+        <div class="labs-extra-row">
+          <span>Training resources:</span>
+          <button type="button" class="btn sm" data-action="set-view" data-arg="guide">Red Team Field Guide</button>
+          <button type="button" class="btn sm" data-action="set-view" data-arg="sim">Nginx Path-Resolution Simulator</button>
         </div>
       </div>
       <div class="modal-foot">
@@ -2105,9 +2157,9 @@
     <div class="modal-panel sx-31">
       <div class="modal-head">
         <div>
-          <h2 class="sx-24">ScopeScan Engine &mdash; Architecture &amp; Security Proof</h2>
+          <h2 class="sx-24">ScopeScan &mdash; Architecture, Accuracy &amp; Security Controls</h2>
           <div class="sx-25">
-            Designed &amp; operated by <strong>the 0utspoken</strong> &bull; Production Purple Team Perimeter Platform
+            Designed &amp; operated by <strong>the 0utspoken</strong> &bull; Low-Level Labs
           </div>
         </div>
         <div class="sx-26">
@@ -2130,23 +2182,23 @@
             <li><strong>Zero-Leak SaaS OPSEC &amp; Capability URLs:</strong> Cross-tenant feeds (<code>/api/scans</code>, <code>/api/history</code>), local CLI reports (<code>/api/reports</code>), and manual KEV sync (<code>/api/cves/sync</code>) are disabled in public SaaS mode. Passive share links use 128-bit unguessable <code>/r/&lt;token&gt;</code> IDs with <code>X-Robots-Tag: noindex, nofollow</code>; Level 2 active audits are never published on <code>/r/</code>.</li>
             <li><strong>Abuse Controls &amp; Hardened Host:</strong> SQLite cross-worker sliding-window rate limits, per-target cooldowns, hourly target caps, <code>.gov/.mil</code> &amp; <code>optout.txt</code> blocklists, Nginx <code>limit_req</code>, SHA-256 CSP, <code>HSTS preload</code>, <code>COOP/CORP</code>, unprivileged <code>scopescan</code> user with <code>ProtectHome=yes</code>, and cgroup limits.</li>
             <li><strong>Hardened Multi-Feed Intel &amp; Dossier Sanitization:</strong> Daily <code>scopescan-cve-sync.timer</code> (<code>systemd-analyze security 1.2 OK</code>) merges CISA KEV, FIRST EPSS, and NVD API 2.0 strictly over host-allowlisted HTTPS with bounded gzip decompression and sanity thresholds. Dossier query parameters enforce strict hostname/character validation to prevent reflected shell/Markdown injection; zero PoC code is ever fetched or executed.</li>
-            <li><strong>Verified Quality Gate:</strong> Zero-dependency stdlib AST guard, strict SHA-256 CSP (zero <code>'unsafe-inline'</code>), zero unsafe DOM sinks or inline styles frontend guard across all frontend bundles, 43 offline unit/integration tests (QUIC/UDP, TLS byte spans, Dual-Stack drift, 3-Canary SimHash, Singleflight, multi-feed KEV/EPSS/NVD &amp; dossier security, Node.js Red Ops + eBPF harnesses), and 1000-request concurrent TCP stress benchmark.</li>
+            <li><strong>Quality Gate:</strong> Zero-dependency stdlib AST guard, strict SHA-256 CSP (zero <code>'unsafe-inline'</code>), zero unsafe DOM sinks or inline styles across frontend bundles, 46+ offline unit/integration tests (QUIC/UDP, TLS framing, Dual-Stack drift, 3-Canary SimHash, Singleflight, multi-branch CVEs, cross-tenant badge isolation, Node.js Red Ops + eBPF harnesses), and concurrent TCP stress gate.</li>
           </ul>
         </div>
         <div class="dossier-step">
           <strong>Engineering Decisions (ADR &mdash; Why, Tradeoffs &amp; Known Limits)</strong>
           <ul class="sx-33">
-            <li><strong>Raw Socket Protocol Dissectors vs Third-Party Libs:</strong> Hand-rolled RFC 8446 TLS <code>ServerHello</code>, RFC 9113 HTTP/2 <code>SETTINGS</code>, RFC 9000 QUIC UDP, and Linux <code>TCP_INFO</code> dissectors run purely on Python stdlib &mdash; eliminating transitive supply-chain CVEs and giving byte-exact span offsets and single-resolve IP pinning. <em>Tradeoff / Limit:</em> Scanner egress on the current Mullvad host is IPv4-only, so IPv6 parity is transparently split into DNS AAAA Advertisement vs L3/L4 Reachability.</li>
+            <li><strong>Raw Socket Protocol Dissectors vs Third-Party Libs:</strong> Hand-rolled RFC 8446 TLS <code>ServerHello</code>, RFC 9113 HTTP/2 <code>SETTINGS</code>, RFC 9000 QUIC UDP, and Linux <code>TCP_INFO</code> dissectors run purely on Python stdlib &mdash; eliminating transitive supply-chain CVEs and giving byte-exact span offsets and single-resolve IP pinning. <em>Tradeoff / Limit:</em> Scanner egress on the current node is IPv4-only, so IPv6 parity is transparently split into DNS AAAA Advertisement vs L3/L4 Reachability.</li>
             <li><strong>Metadata-Only Multi-Feed Intel vs Auto-PoC Execution:</strong> Public perimeter scanners that pull and run third-party PoC/YAML payloads create unacceptable RCE and abuse exposure. ScopeScan pairs CISA KEV + FIRST EPSS + NVD API 2.0 metadata with CWE-tailored Sigma/Suricata/WAF rules and read-only white-box audit commands &mdash; zero exploit payloads are ever fetched or executed.</li>
             <li><strong>Zero-Unsafe-Inline CSP &amp; Pure DOM Rendering:</strong> All HTML/JS bundles forbid unsafe HTML-string DOM sinks, inline handlers, and inline styles, enforced by CI AST/regex gates and SHA-256 CSP hashes, preventing reflected/stored XSS even if upstream feeds or scanned target banners contain hostile strings.</li>
           </ul>
         </div>
         <div class="dossier-step">
-          <strong>Reproducible Benchmarks &amp; Measured Security Metrics</strong>
+          <strong>Measured Accuracy &amp; Verification</strong>
           <ul class="sx-33">
-            <li><strong>HTTP Concurrency &amp; Fuzz Gate (<code>python3 stress_test.py</code>):</strong> 24 concurrent TCP workers &times; 1,000 mixed requests on Fedora Linux (Python stdlib bounded WSGI + SQLite WAL) &rarr; <strong>917&ndash;960 RPS</strong>, <code>p50 18.7ms</code>, <code>p95 60.7ms</code>, <code>p99 72.7ms</code>, <code>1000/1000 HTTP 200</code>; rate-limit enforcement <code>30&times;200 / 30&times;429</code>; fuzz matrix <code>60&times;400 / 30&times;404 / 15&times;405 / 15&times;403</code>; <code>PRAGMA integrity_check = ok</code>.</li>
-            <li><strong>Multi-Feed Threat Intel Sync (<code>server.py --sync-cves</code>):</strong> Full CISA KEV + FIRST EPSS (<code>.csv.gz</code> stream) + NVD API 2.0 (<code>?hasKev</code>) enrichment of <strong>1,872 CVEs (100% EPSS &amp; CVSS coverage)</strong> completes in <strong>5.89s</strong> with <strong>146.1 MiB peak RSS</strong> (inside a <code>256 MiB</code> systemd cgroup ceiling).</li>
-            <li><strong>Host Isolation &amp; Test Suite:</strong> <code>systemd-analyze security</code> scores <strong>1.2 OK</strong> (<code>scopescan-cve-sync.service</code>) / <strong>1.4 OK</strong> (<code>scopescan.service</code>); <strong>43/43</strong> offline unit/integration tests pass under <code>-W error::ResourceWarning</code> plus real <code>fish -n</code> transpiler syntax verification.</li>
+            <li><strong>Detection Precision &amp; FP/FN Controls:</strong> Multi-branch semver range matching (<code>affected_ranges</code>: 0 FN on Tomcat 10.1/11.0, 0 FP on PHP 8.2.25 / nginx 1.24.1 / Next.js 14.2.25); 3-Canary SimHash Soft-404 suppression for SPA catch-all responses; explicit <code>PATCH STATUS: UNKNOWN</code> when server versions are hidden.</li>
+            <li><strong>Security &amp; Failure-Mode Test Suite:</strong> <strong>46+</strong> offline unit/integration tests under <code>-W error::ResourceWarning</code> (SSRF pinning, zip-bomb bounds, fragmented TLS <code>ServerHello</code>, HTTP/2 <code>SETTINGS ACK</code>, SSE <code>Singleflight</code> &amp; semaphore ownership, cross-tenant <code>/badge/</code> isolation, HTTPS-only <code>.well-known</code> proof, <code>fish -n</code> syntax validation) + strict SHA-256 CSP and zero-unsafe-DOM CI guards.</li>
+            <li><strong>Host Isolation &amp; Load Stability:</strong> <code>systemd-analyze security</code> scores <strong>1.2 OK</strong> (<code>scopescan-cve-sync.service</code>) / <strong>1.4 OK</strong> (<code>scopescan.service</code>); two-tier bounded thread pools inside <code>TasksMax</code>; 1,000-request stress gate (<code>0</code> 5xx, <code>PRAGMA integrity_check = ok</code>); full 3-feed KEV+EPSS+NVD sync (<code>1,872</code> CVEs) in <code>5.89s</code> at <code>146.1 MiB</code> peak RSS.</li>
           </ul>
         </div>
       </div>
@@ -2194,7 +2246,7 @@
           <strong>Flagship Open-Source Portfolio</strong>
           <div class="grid-2-eq sx-11">
             <div class="sx-37">
-              <strong class="sx-38">ScopeScan Engine (Haruspex)</strong>
+              <strong class="sx-38">ScopeScan</strong>
               <div class="sx-39">
                 Zero-dep Python stdlib perimeter posture engine with raw TLS/JA4S &amp; ML-KEM, HTTP/2 frames, CISA KEV CVE matching, and SARIF 2.1.0 export.
               </div>
@@ -2449,6 +2501,97 @@
       scrollToWireAfterScan: false
     };
 
+    const SAMPLE_AUDIT_SNAPSHOT = {
+      is_sample: true,
+      scan_id: '',
+      target: 'low-level-labs.org',
+      root_domain: 'low-level-labs.org',
+      addresses: ['104.21.73.132', '172.67.145.11'],
+      pinned_ip: '104.21.73.132',
+      reachable: true,
+      modules_run: ['headers', 'tls', 'dns', 'hygiene', 'wire'],
+      duration_ms: 0,
+      cached: false,
+      security_score: 100,
+      grade: 'A+',
+      server: 'cloudflare',
+      powered_by: '(none)',
+      is_nginx: false,
+      cdn_detected: 'cloudflare',
+      https_ok: true,
+      http_redirects_https: true,
+      missing_headers: [],
+      missing_cross_origin: [],
+      summary: { passed: 16, issues: 0, total: 16 },
+      scanned_at: '2026-12-22T09:00:00Z',
+      verification: { verified: false, method: '' },
+      cve_intel: {
+        os_hint: '',
+        fingerprints: [{ product_key: 'cloudflare', version: null, evidence: 'Server: cloudflare (version hidden)' }],
+        matches: [],
+        patch_status: 'unknown',
+        counts: { total: 0, kev: 0, version_match: 0, advisory: 0 }
+      },
+      checks: [
+        { id: 'hdr-hsts-ok', category: 'headers', title: 'Strict-Transport-Security (HSTS)', status: 'pass', severity: 'info', delta: 0, evidence: 'max-age=63072000; includeSubDomains; preload', reference: 'RFC 6797', remediation_topic: 'headers' },
+        { id: 'hdr-csp-ok', category: 'headers', title: 'Content-Security-Policy (SHA-256 Locked)', status: 'pass', severity: 'info', delta: 0, evidence: "default-src 'none'; script-src 'sha256-...' 'self'; frame-ancestors 'none'", reference: 'OWASP OSHP', remediation_topic: 'headers' },
+        { id: 'hdr-coop-corp-ok', category: 'headers', title: 'Cross-Origin Isolation (COOP / CORP)', status: 'pass', severity: 'info', delta: 0, evidence: 'COOP: same-origin, CORP: same-origin', reference: 'OWASP OSHP', remediation_topic: 'headers' },
+        { id: 'tls-proto-ok', category: 'tls', title: 'TLS 1.3 & Certificate Validity', status: 'pass', severity: 'info', delta: 0, evidence: 'TLSv1.3 • TLS_AES_256_GCM_SHA384 (256-bit) • 63d left (CDN Edge)', reference: 'Mozilla TLS', remediation_topic: 'tls' },
+        { id: 'wire-pqc-kex', category: 'tls', title: 'Hybrid PQ TLS Key Exchange (X25519MLKEM768)', status: 'pass', severity: 'info', delta: 0, evidence: 'Negotiated hybrid PQ key exchange X25519MLKEM768 (JA4S=t1302h2_1302_234ea6891581); certificate signatures/authentication remain classical.', reference: 'NIST FIPS 203 / RFC 8446', remediation_topic: 'tls' },
+        { id: 'wire-h2-rapid-reset', category: 'http2', title: 'HTTP/2 SETTINGS Stream Cap', status: 'pass', severity: 'info', delta: 0, evidence: 'MAX_CONCURRENT_STREAMS=256 (hardened)', reference: 'RFC 9113', remediation_topic: 'tls' },
+        { id: 'hygiene-sectxt-ok', category: 'hygiene', title: 'RFC 9116 security.txt', status: 'pass', severity: 'info', delta: 0, evidence: 'Valid Contact & Expires fields served over HTTPS', reference: 'RFC 9116', remediation_topic: 'hygiene' }
+      ],
+      details: {
+        headers: {
+          response_headers: {
+            server: 'cloudflare',
+            'strict-transport-security': 'max-age=63072000; includeSubDomains; preload',
+            'content-security-policy': "default-src 'none'; connect-src 'self'; script-src 'sha256-...' 'self'; frame-ancestors 'none'",
+            'x-frame-options': 'DENY',
+            'x-content-type-options': 'nosniff',
+            'cross-origin-opener-policy': 'same-origin',
+            'cross-origin-resource-policy': 'same-origin',
+            'referrer-policy': 'no-referrer'
+          }
+        },
+        tls: {
+          reachable: true,
+          protocol: 'TLSv1.3',
+          cipher: 'TLS_AES_256_GCM_SHA384',
+          cipher_bits: 256,
+          days_left: 63,
+          issuer: 'CN=WE1, O=Google Trust Services',
+          sct_present: true
+        },
+        wire: {
+          reachable: true,
+          pinned_ip: '104.21.73.132',
+          timings: { dns_ms: 5.2, tcp_connect_ms: 18.2, tls_handshake_ms: 179.4, http_ttfb_ms: 392.2, quic_udp_ms: 21.5 },
+          tls_wire: {
+            ok: true,
+            negotiated_version: 'TLSv1.3',
+            cipher_hex: '0x1302',
+            wire_bytes: 1215,
+            ja4s: 't1302h2_1302_234ea6891581',
+            ja3s: '907bf3ece71c987c88994bb757b43ce8',
+            extension_count: 2,
+            key_share_group: 'X25519MLKEM768',
+            pqc_supported: true,
+            downgrade_sentinel: ''
+          },
+          http2: { ok: true, alpn: 'h2', max_concurrent_streams: 256, rapid_reset_posture: 'hardened', frame_bytes: 27, settings: { INITIAL_WINDOW_SIZE: 65536, MAX_FRAME_SIZE: 16777215, MAX_CONCURRENT_STREAMS: 256 } },
+          quic: { ok: true, udp_rtt_ms: 21.5, alt_svc_h3: true, quic_v1: true, quic_v2: false, versions_hex: ['0x00000001'], https_rr: { present: true, alpn: ['h3', 'h2'], ech_present: true, ech_config_id: 189 } },
+          tcp_info: { available: true, rtt_ms: 15.87, rtt_us: 15873, snd_mss: 1328, pmtu: 1380, snd_cwnd: 10, bdp_bytes: 13280, snd_wscale: 7, rcv_wscale: 7, options: ['TIMESTAMPS', 'SACK', 'WSCALE'] },
+          dual_stack: { status: 'ipv6-egress-unavailable', dns_dual_stack: true, dns_ipv6: ['2606:4700:3031::ac43:910b'] }
+        }
+      },
+      remediation: {
+        nginx: '# Example hardened baseline\nserver_tokens off;\nadd_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;\nadd_header X-Content-Type-Options "nosniff" always;\nadd_header X-Frame-Options "DENY" always;\nadd_header Cross-Origin-Opener-Policy "same-origin" always;\nadd_header Cross-Origin-Resource-Policy "same-origin" always;\n',
+        cloudflare: '// Cloudflare Edge Response Headers (Transform Rule / Worker)\nheaders.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains");\nheaders.set("X-Content-Type-Options", "nosniff");\nheaders.set("X-Frame-Options", "DENY");\n'
+      },
+      hardening_snippet: 'server_tokens off;\n'
+    };
+
     const MODULE_LABELS = {
       headers: 'HTTP + OWASP Headers',
       tls: 'TLS & Certificate',
@@ -2500,17 +2643,17 @@
         window.location.assign('/labs/ebpf/');
         return;
       }
+      closeLabsModal();
       const valid = ['audit', 'verify', 'purple', 'playbook', 'guide', 'sim'];
       state.activeView = valid.includes(view) ? view : 'audit';
       valid.forEach(v => {
-        document.getElementById(`view${v[0].toUpperCase()}${v.slice(1)}`).classList.toggle('active', v === state.activeView);
+        const sec = document.getElementById(`view${v[0].toUpperCase()}${v.slice(1)}`);
+        if (sec) sec.classList.toggle('active', v === state.activeView);
       });
-      document.getElementById('navAudit').classList.toggle('active', state.activeView === 'audit');
-      document.getElementById('navVerify').classList.toggle('active', state.activeView === 'verify');
-      document.getElementById('navPurple').classList.toggle('active', state.activeView === 'purple');
-      document.getElementById('navPlaybook').classList.toggle('active', state.activeView === 'playbook');
-      document.getElementById('navGuide').classList.toggle('active', state.activeView === 'guide');
-      document.getElementById('navSim').classList.toggle('active', state.activeView === 'sim');
+      ['Audit', 'Verify', 'Purple', 'Playbook', 'Guide', 'Sim'].forEach(key => {
+        const navBtn = document.getElementById(`nav${key}`);
+        if (navBtn) navBtn.classList.toggle('active', key.toLowerCase() === state.activeView);
+      });
       if (state.activeView === 'verify') {
         const inp = document.getElementById('verifyDomainInput');
         if (!inp.value && state.domain) inp.value = state.domain;
@@ -2529,15 +2672,21 @@
 
     function renderHeaderAndChips() {
       const modeBadge = document.getElementById('hdrModeBadge');
-      modeBadge.textContent = state.serverMode === 'local' ? 'LOCAL WORKBENCH' : 'LIVE ENGINE';
-      modeBadge.className = state.serverMode === 'local' ? 'badge amber' : 'badge green';
+      if (modeBadge) {
+        if (state.serverMode === 'local') {
+          modeBadge.textContent = 'LOCAL MODE';
+          modeBadge.className = 'badge amber';
+        } else {
+          modeBadge.className = 'badge amber u-hidden';
+        }
+      }
       const cvesCount = Number(state.stats.cve_count || 0);
       const kevCount = Number(state.stats.kev_count || 0);
       const curatedCount = Number(state.stats.curated_count || 0);
       const statsBadge = document.getElementById('hdrStatsBadge');
       statsBadge.textContent = curatedCount > 0
-        ? `KEV: ${kevCount.toLocaleString()} | Curated CVEs: ${curatedCount}`
-        : `KEV: ${kevCount.toLocaleString()} | Catalog: ${cvesCount}`;
+        ? `${kevCount.toLocaleString()} KEV • ${curatedCount} curated CVEs`
+        : `${kevCount.toLocaleString()} KEV • ${cvesCount} catalog`;
       statsBadge.title = `CISA KEV mirror (${kevCount} entries) + ${curatedCount} curated web-edge CVE signatures (${cvesCount} total catalog rows); distinct from passive perimeter posture checks`;
 
       const modWrap = document.getElementById('moduleChips');
@@ -3076,7 +3225,7 @@
         el('div', { class: 'u-muted-xs', text: 'Passive perimeter checks only — not full app/infra security.' }),
         el('div', { class: 'u-row-center' },
           el('span', { class: 'badge muted', text: `${s.duration_ms || 0} ms` }),
-          el('span', { class: s.cached ? 'badge amber' : 'badge green', text: s.cached ? 'Cached' : 'Live' })
+          el('span', { class: s.is_sample ? 'badge amber' : (s.cached ? 'badge amber' : 'badge green'), text: s.is_sample ? 'Sample Snapshot' : (s.cached ? 'Cached' : 'Live') })
         )
       );
 
@@ -4372,7 +4521,7 @@
       } catch (_err) { return []; }
     }
     function recordSessionScan(doc) {
-      if (!doc || !doc.scan_id || !doc.target) return;
+      if (!doc || doc.is_sample || !doc.scan_id || !doc.target) return;
       const entry = {
         scan_id: doc.scan_id,
         target: doc.target,
@@ -4884,6 +5033,10 @@
       } else if (action === 'toggle-sess-group' && arg) {
         state.expandedSessionDomains[arg] = !state.expandedSessionDomains[arg];
         renderHistoryAndRecent();
+      } else if (action === 'load-sample-report') {
+        document.getElementById('domainInput').value = SAMPLE_AUDIT_SNAPSHOT.target;
+        applyLoadedScan(SAMPLE_AUDIT_SNAPSHOT, false);
+        showToast('Loaded sample snapshot (zero network requests)');
       } else if (action === 'inspect-live-wire-demo') {
         state.scrollToWireAfterScan = true;
         document.getElementById('domainInput').value = 'low-level-labs.org';

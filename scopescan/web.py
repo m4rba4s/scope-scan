@@ -134,8 +134,36 @@ class ScopeScanWSGIApp:
             self._ebpf_html_bytes, self._ebpf_http_csp = self._load_html(ebpf_html_path)
         else:
             self._ebpf_html_bytes, self._ebpf_http_csp = b"", self._http_csp
+        writeup_tls_path = assets_dir / "writeup-tls.html"
+        if writeup_tls_path.is_file():
+            self._writeup_tls_bytes, self._writeup_tls_http_csp = self._load_static_html(writeup_tls_path)
+        else:
+            self._writeup_tls_bytes, self._writeup_tls_http_csp = b"", self._http_csp
         self._outbound_sem = threading.BoundedSemaphore(_MAX_CONCURRENT_OUTBOUND_SCANS)
         self._singleflight = Singleflight()
+
+    @staticmethod
+    def _load_static_html(html_path: Path) -> tuple[bytes, str]:
+        """Load a zero-JavaScript HTML asset with hash-locked style-src and script-src 'none'."""
+        if not html_path.is_file():
+            raise ScopeError(f"Static HTML asset not found: {html_path}")
+        raw = html_path.read_bytes()
+        style_match = _INLINE_STYLE_RE.search(raw)
+        if not style_match:
+            raise ScopeError(f"Static HTML missing inline <style> block for strict CSP: {html_path}")
+        style_b64 = base64.b64encode(hashlib.sha256(style_match.group(1)).digest()).decode("ascii")
+        meta_csp_str = (
+            f"default-src 'none'; "
+            f"style-src 'sha256-{style_b64}'; "
+            f"script-src 'none'; img-src data: 'self'; "
+            "base-uri 'none'; form-action 'none';"
+        )
+        http_csp_str = f"{meta_csp_str} frame-ancestors 'none'"
+        offline_csp = (
+            b"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+            b"img-src data:; base-uri 'none'; form-action 'none';"
+        )
+        return raw.replace(offline_csp, meta_csp_str.encode("utf-8")), http_csp_str
 
     @staticmethod
     def _load_html(html_path: Path) -> tuple[bytes, str]:
@@ -435,6 +463,28 @@ class ScopeScanWSGIApp:
                 req_id=req_id,
             )
 
+        if path == "/writeups/tls-serverhello" and self._writeup_tls_bytes:
+            return self._respond(
+                start_response,
+                "301 Moved Permanently",
+                "text/plain; charset=utf-8",
+                b"Redirecting to /writeups/tls-serverhello/",
+                extra_headers=[("Location", "/writeups/tls-serverhello/")],
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path in {"/writeups/tls-serverhello/", "/writeups/tls-serverhello/index.html"} and self._writeup_tls_bytes:
+            return self._respond(
+                start_response,
+                "200 OK",
+                "text/html; charset=utf-8",
+                self._writeup_tls_bytes,
+                csp_override=self._writeup_tls_http_csp,
+                head_only=head_only,
+                req_id=req_id,
+            )
+
         if path in {"/favicon.svg", "/favicon.ico"} and self._favicon_bytes:
             return self._respond(
                 start_response,
@@ -501,6 +551,7 @@ class ScopeScanWSGIApp:
                 "Allow: /labs/aslr/\n"
                 "Allow: /labs/kaslr/\n"
                 "Allow: /labs/ebpf/\n"
+                "Allow: /writeups/\n"
                 "Disallow: /r/\n"
                 "Disallow: /diff/\n"
             ).encode()
