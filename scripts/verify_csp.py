@@ -59,7 +59,7 @@ def main() -> int:
             print(f"OK: {html_path.name} CSP hash-locked & verified ({size} bytes).")
             print(f"  {csp}")
 
-    for static_path in (ROOT / "assets" / "writeup-tls.html",):
+    for static_path in (ROOT / "assets" / "writeup-tls.html", ROOT / "assets" / "research.html"):
         if not static_path.is_file():
             errors.append(f"Missing expected static HTML asset: {static_path}")
             continue

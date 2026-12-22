@@ -120,10 +120,12 @@ _LABEL_RE = re.compile(r"^([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.*)$")
 _TOK_RE = re.compile(r"^([a-zA-Z0-9_]+)(?:\s+(.*))?$")
 _REG_RE = re.compile(r"^r(10|[0-9])$", re.IGNORECASE)
 _MEM_RE = re.compile(r"^\[\s*(r(?:10|[0-9]))(?:\s*([+-])\s*([^\]\s]+))?\s*\]$", re.IGNORECASE)
-_K_REG_BOUNDS_RE = re.compile(
-    r"R(\d+)=scalar\(([^)]*)\)"
+_KV_CHAIN_RE = re.compile(
+    r"((?:(?:smin|smax|umin|umax|smin32|smax32|umin32|umax32)(?:_value)?=)+)(-?(?:0x[0-9a-fA-F]+|\d+))"
 )
-_KV_RE = re.compile(r"(umin|umax|smin|smax|smin_value|smax_value|umin_value|umax_value|var_off)=(-?0x[0-9a-fA-F]+|-?\d+|\([^)]*\))")
+_K_REG_TOKEN_RE = re.compile(
+    r"\bR(\d+)=(?:scalar\(([^)]*)\)|(-?(?:0x[0-9a-fA-F]+|\d+))(?=$|[\s,;]))"
+)
 
 MAX_COUNT = 50000
 MAX_LOG_BYTES = 262144
@@ -565,17 +567,39 @@ def classify_divergence(sim_res: dict[str, Any], kernel_res: dict[str, Any]) -> 
 
 
 def parse_kernel_scalar_bounds(log_text: str) -> dict[int, dict[str, str]]:
-    """Parse the last logged scalar bounds for each register from a log_level=2 verifier trace."""
+    """Parse the last logged scalar bounds for each register from a log_level=2 verifier trace.
+
+    Handles both legacy `smin=0,umin=0` and Linux 6.x/7.x chained assignments like
+    `smin=umin=smin32=umin32=16,smax=umax=smax32=umax32=32`, as well as constants `R3=0`.
+    """
     bounds: dict[int, dict[str, str]] = {}
-    for m in _K_REG_BOUNDS_RE.finditer(log_text):
+    for m in _K_REG_TOKEN_RE.finditer(log_text):
         reg_no = int(m.group(1))
-        body = m.group(2)
-        entry: dict[str, str] = {}
-        for kv in _KV_RE.finditer(body):
-            k = kv.group(1).replace("_value", "")
-            entry[k] = kv.group(2)
-        if entry:
-            bounds[reg_no] = entry
+        scalar_body = m.group(2)
+        const_tok = m.group(3)
+        if scalar_body is not None:
+            entry: dict[str, str] = {}
+            for cm in _KV_CHAIN_RE.finditer(scalar_body):
+                keys_raw, val = cm.group(1), cm.group(2)
+                for raw_k in keys_raw.split("="):
+                    k = raw_k.strip().replace("_value", "")
+                    if k:
+                        entry[k] = val
+            if entry:
+                bounds[reg_no] = entry
+        elif const_tok is not None:
+            try:
+                val_int = int(const_tok, 0)
+            except ValueError:
+                continue
+            uval = val_int & 0xFFFFFFFFFFFFFFFF
+            sval = uval - (1 << 64) if (uval & (1 << 63)) else uval
+            bounds[reg_no] = {
+                "umin": str(uval),
+                "umax": str(uval),
+                "smin": str(sval),
+                "smax": str(sval),
+            }
     return bounds
 
 
@@ -770,8 +794,9 @@ def minimize_program(
     check_fn: Callable[[str], tuple[str, dict[str, Any], dict[str, Any]]],
     *,
     max_calls: int = MAX_MINIMIZE_STEPS,
+    expected_sig: tuple[str, str] | None = None,
 ) -> str:
-    """Delta-minimize a diverging program by removing single instructions while preserving `target_class`."""
+    """Delta-minimize a diverging program by removing single instructions while preserving `target_class` (and optional error signature)."""
     lines = [ln for ln in source.splitlines() if ln.strip()]
     calls = 0
     changed = True
@@ -794,11 +819,19 @@ def minimize_program(
             except AssemblyError:
                 continue
             calls += 1
-            cls, _sim, _kern = check_fn(candidate)
-            if cls == target_class:
-                lines = candidate_lines
-                changed = True
-                break
+            cls, sim_res, kern_res = check_fn(candidate)
+            if cls != target_class:
+                continue
+            if expected_sig is not None:
+                cand_sig = (
+                    canonical_error_bucket(str(sim_res.get("error", ""))),
+                    canonical_error_bucket(str(kern_res.get("error", ""))),
+                )
+                if cand_sig != expected_sig:
+                    continue
+            lines = candidate_lines
+            changed = True
+            break
     return "\n".join(lines)
 
 
@@ -952,15 +985,24 @@ def run_fuzzer(
                     err_sig = kern_res.get("error", "") if cls == "CLASS_A_UNSOUND" else sim_res.get("error", "")
                     bkey = (cls, gen_name, canonical_error_bucket(err_sig))
                     if bkey not in buckets:
+                        orig_sig = (
+                            canonical_error_bucket(str(sim_res.get("error", ""))),
+                            canonical_error_bucket(str(kern_res.get("error", ""))),
+                        )
+
                         def _recheck(cand_src: str) -> tuple[str, dict[str, Any], dict[str, Any]]:
                             cb = assemble_to_bpf_bytes(cand_src, map_fd=map_fd)
                             sr = js.verify(cand_src, map_size=DEFAULT_MAP_VALUE_SIZE)
                             kr = kern_ctx.verify_bytecode(cb, log_level=1)
                             return classify_divergence(sr, kr), sr, kr
 
-                        min_src = minimize_program(src, cls, _recheck)
+                        min_src = minimize_program(src, cls, _recheck, expected_sig=orig_sig)
                         min_cls, min_sim, min_kern = _recheck(min_src)
-                        if min_cls != cls:
+                        min_sig = (
+                            canonical_error_bucket(str(min_sim.get("error", ""))),
+                            canonical_error_bucket(str(min_kern.get("error", ""))),
+                        )
+                        if min_cls != cls or min_sig != orig_sig:
                             min_src, min_sim, min_kern = src, sim_res, kern_res
                         buckets[bkey] = {
                             "classification": cls,

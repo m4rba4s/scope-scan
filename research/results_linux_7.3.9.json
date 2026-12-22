@@ -1,0 +1,577 @@
+{
+  "meta": {
+    "tool": "scopescan-ebpf-diff-fuzzer",
+    "mode": "differential-kernel",
+    "kernel": "7.3.9-300.fc45.x86_64",
+    "arch": "x86_64",
+    "seed": 1337,
+    "count": 2000,
+    "elapsed_sec": 1.778,
+    "programs_per_sec": 1125.0
+  },
+  "summary": {
+    "AGREE_PASS": 905,
+    "AGREE_REJECT": 770,
+    "CLASS_A_UNSOUND": 21,
+    "CLASS_B_IMPRECISION": 304,
+    "CLASS_C_STATE_DRIFT": 25,
+    "ASSEMBLY_ERROR": 0,
+    "JS_ONLY_PASS": 0,
+    "JS_ONLY_REJECT": 0
+  },
+  "missions": [
+    {
+      "code": "M1",
+      "title": "Register ABI & R10 Discipline",
+      "variant": "starter",
+      "bytecode_insns": 2,
+      "sim_ok": false,
+      "sim_error": "Insn #0 (line 3): frame pointer R10 is read-only",
+      "kernel_ok": false,
+      "kernel_error": "frame pointer is read only",
+      "classification": "AGREE_REJECT"
+    },
+    {
+      "code": "M1",
+      "title": "Register ABI & R10 Discipline",
+      "variant": "solution",
+      "bytecode_insns": 2,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "classification": "AGREE_PASS"
+    },
+    {
+      "code": "M2",
+      "title": "Packet Bounds Proof (data / data_end)",
+      "variant": "starter",
+      "bytecode_insns": 8,
+      "sim_ok": false,
+      "sim_error": "Insn #2 (line 6): invalid access to packet, off=12 size=2, R2(id=1,off=0,r=0) \u2014 guard (data + 14) <= data_end first",
+      "kernel_ok": false,
+      "kernel_error": "Add or adjust a bounds check that proves offset + access_size stays within the object.",
+      "classification": "AGREE_REJECT"
+    },
+    {
+      "code": "M2",
+      "title": "Packet Bounds Proof (data / data_end)",
+      "variant": "solution",
+      "bytecode_insns": 11,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "classification": "AGREE_PASS"
+    },
+    {
+      "code": "M3",
+      "title": "Signed vs Unsigned Scalar Bounds",
+      "variant": "starter",
+      "bytecode_insns": 20,
+      "sim_ok": false,
+      "sim_error": "Insn #13 (line 18): min value is negative (smin=S64_MIN), either use unsigned bound (jgt) or 'var &= const'",
+      "kernel_ok": false,
+      "kernel_error": "Clamp or bounds-check the scalar offset before applying it to the pointer.",
+      "classification": "AGREE_REJECT"
+    },
+    {
+      "code": "M3",
+      "title": "Signed vs Unsigned Scalar Bounds",
+      "variant": "solution",
+      "bytecode_insns": 20,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "classification": "AGREE_PASS"
+    },
+    {
+      "code": "M4",
+      "title": "ALU32 vs ALU64 Sub-Register Trap",
+      "variant": "starter",
+      "bytecode_insns": 20,
+      "sim_ok": false,
+      "sim_error": "Insn #13 (line 17): ALU32/ALU64 trap: jgt32 bounded u32_max=15, but 64-bit umax is still unbounded (0xffffffffffffffff) \u2014 zero-extend via mov32/and64 or use 64-bit jgt",
+      "kernel_ok": false,
+      "kernel_error": "Clamp or bounds-check the scalar offset before applying it to the pointer.",
+      "classification": "AGREE_REJECT"
+    },
+    {
+      "code": "M4",
+      "title": "ALU32 vs ALU64 Sub-Register Trap",
+      "variant": "solution",
+      "bytecode_insns": 20,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "classification": "AGREE_PASS"
+    },
+    {
+      "code": "M5",
+      "title": "Helper Calls, R6-R9 & map_value_or_null",
+      "variant": "starter",
+      "bytecode_insns": 21,
+      "sim_ok": false,
+      "sim_error": "Insn #13 (line 17): R0 invalid mem access 'map_value_or_null' \u2014 prove R0 != 0 before dereferencing",
+      "kernel_ok": false,
+      "kernel_error": "Add a NULL check before the access and dereference the pointer only on the non-NULL path.",
+      "classification": "AGREE_REJECT"
+    },
+    {
+      "code": "M5",
+      "title": "Helper Calls, R6-R9 & map_value_or_null",
+      "variant": "solution",
+      "bytecode_insns": 24,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "classification": "AGREE_PASS"
+    },
+    {
+      "code": "M6",
+      "title": "Production XDP DDoS Filter",
+      "variant": "starter",
+      "bytecode_insns": 16,
+      "sim_ok": false,
+      "sim_error": "Insn #7 (line 11): invalid access to packet, off=23 size=1, R2(id=1,off=0,r=14) \u2014 guard (data + 24) <= data_end first",
+      "kernel_ok": false,
+      "kernel_error": "Add or adjust a bounds check that proves offset + access_size stays within the object.",
+      "classification": "AGREE_REJECT"
+    },
+    {
+      "code": "M6",
+      "title": "Production XDP DDoS Filter",
+      "variant": "solution",
+      "bytecode_insns": 19,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "classification": "AGREE_PASS"
+    }
+  ],
+  "unique_findings": [
+    {
+      "classification": "CLASS_A_UNSOUND",
+      "generator": "signed_unsigned_cross",
+      "hits": 12,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": false,
+      "kernel_error": "invalid shift -1",
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nldxdw r3, [r6 + 14]\narsh r3, 9223372036854775807\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "0: R1=ctx() R10=fp0\n0: (61) r6 = *(u32 *)(r1 +0)          ; R1=ctx() R6=pkt(r=0)\n1: (61) r7 = *(u32 *)(r1 +4)          ; R1=ctx() R7=pkt_end()\n2: (bf) r3 = r6                       ; R3=pkt(r=0) R6=pkt(r=0)\n3: (07) r3 += 24                      ; R3=pkt(r=0,imm=24)\n4: (2d) if r3 > r7 goto pc+2          ; R3=pkt(r=24,imm=24) R7=pkt_end()\n5: (79) r3 = *(u64 *)(r6 +14)         ; R3=scalar() R6=pkt(r=24)\n6: (c7) r3 s>>= -1\ninvalid shift -1\nprocessed 7 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_states 0 mark_read 0"
+    },
+    {
+      "classification": "CLASS_A_UNSOUND",
+      "generator": "signed_unsigned_cross",
+      "hits": 7,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": false,
+      "kernel_error": "invalid shift 127",
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nldxdw r3, [r6 + 14]\narsh r3, 127\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "0: R1=ctx() R10=fp0\n0: (61) r6 = *(u32 *)(r1 +0)          ; R1=ctx() R6=pkt(r=0)\n1: (61) r7 = *(u32 *)(r1 +4)          ; R1=ctx() R7=pkt_end()\n2: (bf) r3 = r6                       ; R3=pkt(r=0) R6=pkt(r=0)\n3: (07) r3 += 24                      ; R3=pkt(r=0,imm=24)\n4: (2d) if r3 > r7 goto pc+2          ; R3=pkt(r=24,imm=24) R7=pkt_end()\n5: (79) r3 = *(u64 *)(r6 +14)         ; R3=scalar() R6=pkt(r=24)\n6: (c7) r3 s>>= 127\ninvalid shift 127\nprocessed 7 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_states 0 mark_read 0"
+    },
+    {
+      "classification": "CLASS_A_UNSOUND",
+      "generator": "signed_unsigned_cross",
+      "hits": 2,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": false,
+      "kernel_error": "Pass a value with one of the accepted pointer or scalar types for this call.",
+      "minimized_source": "stxw [r10 - 4], 0\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "R1 type=ctx expected=map_ptr\n\nVerification failed: Call Type Safety: Invalid call argument\n\nReason:\n  The first argument (R1) to bpf_map_lookup_elem does not satisfy the verifier contract: it has type\n  ctx, but this argument accepts map_ptr.\n\nAt:\n  insn 3\n       | ^-- error: invalid first argument (R1) for bpf_map_lookup_elem\n  Instruction context:\n      1 | (bf) r2 = r10\n      2 | (07) r2 += -4\n  >>> 3 | (85) call bpf_map_lookup_elem#1\n      4 | (b7) r0 = 1\n      5 | (95) exit\n\nCausal path:\n  no retained diagnostic events on this path\n\nSuggestion:\n  Pass a value with one of the accepted pointer or scalar types for this call.\n\nprocessed 4 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_states 0 mark_read 0"
+    },
+    {
+      "classification": "CLASS_B_IMPRECISION",
+      "generator": "reg_to_reg_branch",
+      "hits": 138,
+      "sim_ok": false,
+      "sim_error": "Insn #11 (line 12): R_map pointer arithmetic on 'map_value_or_null' \u2014 check != NULL before offsetting",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\nldxb r3, [r6 + 14]\nadd r0, r3\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "processed 16 insns (limit 1000000) max_states_per_insn 0 total_states 1 peak_states 1 mark_read 0"
+    },
+    {
+      "classification": "CLASS_B_IMPRECISION",
+      "generator": "stack_and_map_lifecycle",
+      "hits": 58,
+      "sim_ok": false,
+      "sim_error": "Insn #3 (line 4): invalid indirect read from stack R2 off=-4 size=4 (uninitialized key bytes)",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "minimized_source": "mov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\nexit",
+      "kernel_log_tail": "processed 5 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_states 0 mark_read 0"
+    },
+    {
+      "classification": "CLASS_B_IMPRECISION",
+      "generator": "stack_and_map_lifecycle",
+      "hits": 34,
+      "sim_ok": false,
+      "sim_error": "Insn #3 (line 4): invalid indirect read from stack R2 off=-8 size=4 (uninitialized key bytes)",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "minimized_source": "mov r1, 1\nmov r2, r10\nadd r2, -8\ncall bpf_map_lookup_elem\nexit",
+      "kernel_log_tail": "processed 5 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_states 0 mark_read 0"
+    },
+    {
+      "classification": "CLASS_B_IMPRECISION",
+      "generator": "alu32_subreg_trap",
+      "hits": 21,
+      "sim_ok": false,
+      "sim_error": "Insn #11 (line 12): R_map pointer arithmetic on 'map_value_or_null' \u2014 check != NULL before offsetting",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\nldxb r3, [r6 + 14]\nadd r0, r3\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "processed 16 insns (limit 1000000) max_states_per_insn 0 total_states 1 peak_states 1 mark_read 0"
+    },
+    {
+      "classification": "CLASS_B_IMPRECISION",
+      "generator": "pkt_ptr_math",
+      "hits": 18,
+      "sim_ok": false,
+      "sim_error": "Insn #5 (line 6): invalid access to packet, off=11 size=4, R2(id=1,off=0,r=14) \u2014 guard (data + 15) <= data_end first",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "minimized_source": "ldxw r2, [r1 + 0]\nldxw r4, [r1 + 4]\nmov r3, r2\nadd r3, 14\njge r3, r4, drop\nldxw r6, [r2 + 11]\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "processed 10 insns (limit 1000000) max_states_per_insn 0 total_states 1 peak_states 1 mark_read 0"
+    },
+    {
+      "classification": "CLASS_B_IMPRECISION",
+      "generator": "scalar_bounds_chain",
+      "hits": 11,
+      "sim_ok": false,
+      "sim_error": "Insn #11 (line 12): R_map pointer arithmetic on 'map_value_or_null' \u2014 check != NULL before offsetting",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\nldxb r3, [r6 + 5]\nadd r0, r3\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "processed 16 insns (limit 1000000) max_states_per_insn 0 total_states 1 peak_states 1 mark_read 0"
+    },
+    {
+      "classification": "CLASS_B_IMPRECISION",
+      "generator": "signed_unsigned_cross",
+      "hits": 7,
+      "sim_ok": false,
+      "sim_error": "Insn #12 (line 13): R_map pointer arithmetic on 'map_value_or_null' \u2014 check != NULL before offsetting",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\nldxdw r3, [r6 + 14]\nor r3, 9223372036854775807\nadd r0, r3\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "processed 17 insns (limit 1000000) max_states_per_insn 0 total_states 1 peak_states 1 mark_read 0"
+    },
+    {
+      "classification": "CLASS_B_IMPRECISION",
+      "generator": "scalar_bounds_chain",
+      "hits": 7,
+      "sim_ok": false,
+      "sim_error": "Insn #11 (line 12): R_map pointer arithmetic on 'map_value_or_null' \u2014 check != NULL before offsetting",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\nldxh r3, [r6 + 13]\nadd r0, r3\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "processed 16 insns (limit 1000000) max_states_per_insn 0 total_states 1 peak_states 1 mark_read 0"
+    },
+    {
+      "classification": "CLASS_B_IMPRECISION",
+      "generator": "signed_unsigned_cross",
+      "hits": 4,
+      "sim_ok": false,
+      "sim_error": "Insn #12 (line 13): R_map pointer arithmetic on 'map_value_or_null' \u2014 check != NULL before offsetting",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\nldxdw r3, [r6 + 14]\narsh r3, 63\nadd r0, r3\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "processed 17 insns (limit 1000000) max_states_per_insn 0 total_states 1 peak_states 1 mark_read 0"
+    },
+    {
+      "classification": "CLASS_B_IMPRECISION",
+      "generator": "alu32_subreg_trap",
+      "hits": 2,
+      "sim_ok": false,
+      "sim_error": "Insn #12 (line 13): R_map pointer arithmetic on 'map_value_or_null' \u2014 check != NULL before offsetting",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\nldxdw r3, [r6 + 14]\nrsh32 r3, 16\nadd r0, r3\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "processed 17 insns (limit 1000000) max_states_per_insn 0 total_states 1 peak_states 1 mark_read 0"
+    },
+    {
+      "classification": "CLASS_B_IMPRECISION",
+      "generator": "scalar_bounds_chain",
+      "hits": 1,
+      "sim_ok": false,
+      "sim_error": "Insn #11 (line 12): R_map pointer arithmetic on 'map_value_or_null' \u2014 check != NULL before offsetting",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\nldxb r3, [r6 + 18]\nadd r0, r3\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "processed 16 insns (limit 1000000) max_states_per_insn 0 total_states 1 peak_states 1 mark_read 0"
+    },
+    {
+      "classification": "CLASS_B_IMPRECISION",
+      "generator": "scalar_bounds_chain",
+      "hits": 1,
+      "sim_ok": false,
+      "sim_error": "Insn #11 (line 12): R_map pointer arithmetic on 'map_value_or_null' \u2014 check != NULL before offsetting",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\nldxw r3, [r6 + 17]\nadd r0, r3\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "processed 16 insns (limit 1000000) max_states_per_insn 0 total_states 1 peak_states 1 mark_read 0"
+    },
+    {
+      "classification": "CLASS_B_IMPRECISION",
+      "generator": "pkt_ptr_math",
+      "hits": 1,
+      "sim_ok": false,
+      "sim_error": "Insn #6 (line 7): invalid access to packet, off=14 size=2, R5(id=1,off=0,r=15) \u2014 guard (data + 16) <= data_end first",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "minimized_source": "ldxw r2, [r1 + 0]\nldxw r4, [r1 + 4]\nmov r3, r2\nadd r3, 15\njle r4, r3, drop\nmov r5, r2\nldxh r6, [r5 + 14]\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "processed 11 insns (limit 1000000) max_states_per_insn 0 total_states 1 peak_states 1 mark_read 0"
+    },
+    {
+      "classification": "CLASS_B_IMPRECISION",
+      "generator": "signed_unsigned_cross",
+      "hits": 1,
+      "sim_ok": false,
+      "sim_error": "Insn #12 (line 13): R_map pointer arithmetic on 'map_value_or_null' \u2014 check != NULL before offsetting",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\nldxdw r3, [r6 + 14]\nor r3, 9223372036854775807\nadd r0, r3\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "processed 17 insns (limit 1000000) max_states_per_insn 0 total_states 1 peak_states 1 mark_read 0"
+    },
+    {
+      "classification": "CLASS_C_STATE_DRIFT",
+      "generator": "scalar_bounds_chain",
+      "hits": 9,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "drifts": [
+        {
+          "reg": "R3",
+          "field": "umax",
+          "sim": "16",
+          "kernel": "4294967295"
+        }
+      ],
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxw r3, [r6 + 18]\nxor r3, 31\nrsh r3, 31\nlsh r3, 4\njle r3, 32, drop\njge r3, 63, drop\nadd r0, r3\nldxb r4, [r0 + 0]\nmov r0, XDP_PASS\nexit\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "11: (15) if r0 == 0x0 goto pc+10      ; R0=map_value(ks=4,vs=64)\n12: (61) r3 = *(u32 *)(r6 +18)        ; R3=scalar(smin=0,smax=umax=0xffffffff,var_off=(0x0; 0xffffffff)) R6=pkt(r=24)\n13: (a7) r3 ^= 31                     ; R3=scalar(smin=0,smax=umax=0xffffffff,var_off=(0x0; 0xffffffff))\n14: (77) r3 >>= 31                    ; R3=scalar(smin=smin32=0,smax=umax=smax32=umax32=1,var_off=(0x0; 0x1))\n15: (67) r3 <<= 4                     ; R3=scalar(smin=smin32=0,smax=umax=smax32=umax32=16,var_off=(0x0; 0x10))\n16: (b5) if r3 <= 0x20 goto pc+5\nmark_precise: frame0: last_idx 16 first_idx 11 subseq_idx -1 \nmark_precise: frame0: regs=r3 stack= before 15: (67) r3 <<= 4\nmark_precise: frame0: regs=r3 stack= before 14: (77) r3 >>= 31\nmark_precise: frame0: regs=r3 stack= before 13: (a7) r3 ^= 31\nmark_precise: frame0: regs=r3 stack= before 12: (61) r3 = *(u32 *)(r6 +18)\n16: R3=scalar(smin=smin32=0,smax=umax=smax32=umax32=16,var_off=(0x0; 0x10))\n22: (b7) r0 = 1                       ; R0=1\n23: (95) exit\n\nfrom 4 to 22: R10=fp0\n22: R10=fp0\n22: (b7) r0 = 1                       ; R0=1\n23: (95) exit\nprocessed 20 insns (limit 1000000) max_states_per_insn 0 total_states 2 peak_states 2 mark_read 0"
+    },
+    {
+      "classification": "CLASS_C_STATE_DRIFT",
+      "generator": "signed_unsigned_cross",
+      "hits": 4,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "drifts": [
+        {
+          "reg": "R3",
+          "field": "umin",
+          "sim": "1",
+          "kernel": "9223372036854775809"
+        }
+      ],
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxdw r3, [r6 + 14]\nor r3, 1\njsge r3, -1, drop\njslt r3, 31, drop\nadd r0, r3\nldxb r4, [r0 + 0]\nmov r0, XDP_PASS\nexit\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "14: (75) if r3 s>= 0xffffffff goto pc+5       ; R3=scalar(smin=0x8000000000000001,smax=-2,umin=0x8000000000000001,umax=0xfffffffffffffffe,umin32=1,var_off=(0x8000000000000001; 0x7ffffffffffffffe))\n15: (c5) if r3 s< 0x1f goto pc+4\nmark_precise: frame0: last_idx 15 first_idx 11 subseq_idx -1 \nmark_precise: frame0: regs=r3 stack= before 14: (75) if r3 s>= 0xffffffff goto pc+5\nmark_precise: frame0: regs=r3 stack= before 13: (47) r3 |= 1\nmark_precise: frame0: regs=r3 stack= before 12: (79) r3 = *(u64 *)(r6 +14)\n15: R3=scalar(smin=0x8000000000000001,smax=-2,umin=0x8000000000000001,umax=0xfffffffffffffffe,umin32=1,var_off=(0x8000000000000001; 0x7ffffffffffffffe))\n20: (b7) r0 = 1                       ; R0=1\n21: (95) exit\n\nfrom 14 to 20: R10=fp0\n20: R10=fp0\n20: (b7) r0 = 1                       ; R0=1\n21: (95) exit\n\nfrom 4 to 20: R10=fp0\n20: R10=fp0\n20: (b7) r0 = 1                       ; R0=1\n21: (95) exit\nprocessed 21 insns (limit 1000000) max_states_per_insn 0 total_states 2 peak_states 2 mark_read 0"
+    },
+    {
+      "classification": "CLASS_C_STATE_DRIFT",
+      "generator": "signed_unsigned_cross",
+      "hits": 3,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "drifts": [
+        {
+          "reg": "R3",
+          "field": "umax",
+          "sim": "32",
+          "kernel": "9223372036854775807"
+        }
+      ],
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxdw r3, [r6 + 14]\nxor r3, 9223372036854775807\njslt r3, 16, drop\njsgt r3, 32, drop\nadd r0, r3\nldxb r4, [r0 + 0]\nmov r0, XDP_PASS\nexit\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "16: (0f) r0 += r3\nmark_precise: frame0: last_idx 16 first_idx 11 subseq_idx -1 \nmark_precise: frame0: regs=r3 stack= before 15: (65) if r3 s> 0x20 goto pc+4\nmark_precise: frame0: regs=r3 stack= before 14: (c5) if r3 s< 0x10 goto pc+5\nmark_precise: frame0: regs=r3 stack= before 13: (a7) r3 ^= -1\nmark_precise: frame0: regs=r3 stack= before 12: (79) r3 = *(u64 *)(r6 +14)\n17: R0=map_value(ks=4,vs=64,smin=umin=smin32=umin32=16,smax=umax=smax32=umax32=32,var_off=(0x0; 0x3f)) R3=scalar(smin=umin=smin32=umin32=16,smax=umax=smax32=umax32=32,var_off=(0x0; 0x3f))\n17: (71) r4 = *(u8 *)(r0 +0)          ; R0=map_value(ks=4,vs=64,smin=umin=smin32=umin32=16,smax=umax=smax32=umax32=32,var_off=(0x0; 0x3f)) R4=scalar(smin=smin32=0,smax=umax=smax32=umax32=255,var_off=(0x0; 0xff))\n18: (b7) r0 = 2                       ; R0=2\n19: (95) exit\n\nfrom 15 to 20: R10=fp0\n20: R10=fp0\n20: (b7) r0 = 1                       ; R0=1\n21: (95) exit\n\nfrom 14 to 20: safe\n\nfrom 4 to 20: safe\nprocessed 23 insns (limit 1000000) max_states_per_insn 0 total_states 2 peak_states 2 mark_read 0"
+    },
+    {
+      "classification": "CLASS_C_STATE_DRIFT",
+      "generator": "scalar_bounds_chain",
+      "hits": 2,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "drifts": [
+        {
+          "reg": "R3",
+          "field": "umax",
+          "sim": "7",
+          "kernel": "8589934591"
+        },
+        {
+          "reg": "R3",
+          "field": "smin",
+          "sim": "1",
+          "kernel": "0"
+        }
+      ],
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxw r3, [r6 + 20]\nadd r3, 2\nxor r3, 15\nand r3, 7\njlt r3, 1, drop\nadd r0, r3\nldxb r4, [r0 + 0]\nmov r0, XDP_PASS\nexit\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "16: (a5) if r3 < 0x1 goto pc+4        ; R3=scalar(smin=umin=smin32=umin32=1,smax=umax=smax32=umax32=7,var_off=(0x0; 0x7))\n17: (0f) r0 += r3\nmark_precise: frame0: last_idx 17 first_idx 11 subseq_idx -1 \nmark_precise: frame0: regs=r3 stack= before 16: (a5) if r3 < 0x1 goto pc+4\nmark_precise: frame0: regs=r3 stack= before 15: (57) r3 &= 7\nmark_precise: frame0: regs=r3 stack= before 14: (a7) r3 ^= 15\nmark_precise: frame0: regs=r3 stack= before 13: (07) r3 += 2\nmark_precise: frame0: regs=r3 stack= before 12: (61) r3 = *(u32 *)(r6 +20)\n18: R0=map_value(ks=4,vs=64,smin=umin=smin32=umin32=1,smax=umax=smax32=umax32=7,var_off=(0x0; 0x7)) R3=scalar(smin=umin=smin32=umin32=1,smax=umax=smax32=umax32=7,var_off=(0x0; 0x7))\n18: (71) r4 = *(u8 *)(r0 +0)          ; R0=map_value(ks=4,vs=64,smin=umin=smin32=umin32=1,smax=umax=smax32=umax32=7,var_off=(0x0; 0x7)) R4=scalar(smin=smin32=0,smax=umax=smax32=umax32=255,var_off=(0x0; 0xff))\n19: (b7) r0 = 2                       ; R0=2\n20: (95) exit\n\nfrom 16 to 21: R10=fp0\n21: R10=fp0\n21: (b7) r0 = 1                       ; R0=1\n22: (95) exit\n\nfrom 4 to 21: safe\nprocessed 23 insns (limit 1000000) max_states_per_insn 0 total_states 2 peak_states 2 mark_read 0"
+    },
+    {
+      "classification": "CLASS_C_STATE_DRIFT",
+      "generator": "scalar_bounds_chain",
+      "hits": 2,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "drifts": [
+        {
+          "reg": "R3",
+          "field": "smin",
+          "sim": "0",
+          "kernel": "-1"
+        },
+        {
+          "reg": "R3",
+          "field": "smax",
+          "sim": "14",
+          "kernel": "281474976710654"
+        }
+      ],
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxdw r3, [r6 + 2]\nrsh r3, 16\nsub r3, 1\njge r3, 15, drop\njle r3, 32, drop\nadd r0, r3\nldxb r4, [r0 + 0]\nmov r0, XDP_PASS\nexit\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "13: (77) r3 >>= 16                    ; R3=scalar(smin=0,smax=umax=0xffffffffffff,var_off=(0x0; 0xffffffffffff))\n14: (17) r3 -= 1                      ; R3=scalar(smin=-1,smax=0xfffffffffffe)\n15: (35) if r3 >= 0xf goto pc+5       ; R3=scalar(smin=smin32=0,smax=umax=smax32=umax32=14,var_off=(0x0; 0xf))\n16: (b5) if r3 <= 0x20 goto pc+4\nmark_precise: frame0: last_idx 16 first_idx 11 subseq_idx -1 \nmark_precise: frame0: regs=r3 stack= before 15: (35) if r3 >= 0xf goto pc+5\nmark_precise: frame0: regs=r3 stack= before 14: (17) r3 -= 1\nmark_precise: frame0: regs=r3 stack= before 13: (77) r3 >>= 16\nmark_precise: frame0: regs=r3 stack= before 12: (79) r3 = *(u64 *)(r6 +2)\n16: R3=scalar(smin=smin32=0,smax=umax=smax32=umax32=14,var_off=(0x0; 0xf))\n21: (b7) r0 = 1                       ; R0=1\n22: (95) exit\n\nfrom 15 to 21: R10=fp0\n21: R10=fp0\n21: (b7) r0 = 1                       ; R0=1\n22: (95) exit\n\nfrom 4 to 21: safe\nprocessed 21 insns (limit 1000000) max_states_per_insn 0 total_states 2 peak_states 2 mark_read 0"
+    },
+    {
+      "classification": "CLASS_C_STATE_DRIFT",
+      "generator": "signed_unsigned_cross",
+      "hits": 1,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "drifts": [
+        {
+          "reg": "R3",
+          "field": "smin",
+          "sim": "0",
+          "kernel": "18446744069414584320"
+        },
+        {
+          "reg": "R3",
+          "field": "smax",
+          "sim": "0",
+          "kernel": "4294967295"
+        }
+      ],
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxdw r3, [r6 + 14]\narsh r3, 31\njge r3, 1, drop\njgt r3, 32, drop\nadd r0, r3\nldxb r4, [r0 + 0]\nmov r0, XDP_PASS\nexit\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "mark_precise: frame0: regs=r3 stack= before 12: (79) r3 = *(u64 *)(r6 +14)\n15: R3=0\n16: (0f) r0 += r3\nmark_precise: frame0: last_idx 16 first_idx 11 subseq_idx -1 \nmark_precise: frame0: regs=r3 stack= before 15: (25) if r3 > 0x20 goto pc+4\nmark_precise: frame0: regs=r3 stack= before 14: (35) if r3 >= 0x1 goto pc+5\nmark_precise: frame0: regs=r3 stack= before 13: (c7) r3 s>>= 31\nmark_precise: frame0: regs=r3 stack= before 12: (79) r3 = *(u64 *)(r6 +14)\n17: R0=map_value(ks=4,vs=64) R3=0\n17: (71) r4 = *(u8 *)(r0 +0)          ; R0=map_value(ks=4,vs=64) R4=scalar(smin=smin32=0,smax=umax=smax32=umax32=255,var_off=(0x0; 0xff))\n18: (b7) r0 = 2                       ; R0=2\n19: (95) exit\n\nfrom 14 to 20: R10=fp0\n20: R10=fp0\n20: (b7) r0 = 1                       ; R0=1\n21: (95) exit\n\nfrom 4 to 20: safe\nprocessed 22 insns (limit 1000000) max_states_per_insn 0 total_states 2 peak_states 2 mark_read 0"
+    },
+    {
+      "classification": "CLASS_C_STATE_DRIFT",
+      "generator": "signed_unsigned_cross",
+      "hits": 1,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "drifts": [
+        {
+          "reg": "R3",
+          "field": "umin",
+          "sim": "31",
+          "kernel": "9223372036854775935"
+        },
+        {
+          "reg": "R3",
+          "field": "smin",
+          "sim": "31",
+          "kernel": "9223372036854775935"
+        },
+        {
+          "reg": "R3",
+          "field": "smax",
+          "sim": "31",
+          "kernel": "-1"
+        }
+      ],
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxdw r3, [r6 + 14]\nor r3, 127\njsgt r3, 31, drop\njslt r3, 0, drop\nadd r0, r3\nldxb r4, [r0 + 0]\nmov r0, XDP_PASS\nexit\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "14: (65) if r3 s> 0x1f goto pc+5      ; R3=scalar(smin=0x800000000000007f,smax=-1,umin=0x800000000000007f,umin32=127,var_off=(0x800000000000007f; 0x7fffffffffffff80))\n15: (c5) if r3 s< 0x0 goto pc+4\nmark_precise: frame0: last_idx 15 first_idx 11 subseq_idx -1 \nmark_precise: frame0: regs=r3 stack= before 14: (65) if r3 s> 0x1f goto pc+5\nmark_precise: frame0: regs=r3 stack= before 13: (47) r3 |= 127\nmark_precise: frame0: regs=r3 stack= before 12: (79) r3 = *(u64 *)(r6 +14)\n15: R3=scalar(smin=0x800000000000007f,smax=-1,umin=0x800000000000007f,umin32=127,var_off=(0x800000000000007f; 0x7fffffffffffff80))\n20: (b7) r0 = 1                       ; R0=1\n21: (95) exit\n\nfrom 14 to 20: R10=fp0\n20: R10=fp0\n20: (b7) r0 = 1                       ; R0=1\n21: (95) exit\n\nfrom 4 to 20: R10=fp0\n20: R10=fp0\n20: (b7) r0 = 1                       ; R0=1\n21: (95) exit\nprocessed 21 insns (limit 1000000) max_states_per_insn 0 total_states 2 peak_states 2 mark_read 0"
+    },
+    {
+      "classification": "CLASS_C_STATE_DRIFT",
+      "generator": "signed_unsigned_cross",
+      "hits": 1,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "drifts": [
+        {
+          "reg": "R3",
+          "field": "umin",
+          "sim": "0",
+          "kernel": "9223372036854775808"
+        },
+        {
+          "reg": "R3",
+          "field": "umax",
+          "sim": "-2",
+          "kernel": "18446744073709551614"
+        }
+      ],
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxdw r3, [r6 + 14]\nxor r3, 31\njsge r3, -1, drop\njgt r3, 0, drop\nadd r0, r3\nldxb r4, [r0 + 0]\nmov r0, XDP_PASS\nexit\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "14: (75) if r3 s>= 0xffffffff goto pc+5       ; R3=scalar(smax=-2,umin=0x8000000000000000,umax=0xfffffffffffffffe,var_off=(0x8000000000000000; 0x7fffffffffffffff))\n15: (25) if r3 > 0x0 goto pc+4\nmark_precise: frame0: last_idx 15 first_idx 11 subseq_idx -1 \nmark_precise: frame0: regs=r3 stack= before 14: (75) if r3 s>= 0xffffffff goto pc+5\nmark_precise: frame0: regs=r3 stack= before 13: (a7) r3 ^= 31\nmark_precise: frame0: regs=r3 stack= before 12: (79) r3 = *(u64 *)(r6 +14)\n15: R3=scalar(smax=-2,umin=0x8000000000000000,umax=0xfffffffffffffffe,var_off=(0x8000000000000000; 0x7fffffffffffffff))\n20: (b7) r0 = 1                       ; R0=1\n21: (95) exit\n\nfrom 14 to 20: R10=fp0\n20: R10=fp0\n20: (b7) r0 = 1                       ; R0=1\n21: (95) exit\n\nfrom 4 to 20: R10=fp0\n20: R10=fp0\n20: (b7) r0 = 1                       ; R0=1\n21: (95) exit\nprocessed 21 insns (limit 1000000) max_states_per_insn 0 total_states 2 peak_states 2 mark_read 0"
+    },
+    {
+      "classification": "CLASS_C_STATE_DRIFT",
+      "generator": "scalar_bounds_chain",
+      "hits": 1,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "drifts": [
+        {
+          "reg": "R3",
+          "field": "smax",
+          "sim": "7",
+          "kernel": "9223372036854771712"
+        }
+      ],
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxdw r3, [r6 + 15]\nor r3, 15\nxor r3, 63\nlsh r3, 8\njgt r3, 7, drop\njne r3, 7, drop\nadd r0, r3\nldxb r4, [r0 + 0]\nmov r0, XDP_PASS\nexit\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "15: (67) r3 <<= 8                     ; R3=scalar(smax=0x7ffffffffffff000,smax32=0x7ffff000,var_off=(0x0; 0xfffffffffffff000))\n16: (25) if r3 > 0x7 goto pc+5        ; R3=0\n17: (55) if r3 != 0x7 goto pc+4\nmark_precise: frame0: last_idx 17 first_idx 11 subseq_idx -1 \nmark_precise: frame0: regs=r3 stack= before 16: (25) if r3 > 0x7 goto pc+5\nmark_precise: frame0: regs=r3 stack= before 15: (67) r3 <<= 8\nmark_precise: frame0: regs=r3 stack= before 14: (a7) r3 ^= 63\nmark_precise: frame0: regs=r3 stack= before 13: (47) r3 |= 15\nmark_precise: frame0: regs=r3 stack= before 12: (79) r3 = *(u64 *)(r6 +15)\n17: R3=0\n22: (b7) r0 = 1                       ; R0=1\n23: (95) exit\n\nfrom 16 to 22: R10=fp0\n22: R10=fp0\n22: (b7) r0 = 1                       ; R0=1\n23: (95) exit\n\nfrom 4 to 22: safe\nprocessed 22 insns (limit 1000000) max_states_per_insn 0 total_states 2 peak_states 2 mark_read 0"
+    },
+    {
+      "classification": "CLASS_C_STATE_DRIFT",
+      "generator": "scalar_bounds_chain",
+      "hits": 1,
+      "sim_ok": true,
+      "sim_error": "",
+      "kernel_ok": true,
+      "kernel_error": "",
+      "drifts": [
+        {
+          "reg": "R3",
+          "field": "umin",
+          "sim": "0",
+          "kernel": "34359738368"
+        },
+        {
+          "reg": "R3",
+          "field": "umax",
+          "sim": "0",
+          "kernel": "140769700610048"
+        }
+      ],
+      "minimized_source": "ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxh r3, [r6 + 12]\nxor r3, 65535\nadd r3, 16\nlsh r3, 31\njsgt r3, 31, drop\njsgt r3, 0, drop\nadd r0, r3\nldxb r4, [r0 + 0]\nmov r0, XDP_PASS\nexit\ndrop:\nmov r0, XDP_DROP\nexit",
+      "kernel_log_tail": "11: (15) if r0 == 0x0 goto pc+10      ; R0=map_value(ks=4,vs=64)\n12: (69) r3 = *(u16 *)(r6 +12)        ; R3=scalar(smin=smin32=0,smax=umax=smax32=umax32=0xffff,var_off=(0x0; 0xffff)) R6=pkt(r=24)\n13: (a7) r3 ^= 65535                  ; R3=scalar(smin=smin32=0,smax=umax=smax32=umax32=0xffff,var_off=(0x0; 0xffff))\n14: (07) r3 += 16                     ; R3=scalar(smin=umin=smin32=umin32=16,smax=umax=smax32=umax32=0x1000f,var_off=(0x0; 0x1ffff))\n15: (67) r3 <<= 31                    ; R3=scalar(smin=umin=0x800000000,smax=umax=0x800780000000,smax32=0,var_off=(0x0; 0xffff80000000))\n16: (65) if r3 s> 0x1f goto pc+5\nmark_precise: frame0: last_idx 16 first_idx 11 subseq_idx -1 \nmark_precise: frame0: regs=r3 stack= before 15: (67) r3 <<= 31\nmark_precise: frame0: regs=r3 stack= before 14: (07) r3 += 16\nmark_precise: frame0: regs=r3 stack= before 13: (a7) r3 ^= 65535\nmark_precise: frame0: regs=r3 stack= before 12: (69) r3 = *(u16 *)(r6 +12)\n16: R3=scalar(smin=umin=0x800000000,smax=umax=0x800780000000,smax32=0,var_off=(0x0; 0xffff80000000))\n22: (b7) r0 = 1                       ; R0=1\n23: (95) exit\n\nfrom 4 to 22: R10=fp0\n22: R10=fp0\n22: (b7) r0 = 1                       ; R0=1\n23: (95) exit\nprocessed 20 insns (limit 1000000) max_states_per_insn 0 total_states 2 peak_states 2 mark_read 0"
+    }
+  ]
+}

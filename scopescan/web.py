@@ -139,6 +139,11 @@ class ScopeScanWSGIApp:
             self._writeup_tls_bytes, self._writeup_tls_http_csp = self._load_static_html(writeup_tls_path)
         else:
             self._writeup_tls_bytes, self._writeup_tls_http_csp = b"", self._http_csp
+        research_path = assets_dir / "research.html"
+        if research_path.is_file():
+            self._research_bytes, self._research_http_csp = self._load_static_html(research_path)
+        else:
+            self._research_bytes, self._research_http_csp = b"", self._http_csp
         self._outbound_sem = threading.BoundedSemaphore(_MAX_CONCURRENT_OUTBOUND_SCANS)
         self._singleflight = Singleflight()
 
@@ -485,6 +490,28 @@ class ScopeScanWSGIApp:
                 req_id=req_id,
             )
 
+        if path == "/research" and self._research_bytes:
+            return self._respond(
+                start_response,
+                "301 Moved Permanently",
+                "text/plain; charset=utf-8",
+                b"Redirecting to /research/",
+                extra_headers=[("Location", "/research/")],
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path in {"/research/", "/research/index.html"} and self._research_bytes:
+            return self._respond(
+                start_response,
+                "200 OK",
+                "text/html; charset=utf-8",
+                self._research_bytes,
+                csp_override=self._research_http_csp,
+                head_only=head_only,
+                req_id=req_id,
+            )
+
         if path in {"/favicon.svg", "/favicon.ico"} and self._favicon_bytes:
             return self._respond(
                 start_response,
@@ -552,6 +579,7 @@ class ScopeScanWSGIApp:
                 "Allow: /labs/kaslr/\n"
                 "Allow: /labs/ebpf/\n"
                 "Allow: /writeups/\n"
+                "Allow: /research/\n"
                 "Disallow: /r/\n"
                 "Disallow: /diff/\n"
             ).encode()
@@ -580,7 +608,7 @@ class ScopeScanWSGIApp:
                 "- Per-target cooldown and hourly live-scan caps\n"
                 "- Automatic exclusion of .gov/.mil/reserved namespaces and opt-out domains\n"
                 "- Active config probes strictly gated by cryptographic domain ownership proof\n\n"
-                f"Opt-Out / Abuse Contact: mailto:security@{host_part}\n"
+                "Opt-Out / Abuse Contact: mailto:funcybot@gmail.com\n"
                 "Include the domain(s) or CIDR to exclude and we will permanently add them to optout.txt.\n"
             ).encode()
             return self._respond(
@@ -598,7 +626,7 @@ class ScopeScanWSGIApp:
             host_part = base.split("://", 1)[-1].split("/", 1)[0] or "low-level-labs.org"
             expires = (datetime.now(UTC) + timedelta(days=365)).strftime("%Y-%m-%dT%H:%M:%SZ")
             sec_txt = (
-                f"Contact: mailto:security@{host_part}\n"
+                "Contact: mailto:funcybot@gmail.com\n"
                 f"Canonical: {base}/.well-known/security.txt\n"
                 "Preferred-Languages: en\n"
                 f"Expires: {expires}\n"

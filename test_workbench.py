@@ -1875,9 +1875,17 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             "renderScanPipeline",
             'id="contactModal"',
             "open-contact-modal",
-            "security@low-level-labs.org",
+            "funcybot@gmail.com",
         ):
             self.assertIn(needle, html)
+
+        st_abuse, _, raw_abuse = _wsgi_call(self.app, "GET", "/abuse")
+        self.assertEqual(st_abuse, 200)
+        self.assertIn(b"mailto:funcybot@gmail.com", raw_abuse)
+
+        st_sectxt, _, raw_sectxt = _wsgi_call(self.app, "GET", "/.well-known/security.txt")
+        self.assertEqual(st_sectxt, 200)
+        self.assertIn(b"mailto:funcybot@gmail.com", raw_sectxt)
 
     def test_robots_no_contradiction_ip_blocklist_curated_stats_and_pruning(self) -> None:
         # 1) P0 #1: robots.txt warning MUST NOT be contradicted by a pass message claiming no leaks
@@ -3322,6 +3330,149 @@ console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.
         min_dangling = fz.minimize_program(dangling_prog, "CLASS_A_UNSOUND", _mock_dangling)
         self.assertIn("mov r0, XDP_DROP", min_dangling)
         self.assertTrue(fz.assemble_to_bpf_bytes(min_dangling))
+
+    def test_ebpf_linux_739_verifier_fixes_and_research_page(self) -> None:
+        from research import ebpf_diff_fuzzer as fz
+
+        # 1) Chained Linux 6.x/7.x scalar bound parser + constant R3=0
+        chained_log = (
+            "16: R3=scalar(smin=umin=smin32=umin32=16,smax=umax=smax32=umax32=32,var_off=(0x0; 0x3f))\n"
+            "17: R4=0\n"
+            "18: R5=-2\n"
+        )
+        kb = fz.parse_kernel_scalar_bounds(chained_log)
+        self.assertEqual(kb[3]["smin"], "16")
+        self.assertEqual(kb[3]["umin"], "16")
+        self.assertEqual(kb[3]["smax"], "32")
+        self.assertEqual(kb[3]["umax"], "32")
+        self.assertEqual(kb[4]["umin"], "0")
+        self.assertEqual(kb[4]["smax"], "0")
+        self.assertEqual(kb[5]["smin"], "-2")
+        self.assertEqual(kb[5]["umin"], str(0xFFFFFFFFFFFFFFFE))
+
+        # 2) Delta-minimizer with expected_sig refuses to slip into a different error bucket
+        slip_prog = "\n".join(
+            [
+                "mov r4, 1",
+                "mov r5, 2",
+                "mov r6, 3",
+                "arsh r4, 127",
+                "mov r0, XDP_PASS",
+                "exit",
+            ]
+        )
+        orig_sig = (
+            fz.canonical_error_bucket(""),
+            fz.canonical_error_bucket("invalid shift 127"),
+        )
+
+        def _mock_slip(cand: str) -> tuple[str, dict[str, object], dict[str, object]]:
+            if "arsh r4, 127" in cand:
+                return "CLASS_A_UNSOUND", {"ok": True, "error": ""}, {"ok": False, "error": "invalid shift 127"}
+            return "CLASS_A_UNSOUND", {"ok": True, "error": ""}, {"ok": False, "error": "different error"}
+
+        min_slip = fz.minimize_program(slip_prog, "CLASS_A_UNSOUND", _mock_slip, expected_sig=orig_sig)
+        self.assertIn("arsh r4, 127", min_slip)
+        self.assertNotIn("mov r5, 2", min_slip)
+
+        # 3) Node.js regression assertions for all 4 real Linux 7.3.9 verifier bug fixes
+        if not shutil.which("node"):
+            self.skipTest("node not installed")
+        js = r"""
+const eng = require('./assets/ebpf-engine.js');
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+
+// A1: Invalid shift immediates rejected
+for (const badShift of [
+  'mov r3, 1\narsh r3, 127\nexit',
+  'mov r3, 1\narsh r3, -1\nexit',
+  'mov r3, 1\narsh r3, 9223372036854775807\nexit',
+  'mov r3, 1\nlsh32 r3, 32\nexit',
+  'mov r3, 1\nrsh32 r3, 32\nexit',
+]) {
+  const r = eng.verifyProgram(badShift);
+  assert(!r.ok && /invalid shift/i.test(r.error), 'Expected invalid shift reject for: ' + badShift + ' got: ' + JSON.stringify(r));
+}
+
+// A2: R1=ctx rejected on bpf_map_lookup_elem
+const badR1 = eng.verifyProgram('stxw [r10 - 4], 0\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\nmov r0, XDP_DROP\nexit');
+assert(!badR1.ok && /expected=map_ptr/.test(badR1.error), 'Expected map_ptr reject, got: ' + JSON.stringify(badR1));
+
+// B1: Strict jge / jle packet bounds off-by-one fixed
+const pktJge = eng.verifyProgram(
+  'ldxw r2, [r1 + 0]\nldxw r4, [r1 + 4]\nmov r3, r2\nadd r3, 14\njge r3, r4, drop\nldxw r6, [r2 + 11]\ndrop:\nmov r0, XDP_DROP\nexit'
+);
+assert(pktJge.ok, 'Expected jge pkt off-by-one ACCEPT, got: ' + pktJge.error);
+
+const pktJle = eng.verifyProgram(
+  'ldxw r2, [r1 + 0]\nldxw r4, [r1 + 4]\nmov r3, r2\nadd r3, 15\njle r4, r3, drop\nmov r5, r2\nldxh r6, [r5 + 14]\ndrop:\nmov r0, XDP_DROP\nexit'
+);
+assert(pktJle.ok, 'Expected swapped jle pkt off-by-one ACCEPT, got: ' + pktJle.error);
+
+// C1: Negative-domain syncScalarBounds & dead-branch pruning (#24, #25, #26)
+const w24 = eng.verifyProgram(
+  'ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxdw r3, [r6 + 14]\nor r3, 127\njsgt r3, 31, drop\njslt r3, 0, drop\nadd r0, r3\nldxb r4, [r0 + 0]\nmov r0, XDP_PASS\nexit\ndrop:\nmov r0, XDP_DROP\nexit'
+);
+const w25 = eng.verifyProgram(
+  'ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxdw r3, [r6 + 14]\nxor r3, 31\njsge r3, -1, drop\njgt r3, 0, drop\nadd r0, r3\nldxb r4, [r0 + 0]\nmov r0, XDP_PASS\nexit\ndrop:\nmov r0, XDP_DROP\nexit'
+);
+const w26 = eng.verifyProgram(
+  'ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxdw r3, [r6 + 15]\nor r3, 15\nxor r3, 63\nlsh r3, 8\njgt r3, 7, drop\njne r3, 7, drop\nadd r0, r3\nldxb r4, [r0 + 0]\nmov r0, XDP_PASS\nexit\ndrop:\nmov r0, XDP_DROP\nexit'
+);
+for (const [name, res] of [['w24', w24], ['w25', w25], ['w26', w26]]) {
+  assert(res.ok, name + ' unexpectedly failed: ' + res.error);
+  const bad = res.steps.find(s => s.regsAfter.some(r => r.type === 'SCALAR_VALUE' && r.umax && r.umax.startsWith('-')));
+  assert(!bad, name + ' produced bogus negative umax: ' + JSON.stringify(bad));
+  assert(res.steps.some(s => /unreachable|always taken/.test(s.note)), name + ' did not prune dead branch');
+}
+
+// All 6 built-in missions remain accurate
+for (const m of eng.EBPF_MISSIONS) {
+  assert(!eng.verifyProgram(m.starterCode, { mapSize: m.mapSize }).ok, m.code + ' starter passed');
+  assert(eng.verifyProgram(m.solutionCode, { mapSize: m.mapSize }).ok, m.code + ' solution failed');
+}
+console.log('EBPF_LINUX_739_FIXES_OK');
+"""
+        proc = subprocess.run(
+            ["node", "-e", js],
+            cwd=str(REPO_DIR),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}\nstdout={proc.stdout}")
+        self.assertIn("EBPF_LINUX_739_FIXES_OK", proc.stdout)
+
+        # 4) Zero-JS /research/ route + strict CSP + Break My Simulator hashes decode cleanly
+        st_redir, hdrs_redir, _ = _wsgi_call(self.app, "GET", "/research")
+        self.assertEqual(st_redir, 301)
+        self.assertEqual(hdrs_redir.get("location"), "/research/")
+
+        st_res, hdrs_res, raw_res = _wsgi_call(self.app, "GET", "/research/")
+        self.assertEqual(st_res, 200)
+        csp_r = hdrs_res.get("content-security-policy", "")
+        self.assertIn("script-src 'none'", csp_r)
+        self.assertIn("style-src 'sha256-", csp_r)
+        self.assertNotIn("'unsafe-inline'", csp_r)
+        r_html = raw_res.decode("utf-8")
+        self.assertIsNone(re.search(r"[\u0400-\u04FF]", r_html))
+        self.assertNotRegex(r_html, r"(?i)<script\b")
+        self.assertIn("Break My Simulator", r_html)
+        self.assertIn("7.3.9-300.fc45.x86_64", r_html)
+        self.assertIn("funcybot@gmail.com", r_html)
+        self.assertIn("EBPF-001", r_html)
+        self.assertIn("EBPF-006", r_html)
+
+        hashes = re.findall(r'href="/labs/ebpf/(#code=[A-Za-z0-9_-]+)"', r_html)
+        self.assertEqual(len(hashes), 6)
+        import base64 as _b64
+
+        for h in hashes:
+            b64 = h.split("=", 1)[1]
+            b64 += "=" * ((4 - len(b64) % 4) % 4)
+            decoded = _b64.urlsafe_b64decode(b64).decode("utf-8")
+            self.assertTrue(fz.assemble_to_bpf_bytes(decoded), f"Failed to assemble witness for {h[:20]}")
 
 
 if __name__ == "__main__":

@@ -1747,6 +1747,7 @@
         <a class="suite-link" href="/labs/aslr/">ASLR Lab</a>
         <a class="suite-link" href="/labs/kaslr/">KASLR Lab</a>
         <a class="suite-link" id="suiteEbpf" href="/labs/ebpf/">eBPF &amp; XDP Lab</a>
+        <a class="suite-link" href="/research/">Research</a>
         <a class="suite-link" href="/writeups/tls-serverhello/">Writeup</a>
       </div>
       <button type="button" class="suite-author-btn" data-action="open-contact-modal" title="Contact &amp; Author Profile">by <strong>the 0utspoken</strong></button>
@@ -1783,6 +1784,7 @@
         <div class="nav-utils">
           <button class="btn sm" id="navCicdBtn" data-action="open-cicd-modal">CI/CD</button>
           <button class="btn sm" data-action="open-arch-modal">Architecture</button>
+          <a class="btn sm" href="/research/">Research</a>
           <a class="btn sm" href="/writeups/tls-serverhello/">Writeup</a>
           <button class="btn sm" data-action="print-pdf">PDF</button>
         </div>
@@ -1797,7 +1799,8 @@
           <div class="about-sub">Protocol analysis, Linux kernel/eBPF internals, and defensive tooling. Open to Senior Security / Systems roles &amp; focused consulting.</div>
         </div>
         <div class="about-actions">
-          <a class="btn sm primary" href="mailto:security@low-level-labs.org">security@low-level-labs.org</a>
+          <a class="btn sm primary" href="mailto:funcybot@gmail.com">funcybot@gmail.com</a>
+          <a class="btn sm" href="/research/">Research &amp; Fuzz Log</a>
           <a class="btn sm" href="/writeups/tls-serverhello/">Writeup: TLS ServerHello</a>
           <a class="btn sm" href="https://github.com/m4rba4s" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
         </div>
@@ -2235,7 +2238,7 @@
             Building zero-dependency network telemetry tools, defensive hardening automation, and browser-sandboxed binary/kernel exploitation labs. Reach out for security engineering roles, architecture audits, or vulnerability disclosure:
           </div>
           <div class="sx-36">
-            <a class="btn sm primary" href="mailto:security@low-level-labs.org">Email: security@low-level-labs.org</a>
+            <a class="btn sm primary" href="mailto:funcybot@gmail.com">Email: funcybot@gmail.com</a>
             <button class="btn sm" type="button" data-action="copy-contact-email">Copy Email</button>
             <a class="btn sm" href="https://github.com/m4rba4s" target="_blank" rel="noopener noreferrer">GitHub (@m4rba4s) ↗</a>
             <a class="btn sm" href="/.well-known/security.txt" target="_blank" rel="noopener noreferrer">RFC 9116 security.txt</a>
@@ -5017,7 +5020,7 @@
       else if (action === 'open-contact-modal') openContactModal();
       else if (action === 'close-contact-modal') closeContactModal();
       else if (action === 'switch-contact-to-arch') { closeContactModal(); openArchModal(); }
-      else if (action === 'copy-contact-email') copyText('security@low-level-labs.org', 'email address');
+      else if (action === 'copy-contact-email') copyText('funcybot@gmail.com', 'email address');
       else if (action === 'open-labs-modal') openLabsModal();
       else if (action === 'close-labs-modal') closeLabsModal();
       else if (action === 'open-cicd-modal') openCicdModal();

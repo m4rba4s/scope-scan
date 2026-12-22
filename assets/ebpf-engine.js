@@ -256,29 +256,61 @@
     return out;
   }
 
+  function isScalarEmpty(r) {
+    if (!r || r.type !== 'SCALAR_VALUE') return false;
+    if (r.empty) return true;
+    if (r.umin > r.umax || r.smin > r.smax || r.u32_min > r.u32_max) return true;
+    if (r.tnum && (r.umax < r.tnum.value || r.umin > (r.tnum.value | r.tnum.mask))) return true;
+    return false;
+  }
+
   function syncScalarBounds(r) {
     if (r.type !== 'SCALAR_VALUE') return r;
-    if (r.umin < 0n) r.umin = 0n;
-    if (r.umax > U64_MAX) r.umax = U64_MAX;
-    if (r.umin > r.umax) r.umin = r.umax;
-    if (r.smin < S64_MIN) r.smin = S64_MIN;
-    if (r.smax > S64_MAX) r.smax = S64_MAX;
-    if (r.smin > r.smax) r.smin = r.smax;
-    // Sync signed <-> unsigned when range stays non-negative
-    if (r.umax <= S64_MAX) {
-      r.smin = bigMax(r.smin, r.umin);
-      r.smax = bigMin(r.smax, r.umax);
+    for (let iter = 0; iter < 2; iter += 1) {
+      if (r.umin < 0n) r.umin = 0n;
+      if (r.umax > U64_MAX) r.umax = U64_MAX;
+      if (r.smin < S64_MIN) r.smin = S64_MIN;
+      if (r.smax > S64_MAX) r.smax = S64_MAX;
+      if (r.u32_min < 0n) r.u32_min = 0n;
+      if (r.u32_max > U32_MAX) r.u32_max = U32_MAX;
+      if (r.tnum) {
+        r.umin = bigMax(r.umin, r.tnum.value);
+        r.umax = bigMin(r.umax, r.tnum.value | r.tnum.mask);
+      }
+      if (isScalarEmpty(r)) {
+        r.empty = true;
+        return r;
+      }
+      // Cross-domain gap elimination when signed range straddles 0
+      if (r.smin < 0n && r.smax >= 0n && r.umin > r.smax) r.smax = -1n;
+      if (r.smin < 0n && r.smax >= 0n && r.umax < asU64(r.smin)) r.smin = 0n;
+      // Sync signed <-> unsigned for non-negative ranges
+      if (r.umax <= S64_MAX) {
+        r.smin = bigMax(r.smin, r.umin);
+        r.smax = bigMin(r.smax, r.umax);
+      }
+      if (r.smin >= 0n) {
+        r.umin = bigMax(r.umin, r.smin);
+        r.umax = bigMin(r.umax, r.smax);
+      }
+      // Sync signed <-> unsigned for negative ranges
+      if (r.smax < 0n) {
+        r.umin = bigMax(r.umin, asU64(r.smin));
+        r.umax = bigMin(r.umax, asU64(r.smax));
+      }
+      if (r.umin > S64_MAX) {
+        r.smin = bigMax(r.smin, asS64(r.umin));
+        r.smax = bigMin(r.smax, asS64(r.umax));
+      }
+      if (r.umax <= U32_MAX) {
+        r.u32_min = bigMax(r.u32_min, r.umin);
+        r.u32_max = bigMin(r.u32_max, r.umax);
+      }
+      if (isScalarEmpty(r)) {
+        r.empty = true;
+        return r;
+      }
     }
-    if (r.smin >= 0n) {
-      r.umin = bigMax(r.umin, r.smin);
-      r.umax = bigMin(r.umax, r.smax);
-    }
-    if (r.umax <= U32_MAX) {
-      r.u32_min = bigMax(r.u32_min, r.umin);
-      r.u32_max = bigMin(r.u32_max, r.umax);
-    }
-    if (r.u32_min < 0n) r.u32_min = 0n;
-    if (r.u32_max > U32_MAX) r.u32_max = U32_MAX;
     if (r.umin === r.umax) {
       r.tnum = tnumConst(r.umin);
       r.smin = asS64(r.umin);
@@ -693,7 +725,9 @@
       }
     }
     switch (base) {
-      case 'jeq': return u < reg.umin || u > reg.umax || s < reg.smin || s > reg.smax;
+      case 'jeq':
+        if (reg.tnum && ((u & ~reg.tnum.mask) !== reg.tnum.value)) return true;
+        return u < reg.umin || u > reg.umax || s < reg.smin || s > reg.smax;
       case 'jne': return reg.umin === reg.umax && reg.umin === u;
       case 'jgt': return reg.umax <= u;
       case 'jge': return reg.umax < u;
@@ -748,6 +782,10 @@
     const s = asS64(immVal);
     switch (base) {
       case 'jeq':
+        if (reg.tnum && ((u & ~reg.tnum.mask) !== reg.tnum.value)) {
+          reg.empty = true;
+          return reg;
+        }
         reg.umin = u;
         reg.umax = u;
         reg.smin = s;
@@ -811,7 +849,7 @@
     return syncScalarBounds(reg);
   }
 
-  function applyAlu(op, dstReg, srcVal) {
+  function applyAlu(op, dstReg, srcVal, srcIsImm = false) {
     const is32 = op.endsWith('32');
     const base = op.replace(/(64|32)$/, '');
 
@@ -1047,7 +1085,11 @@
     }
 
     if (base === 'lsh') {
-      if (isConstB && b.umin < (is32 ? 32n : 64n)) {
+      const maxShift = is32 ? 32n : 64n;
+      if (srcIsImm && (b.smin < 0n || b.umin >= maxShift)) {
+        return { error: `invalid shift ${b.smin}` };
+      }
+      if (isConstB && b.umin < maxShift) {
         const s = b.umin;
         const nt = tnumLsh(a.tnum, s);
         const t = is32 ? tnumSubreg(nt) : nt;
@@ -1070,7 +1112,11 @@
     }
 
     if (base === 'rsh') {
-      if (isConstB && b.umin < (is32 ? 32n : 64n)) {
+      const maxShift = is32 ? 32n : 64n;
+      if (srcIsImm && (b.smin < 0n || b.umin >= maxShift)) {
+        return { error: `invalid shift ${b.smin}` };
+      }
+      if (isConstB && b.umin < maxShift) {
         const s = b.umin;
         const baseT = is32 ? tnumSubreg(a.tnum) : a.tnum;
         const t = tnumRsh(baseT, s);
@@ -1094,7 +1140,42 @@
     }
 
     if (base === 'arsh') {
+      const maxShift = is32 ? 32n : 64n;
+      if (srcIsImm && (b.smin < 0n || b.umin >= maxShift)) {
+        return { error: `invalid shift ${b.smin}` };
+      }
       if (isConstB && b.umin === 0n) return { reg: a };
+      if (isConstB && b.umin < 64n) {
+        const s = b.umin;
+        const newSmin = a.smin >> s;
+        const newSmax = a.smax >> s;
+        const signKnownNeg = a.smax < 0n;
+        const signKnownPos = a.smin >= 0n;
+        const fillMask = ((1n << s) - 1n) << (64n - s);
+        let tv = a.tnum.value >> s;
+        let tm = a.tnum.mask >> s;
+        if (signKnownNeg) {
+          tv |= fillMask;
+        } else if (!signKnownPos) {
+          tm |= fillMask;
+        }
+        const t = { value: asU64(tv), mask: asU64(tm & ~tv) };
+        const umin = signKnownPos ? newSmin : (signKnownNeg ? asU64(newSmin) : 0n);
+        const umax = signKnownPos ? newSmax : (signKnownNeg ? asU64(newSmax) : U64_MAX);
+        return {
+          reg: syncScalarBounds({
+            type: 'SCALAR_VALUE',
+            umin,
+            umax,
+            smin: newSmin,
+            smax: newSmax,
+            u32_min: 0n,
+            u32_max: U32_MAX,
+            tnum: t,
+            u32Bounded: false,
+          }),
+        };
+      }
       return { reg: makeScalarUnknown(64) };
     }
 
@@ -1340,6 +1421,10 @@
             fail(pc, insn, st, before, 'R1 !read_ok — pass map fd in R1 (e.g. mov r1, 1)');
             return;
           }
+          if (st.regs[1].type !== 'SCALAR_VALUE' || st.regs[1].umin !== st.regs[1].umax) {
+            fail(pc, insn, st, before, `R1 type=${st.regs[1].type} expected=map_ptr (pass constant map fd, e.g. mov r1, 1)`);
+            return;
+          }
           if (st.regs[2].type !== 'PTR_TO_STACK') {
             fail(pc, insn, st, before, `R2 type=${st.regs[2].type} expected PTR_TO_STACK pointing to 4-byte map key`);
             return;
@@ -1395,7 +1480,7 @@
             srcVal = makeScalarConst(insn.imm);
           }
 
-          const res = applyAlu(insn.op, isMov ? makeScalarConst(0n) : st.regs[insn.dst], srcVal);
+          const res = applyAlu(insn.op, isMov ? makeScalarConst(0n) : st.regs[insn.dst], srcVal, insn.srcKind === 'imm');
           if (res.error) {
             fail(pc, insn, st, before, res.error);
             return;
@@ -1557,22 +1642,38 @@
           let fallPossible = true;
           let note = `branch -> #${insn.targetPc} (taken) / #${pc + 1} (fallthrough)`;
 
-          // Packet pointer bounds proof: try_match_pkt_pointers
+          // Packet pointer bounds proof: try_match_pkt_pointers / find_good_pkt_pointers
           if (rA.type === 'PTR_TO_PACKET' && rB.type === 'PTR_TO_PACKET_END' && !rA.varOff) {
-            if (base === 'jgt' || base === 'jge') {
+            if (base === 'jgt') {
               propagatePktRange(fallSt.regs, rA.pktId, rA.off);
               note = `fallthrough proves pkt range >= ${rA.off}B (id=${rA.pktId})`;
-            } else if (base === 'jle' || base === 'jlt') {
+            } else if (base === 'jge') {
+              const rStrict = rA.off >= 0 ? rA.off + 1 : 0;
+              propagatePktRange(fallSt.regs, rA.pktId, rStrict);
+              note = `fallthrough proves pkt range >= ${rStrict}B (id=${rA.pktId})`;
+            } else if (base === 'jle') {
               propagatePktRange(takenSt.regs, rA.pktId, rA.off);
               note = `taken branch proves pkt range >= ${rA.off}B (id=${rA.pktId})`;
+            } else if (base === 'jlt') {
+              const rStrict = rA.off >= 0 ? rA.off + 1 : 0;
+              propagatePktRange(takenSt.regs, rA.pktId, rStrict);
+              note = `taken branch proves pkt range >= ${rStrict}B (id=${rA.pktId})`;
             }
           } else if (rA.type === 'PTR_TO_PACKET_END' && rB.type === 'PTR_TO_PACKET' && !rB.varOff) {
-            if (base === 'jlt' || base === 'jle') {
+            if (base === 'jlt') {
               propagatePktRange(fallSt.regs, rB.pktId, rB.off);
               note = `fallthrough proves pkt range >= ${rB.off}B (id=${rB.pktId})`;
-            } else if (base === 'jge' || base === 'jgt') {
+            } else if (base === 'jle') {
+              const rStrict = rB.off >= 0 ? rB.off + 1 : 0;
+              propagatePktRange(fallSt.regs, rB.pktId, rStrict);
+              note = `fallthrough proves pkt range >= ${rStrict}B (id=${rB.pktId})`;
+            } else if (base === 'jge') {
               propagatePktRange(takenSt.regs, rB.pktId, rB.off);
               note = `taken branch proves pkt range >= ${rB.off}B (id=${rB.pktId})`;
+            } else if (base === 'jgt') {
+              const rStrict = rB.off >= 0 ? rB.off + 1 : 0;
+              propagatePktRange(takenSt.regs, rB.pktId, rStrict);
+              note = `taken branch proves pkt range >= ${rStrict}B (id=${rB.pktId})`;
             }
           } else if (rA.type === 'PTR_TO_MAP_VALUE_OR_NULL' && rB.type === 'SCALAR_VALUE' && rB.umin === 0n && rB.umax === 0n) {
             if (base === 'jeq') {
@@ -1587,12 +1688,22 @@
           } else if (rA.type === 'SCALAR_VALUE' && rB.type === 'SCALAR_VALUE' && rB.umin === rB.umax) {
             takenPossible = !isImpossibleBranch(base, is32, rA, rB.umin);
             fallPossible = !isImpossibleBranch(inv, is32, rA, rB.umin);
-            if (takenPossible) takenSt.regs[insn.dst] = refineScalarBranch(takenSt.regs[insn.dst], base, is32, rB.umin);
-            if (fallPossible) fallSt.regs[insn.dst] = refineScalarBranch(fallSt.regs[insn.dst], inv, is32, rB.umin);
-            if (is32) {
+            if (takenPossible) {
+              takenSt.regs[insn.dst] = refineScalarBranch(takenSt.regs[insn.dst], base, is32, rB.umin);
+              if (takenSt.regs[insn.dst].empty) takenPossible = false;
+            }
+            if (fallPossible) {
+              fallSt.regs[insn.dst] = refineScalarBranch(fallSt.regs[insn.dst], inv, is32, rB.umin);
+              if (fallSt.regs[insn.dst].empty) fallPossible = false;
+            }
+            if (is32 && fallPossible) {
               note = `ALU32 cmp: fallthrough u32=[${fallSt.regs[insn.dst].u32_min}..${fallSt.regs[insn.dst].u32_max}], 64-bit umax=${fmtUnsigned(fallSt.regs[insn.dst].umax)}`;
             } else if (fallPossible) {
               note = `fallthrough: ${formatRegSummary(fallSt.regs[insn.dst], insn.dst)}`;
+            } else if (takenPossible) {
+              note = `always taken -> #${insn.targetPc}`;
+            } else {
+              note = 'unreachable branch pruned';
             }
           } else if (rA.type === 'SCALAR_VALUE' && rB.type === 'SCALAR_VALUE' && rA.umin === rA.umax) {
             // Immediate on left side isn't standard BPF, leave conservative
