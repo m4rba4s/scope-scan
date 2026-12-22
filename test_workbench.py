@@ -3264,6 +3264,39 @@ console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.
         self.assertEqual(parsed_kb[3]["umax"], "31")
         self.assertEqual(parsed_kb[3]["smin"], "0")
 
+        # 6) BPF_PROG_LOAD EACCES MUST be treated as verifier rejection (NOT PermissionError),
+        # while EPERM MUST still raise PermissionError.
+        import ctypes
+        import errno as _errno
+
+        oracle = fz.KernelBpfOracle.__new__(fz.KernelBpfOracle)
+        oracle._log_bytes = 4096
+        oracle._log_buf = ctypes.create_string_buffer(4096)
+        oracle._license = ctypes.create_string_buffer(b"GPL")
+        oracle._attr_buf = ctypes.create_string_buffer(160)
+        oracle.map_fd = -1
+
+        def _mock_bpf_eacces(_cmd: int, _attr: object, _size: int) -> int:
+            msg = b"0: (b7) r10 = 2\nframe pointer is read only\n"
+            ctypes.memmove(oracle._log_buf, msg, len(msg))
+            return -1
+
+        with (
+            patch.object(oracle, "_bpf", side_effect=_mock_bpf_eacces),
+            patch.object(fz.ctypes, "get_errno", return_value=_errno.EACCES),
+        ):
+            rej = oracle.verify_bytecode(b_min, log_level=1)
+        self.assertFalse(rej["ok"])
+        self.assertEqual(rej["errno"], _errno.EACCES)
+        self.assertIn("frame pointer is read only", rej["error"])
+
+        with (
+            patch.object(oracle, "_bpf", return_value=-1),
+            patch.object(fz.ctypes, "get_errno", return_value=_errno.EPERM),
+        ):
+            with self.assertRaises(PermissionError):
+                oracle.verify_bytecode(b_min, log_level=1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -508,7 +508,9 @@ class KernelBpfOracle:
                 os.close(fd)
                 return {"ok": True, "errno": 0, "error": "", "log": log_text}
             err = ctypes.get_errno()
-            if err in (errno.EPERM, errno.EACCES):
+            # Linux returns EPERM for missing CAP_BPF, whereas EACCES is the standard
+            # bpf_check() return code for an eBPF verifier rejection.
+            if err == errno.EPERM:
                 raise PermissionError(
                     f"BPF_PROG_LOAD failed with {errno.errorcode.get(err, err)}. Run with sudo / CAP_BPF."
                 )
