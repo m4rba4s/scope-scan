@@ -2839,6 +2839,13 @@ console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.
         self.assertIn("Passive perimeter checks only", ui_html)
         self.assertIn("Hybrid PQ KEX", ui_html)
         self.assertIn("DNS A+AAAA Advertised • IPv6 Unverified", ui_html)
+        self.assertIn("Curated CVEs:", ui_html)
+        self.assertNotIn("Web Rules:", ui_html)
+        self.assertIn("(CDN Edge)", ui_html)
+        self.assertIn("Edge-terminated via", ui_html)
+        self.assertIn("up to ${maxProjectedGrade}", ui_html)
+        self.assertIn("Select fixes below", ui_html)
+        self.assertIn("Δ0 pts", ui_html)
 
     def test_failure_mode_hardening_p1_p2_p3(self) -> None:
         import inspect

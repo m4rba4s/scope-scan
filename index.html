@@ -2534,9 +2534,9 @@
       const curatedCount = Number(state.stats.curated_count || 0);
       const statsBadge = document.getElementById('hdrStatsBadge');
       statsBadge.textContent = curatedCount > 0
-        ? `KEV: ${kevCount.toLocaleString()} | Web Rules: ${curatedCount}`
+        ? `KEV: ${kevCount.toLocaleString()} | Curated CVEs: ${curatedCount}`
         : `KEV: ${kevCount.toLocaleString()} | Catalog: ${cvesCount}`;
-      statsBadge.title = `Full CISA KEV mirror (${kevCount} entries) + curated passive web-stack rules (${curatedCount} rules, ${cvesCount} total catalog rows)`;
+      statsBadge.title = `CISA KEV mirror (${kevCount} entries) + ${curatedCount} curated web-edge CVE signatures (${cvesCount} total catalog rows); distinct from passive perimeter posture checks`;
 
       const modWrap = document.getElementById('moduleChips');
       clearEl(modWrap);
@@ -3102,9 +3102,12 @@
           ),
           el('div', { class: 'meta-box' },
             el('div', { class: 'meta-lbl', text: 'TLS & Cert' }),
-            el('div', { class: 'meta-val', text: tls.reachable ? `${tls.protocol} • ${tls.days_left}d left` : 'Unavailable' })
+            el('div', { class: 'meta-val', text: tls.reachable ? `${tls.protocol} • ${tls.days_left}d left${s.cdn_detected ? ' (CDN Edge)' : ''}` : 'Unavailable' })
           )
-        )
+        ),
+        s.cdn_detected
+          ? el('div', { class: 'u-muted-xs u-mt-4', text: `Edge-terminated via ${s.cdn_detected}: observed HTTP headers and TLS certificate reflect the CDN edge; direct origin posture behind the proxy cannot be verified externally.` })
+          : null
       );
 
       const redirectChain = Array.isArray(hdrDetails.redirect_chain) ? hdrDetails.redirect_chain : [];
@@ -3146,6 +3149,9 @@
 
       const fixableChecks = checks.filter(c => c.status !== 'pass' && Number(c.delta || 0) < 0);
       if (fixableChecks.length) {
+        const maxFixGain = fixableChecks.reduce((acc, c) => acc + Math.abs(Number(c.delta || 0)), 0);
+        const maxProjectedScore = Math.min(100, Number(s.security_score || 0) + maxFixGain);
+        const maxProjectedGrade = scoreToGrade(maxProjectedScore);
         const selectedFixGain = fixableChecks.reduce((acc, c) => acc + (state.whatIfFixes[c.id] ? Math.abs(Number(c.delta || 0)) : 0), 0);
         const projectedScore = Math.min(100, Number(s.security_score || 0) + selectedFixGain);
         const projectedGrade = scoreToGrade(projectedScore);
@@ -3169,8 +3175,12 @@
               el('div', { class: 'roi-score-jump' },
                 el('span', { class: `badge ${s.security_score >= 85 ? 'green' : s.security_score >= 55 ? 'amber' : 'red'}`, text: `${s.grade} (${s.security_score})` }),
                 el('span', { text: '→' }),
-                el('span', { class: `badge ${projectedScore >= 85 ? 'green' : projectedScore >= 55 ? 'amber' : 'red'}`, text: `${projectedGrade} (${projectedScore}/100)` }),
-                selectedFixGain > 0 ? el('span', { class: 'u-gain', text: `+${selectedFixGain} pts` }) : null
+                selectedFixGain > 0
+                  ? el('span', { class: `badge ${projectedScore >= 85 ? 'green' : projectedScore >= 55 ? 'amber' : 'red'}`, text: `${projectedGrade} (${projectedScore}/100)` })
+                  : el('span', { class: 'badge muted', text: `up to ${maxProjectedGrade} (${maxProjectedScore}/100)` }),
+                selectedFixGain > 0
+                  ? el('span', { class: 'u-gain', text: `+${selectedFixGain} pts` })
+                  : el('span', { class: 'u-muted-xs', text: 'Select fixes below' })
               ),
               el('button', { class: 'btn sm green', dataset: { action: 'whatif-all' }, text: 'Simulate All Fixes' }),
               selectedFixGain > 0 ? el('button', { class: 'btn sm', dataset: { action: 'whatif-reset' }, text: 'Reset' }) : null
@@ -3388,7 +3398,7 @@
           const diff = prev ? row.security_score - prev.security_score : null;
           const scoreTd = el('td', { class: 'u-mono-td' }, document.createTextNode(`${row.security_score}/100 `));
           if (diff !== null) {
-            scoreTd.appendChild(el('span', { class: `badge ${diff > 0 ? 'green' : diff < 0 ? 'red' : 'muted'}`, text: diff > 0 ? `+${diff}` : String(diff) }));
+            scoreTd.appendChild(el('span', { class: `badge ${diff > 0 ? 'green' : diff < 0 ? 'red' : 'muted'}`, text: diff > 0 ? `+${diff} pts` : diff < 0 ? `${diff} pts` : 'Δ0 pts' }));
           }
           tbody.appendChild(el('tr', {},
             el('td', { class: 'u-mono-td', text: row.scanned_at.slice(0, 19).replace('T', ' ') }),
@@ -3429,9 +3439,9 @@
           const trendDelta = runs.length > 1 ? (Number(latest.security_score || 0) - Number(oldest.security_score || 0)) : null;
           const scoreCell = el('td', { class: 'u-mono-td' },
             el('span', { class: 'sess-score-wrap' },
-              document.createTextNode(runs.length > 1 ? `${oldest.security_score} → ${latest.security_score}` : `${latest.security_score}/100`),
+              document.createTextNode(runs.length > 1 ? `${oldest.security_score} → ${latest.security_score} ` : `${latest.security_score}/100`),
               trendDelta !== null
-                ? el('span', { class: `badge ${trendDelta > 0 ? 'green' : trendDelta < 0 ? 'red' : 'muted'}`, text: trendDelta > 0 ? `+${trendDelta}` : String(trendDelta) })
+                ? el('span', { class: `badge ${trendDelta > 0 ? 'green' : trendDelta < 0 ? 'red' : 'muted'}`, text: trendDelta > 0 ? `+${trendDelta} pts` : trendDelta < 0 ? `${trendDelta} pts` : 'Δ0 pts' })
                 : null
             )
           );
