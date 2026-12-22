@@ -150,6 +150,42 @@ class ScopeScanWSGIApp:
         self._started_monotonic = time.monotonic()
 
     @staticmethod
+    def _summarize_user_agent(ua: str) -> str:
+        """Compact, safe browser/client + OS summary from a raw User-Agent string."""
+        if not ua:
+            return "unknown"
+        os_tag = ""
+        if "Android" in ua:
+            os_tag = "Android"
+        elif "iPhone" in ua or "iPad" in ua:
+            os_tag = "iOS"
+        elif "Windows" in ua:
+            os_tag = "Windows"
+        elif "Mac OS X" in ua or "Macintosh" in ua:
+            os_tag = "macOS"
+        elif "Linux" in ua:
+            os_tag = "Linux"
+        browser = ""
+        for label, pat in (
+            ("Firefox", r"Firefox/(\d+)"),
+            ("Edg", r"Edg/(\d+)"),
+            ("Chrome", r"Chrome/(\d+)"),
+            ("Safari", r"Version/(\d+).*Safari"),
+            ("curl", r"curl/([\d.]+)"),
+            ("Wget", r"Wget/([\d.]+)"),
+            ("python-requests", r"python-requests/([\d.]+)"),
+        ):
+            m = re.search(pat, ua)
+            if m:
+                browser = f"{'Edge' if label == 'Edg' else label}/{m.group(1)}"
+                break
+        if browser and os_tag and label not in {"curl", "Wget", "python-requests"}:
+            return f"{browser} · {os_tag}"
+        if browser:
+            return browser
+        return ua[:28] + ("…" if len(ua) > 28 else "")
+
+    @staticmethod
     def _load_static_html(html_path: Path) -> tuple[bytes, str]:
         """Load a zero-JavaScript HTML asset with hash-locked style-src and script-src 'none'."""
         if not html_path.is_file():
@@ -409,6 +445,22 @@ class ScopeScanWSGIApp:
                             cand_colo = raw_ray.rsplit("-", 1)[-1].strip().upper()
                             if re.fullmatch(r"[A-Z]{3}", cand_colo):
                                 edge_colo = cand_colo
+                    raw_ua = re.sub(r"[\x00-\x1f\x7f]+", " ", str(environ.get("HTTP_USER_AGENT") or "")).strip()[:240]
+                    ua_short = self._summarize_user_agent(raw_ua)
+                    skip_prefixes = ("HTTP_CF_", "HTTP_X_FORWARDED_", "HTTP_X_REAL_IP", "HTTP_CDN_LOOP", "HTTP_CONNECTION", "HTTP_HOST")
+                    client_hdr_names = sorted(
+                        k for k in environ if k.startswith("HTTP_") and not any(k.startswith(p) for p in skip_prefixes)
+                    )
+                    fp_parts = [
+                        ",".join(client_hdr_names),
+                        raw_ua,
+                        str(environ.get("HTTP_ACCEPT") or "")[:120],
+                        str(environ.get("HTTP_ACCEPT_LANGUAGE") or "")[:80],
+                        str(environ.get("HTTP_ACCEPT_ENCODING") or "")[:80],
+                        str(environ.get("HTTP_SEC_CH_UA") or "")[:120],
+                        str(environ.get("HTTP_SEC_FETCH_SITE") or "")[:32],
+                    ]
+                    client_fp = hashlib.sha256("|".join(fp_parts).encode("utf-8")).hexdigest()[:12]
                     uptime_sec = max(0, int(time.monotonic() - self._started_monotonic))
                     active_scans = max(
                         0,
@@ -423,6 +475,9 @@ class ScopeScanWSGIApp:
                             "client_ip": client_ip,
                             "country": country,
                             "edge_colo": edge_colo,
+                            "user_agent": raw_ua,
+                            "ua_short": ua_short,
+                            "client_fp": client_fp,
                             "uptime_sec": uptime_sec,
                             "active_scans": active_scans,
                             "max_scans": _MAX_CONCURRENT_OUTBOUND_SCANS,

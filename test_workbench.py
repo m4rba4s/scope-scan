@@ -1922,6 +1922,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
                 "HTTP_CF_CONNECTING_IP": "203.0.113.42",
                 "HTTP_CF_IPCOUNTRY": "CZ",
                 "HTTP_CF_RAY": "a6dfee657f51e1a5-VIE",
+                "HTTP_USER_AGENT": "Mozilla/5.0 (X11; Linux x86_64; rv:136.0) Gecko/20100101 Firefox/136.0",
             },
         )
         self.assertEqual(st_edge, 200)
@@ -1931,6 +1932,8 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(edge_data["client_ip"], "203.0.113.42")
         self.assertEqual(edge_data["country"], "CZ")
         self.assertEqual(edge_data["edge_colo"], "VIE")
+        self.assertEqual(edge_data["ua_short"], "Firefox/136 · Linux")
+        self.assertRegex(edge_data["client_fp"], r"^[0-9a-f]{12}$")
         self.assertIsInstance(edge_data["uptime_sec"], int)
         self.assertIsInstance(edge_data["active_scans"], int)
         self.assertGreaterEqual(edge_data["max_scans"], 1)
@@ -1951,13 +1954,15 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(spoof_data["edge_colo"], "DIRECT")
 
         for needle in (
-            'id="hdrTelemetry"',
-            'id="htSparkSvg"',
-            'data-action="ping-edge"',
-            'data-action="toggle-edge-live"',
+            'id="hdrMeta"',
+            'id="hmIpBtn"',
+            'id="hmAgent"',
+            'id="hmFp"',
+            'id="hmUptime"',
             'data-action="copy-client-ip"',
         ):
             self.assertIn(needle, html)
+        self.assertNotIn('id="htSparkSvg"', html)
         for needle in (
             "/favicon.svg",
             'property="og:image"',

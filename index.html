@@ -252,160 +252,71 @@
       flex: 1 1 560px;
     }
 
-    /* Interactive Edge Telemetry Panel */
-    .hdr-telemetry {
-      width: 356px;
+    /* Dry, frameless engineering connection summary */
+    .hdr-meta {
+      width: 296px;
       flex: 0 0 auto;
-      background: #070d16;
-      border: 1px solid rgba(34, 197, 94, 0.28);
-      border-radius: 11px;
-      padding: 9px 11px;
+      border-left: 1px solid var(--border-soft);
+      padding-left: 16px;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
-      gap: 7px;
+      justify-content: center;
+      gap: 4px;
       font-family: var(--mono);
-      box-shadow: inset 0 1px 0 rgba(52, 211, 153, 0.08);
+      font-size: 0.69rem;
     }
-    .ht-head {
+    .hm-row {
       display: flex;
       justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      font-size: 0.65rem;
-      letter-spacing: 0.04em;
-      color: var(--muted);
+      align-items: baseline;
+      gap: 10px;
+      min-width: 0;
     }
-    .ht-title {
+    .hm-k {
+      color: #64748b;
+      font-size: 0.62rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+    .hm-v {
+      color: #cbd5e1;
+      font-weight: 600;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-    }
-    .ht-title strong { color: #cbd5e1; font-weight: 700; }
-    .ht-status {
+      text-align: right;
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      white-space: nowrap;
-      color: #4ade80;
-      font-weight: 700;
-    }
-    .ht-status.offline { color: #f87171; }
-    .ht-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 999px;
-      background: #22c55e;
-      box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
-      animation: htPulse 2.2s ease-in-out infinite;
-      flex-shrink: 0;
-    }
-    .ht-status.offline .ht-dot { background: #ef4444; box-shadow: 0 0 8px rgba(239, 68, 68, 0.7); animation: none; }
-    @keyframes htPulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.55; transform: scale(0.86); }
-    }
-    @media (prefers-reduced-motion: reduce) { .ht-dot { animation: none; } }
-    .ht-body {
-      display: grid;
-      grid-template-columns: 118px minmax(0, 1fr);
-      gap: 10px;
-      align-items: center;
-    }
-    .ht-chart-wrap {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-    }
-    .ht-chart-box {
-      height: 44px;
-      border-radius: 7px;
-      border: 1px solid #1b2b40;
-      background-color: #050a12;
-      background-image:
-        linear-gradient(to right, rgba(34, 197, 94, 0.08) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(34, 197, 94, 0.08) 1px, transparent 1px);
-      background-size: 22px 14px;
-      padding: 3px;
-      overflow: hidden;
-    }
-    .ht-spark { width: 100%; height: 100%; display: block; }
-    .ht-chart-lbl { font-size: 0.58rem; color: #64748b; letter-spacing: 0.05em; text-transform: uppercase; }
-    .ht-stats {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      min-width: 0;
-      font-size: 0.68rem;
-    }
-    .ht-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 6px;
       min-width: 0;
     }
-    .ht-k { color: #7c93ae; font-size: 0.62rem; flex-shrink: 0; }
-    .ht-v {
-      color: #e2e8f0;
-      font-weight: 700;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-    }
-    .ht-ip-btn {
+    .hm-ip-btn {
       font-family: var(--mono);
-      font-size: 0.68rem;
+      font-size: 0.69rem;
       font-weight: 700;
       color: #7dd3fc;
       background: transparent;
-      border: 1px solid transparent;
-      border-radius: 4px;
-      padding: 0 3px;
+      border: 0;
+      padding: 0;
       cursor: pointer;
-      max-width: 122px;
+      white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      white-space: nowrap;
+      max-width: 170px;
     }
-    .ht-ip-btn:hover { border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.08); color: #bae6fd; }
-    .ht-cc {
-      font-size: 0.58rem;
-      color: #86efac;
-      border: 1px solid rgba(34, 197, 94, 0.35);
-      background: rgba(34, 197, 94, 0.1);
-      border-radius: 4px;
-      padding: 0 3px;
-      flex-shrink: 0;
-    }
-    .ht-cc:empty { display: none; }
-    .ht-actions {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 5px;
-    }
-    .ht-btn {
-      font-family: var(--mono);
-      font-size: 0.64rem;
-      font-weight: 600;
-      color: #cbd5e1;
-      background: #0d1624;
-      border: 1px solid #223249;
-      border-radius: 6px;
-      padding: 4px 5px;
-      text-align: center;
-      text-decoration: none;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
-    }
-    .ht-btn:hover { border-color: rgba(52, 211, 153, 0.55); color: #ecfdf5; background: rgba(16, 185, 129, 0.12); }
-    .ht-btn.active { border-color: rgba(34, 197, 94, 0.65); color: #86efac; background: rgba(34, 197, 94, 0.14); }
-    @media (max-width: 1080px) {
-      .hdr-telemetry { width: 100%; }
+    .hm-ip-btn:hover { color: #bae6fd; text-decoration: underline; text-underline-offset: 2px; }
+    .hm-cc { color: #86efac; font-size: 0.6rem; font-weight: 700; flex-shrink: 0; }
+    .hm-cc:empty { display: none; }
+    .hm-fp { color: #94a3b8; font-weight: 600; letter-spacing: 0.03em; }
+    @media (max-width: 1040px) {
+      .hdr-meta {
+        width: 100%;
+        border-left: none;
+        border-top: 1px solid var(--border-soft);
+        padding-left: 0;
+        padding-top: 10px;
+      }
     }
 
     .brand { display: flex; align-items: center; gap: 15px; color: inherit; text-decoration: none; transition: opacity 0.14s ease; }
@@ -2111,38 +2022,26 @@
       </nav>
       </div>
 
-      <aside class="hdr-telemetry" id="hdrTelemetry" aria-label="Live edge connection telemetry">
-        <div class="ht-head">
-          <span class="ht-title">EDGE TELEMETRY // COLO: <strong id="htColo">...</strong></span>
-          <span class="ht-status" id="htStatus"><span class="ht-dot" aria-hidden="true"></span><span id="htStatusTxt">ONLINE</span> [<span id="htRtt">--</span>ms]</span>
+      <aside class="hdr-meta" id="hdrMeta" aria-label="Client connection summary">
+        <div class="hm-row">
+          <span class="hm-k">IP</span>
+          <span class="hm-v"><button type="button" class="hm-ip-btn" id="hmIpBtn" data-action="copy-client-ip" title="Click to copy your visible IP">—</button><span class="hm-cc" id="hmCountry"></span></span>
         </div>
-        <div class="ht-body">
-          <div class="ht-chart-wrap">
-            <div class="ht-chart-box">
-              <svg class="ht-spark" id="htSparkSvg" viewBox="0 0 112 38" preserveAspectRatio="none" aria-label="Live RTT probe sparkline"></svg>
-            </div>
-            <span class="ht-chart-lbl">RTT PROBE (ms)</span>
-          </div>
-          <div class="ht-stats">
-            <div class="ht-row">
-              <span class="ht-k">YOUR IP</span>
-              <span class="ht-v"><button type="button" class="ht-ip-btn" id="htIpBtn" data-action="copy-client-ip" title="Click to copy your visible IP">—</button><span class="ht-cc" id="htCountry"></span></span>
-            </div>
-            <div class="ht-row">
-              <span class="ht-k">PROTO</span>
-              <span class="ht-v" id="htProto">—</span>
-            </div>
-            <div class="ht-row">
-              <span class="ht-k">UPTIME</span>
-              <span class="ht-v"><span id="htUptime">—</span> <span class="ht-k">Q:<span id="htQueue">0/6</span></span></span>
-            </div>
-          </div>
+        <div class="hm-row">
+          <span class="hm-k">PROTO</span>
+          <span class="hm-v" id="hmProto">—</span>
         </div>
-        <div class="ht-actions">
-          <button type="button" class="ht-btn" data-action="ping-edge" title="Run live RTT probe to /api/edge">Ping</button>
-          <button type="button" class="ht-btn" id="htLiveBtn" data-action="toggle-edge-live" title="Toggle 4s live RTT polling">Live: OFF</button>
-          <button type="button" class="ht-btn" data-action="open-cicd-modal" title="API v1 &amp; CI/CD Gate">API</button>
-          <a class="ht-btn" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <div class="hm-row">
+          <span class="hm-k">AGENT</span>
+          <span class="hm-v" id="hmAgent">—</span>
+        </div>
+        <div class="hm-row">
+          <span class="hm-k">FP</span>
+          <span class="hm-v hm-fp" id="hmFp" title="HTTP request header fingerprint (SHA-256[:12])">—</span>
+        </div>
+        <div class="hm-row">
+          <span class="hm-k">UPTIME</span>
+          <span class="hm-v" id="hmUptime">—</span>
         </div>
       </aside>
     </header>
@@ -5446,10 +5345,8 @@
       else if (action === 'switch-contact-to-arch') { closeContactModal(); openArchModal(); }
       else if (action === 'copy-contact-email') copyText('funcybot@gmail.com', 'email address');
       else if (action === 'copy-client-ip') {
-        if (edgeTelemetryState.clientIp) copyText(edgeTelemetryState.clientIp, 'your IP');
+        if (edgeMetaState.clientIp) copyText(edgeMetaState.clientIp, 'your IP');
       }
-      else if (action === 'ping-edge') probeEdgeTelemetry();
-      else if (action === 'toggle-edge-live') toggleEdgeLive();
       else if (action === 'open-labs-modal') openLabsModal();
       else if (action === 'close-labs-modal') closeLabsModal();
       else if (action === 'open-cicd-modal') openCicdModal();
@@ -5648,8 +5545,8 @@
       }
     });
 
-    // Interactive Edge Telemetry widget (live RTT probe + visitor IP + CF edge colo)
-    const edgeTelemetryState = { rtts: [], clientIp: '', liveTimer: null, liveOn: false, inFlight: false };
+    // Dry engineering connection summary (single GET /api/edge on load)
+    const edgeMetaState = { clientIp: '' };
 
     function formatEdgeUptime(sec) {
       const s = Math.max(0, Number(sec) || 0);
@@ -5674,102 +5571,33 @@
       return proto;
     }
 
-    function renderEdgeSparkline(rtts) {
-      const svg = document.getElementById('htSparkSvg');
-      if (!svg) return;
-      svg.replaceChildren();
-      if (!rtts.length) return;
-      const ns = 'http://www.w3.org/2000/svg';
-      const W = 112;
-      const H = 38;
-      const pad = 4;
-      const maxVal = Math.max(10, ...rtts) * 1.18;
-      const minVal = Math.max(0, Math.min(...rtts) * 0.7);
-      const span = Math.max(1, maxVal - minVal);
-      const pts = rtts.map((v, i) => {
-        const x = rtts.length === 1 ? W - pad : pad + (i / (rtts.length - 1)) * (W - pad * 2);
-        const y = H - pad - ((v - minVal) / span) * (H - pad * 2);
-        return [Number(x.toFixed(1)), Number(y.toFixed(1))];
-      });
-      const lineStr = pts.map(p => `${p[0]},${p[1]}`).join(' ');
-      if (pts.length > 1) {
-        const area = document.createElementNS(ns, 'path');
-        area.setAttribute('d', `M ${pts[0][0]},${H - 1} L ${pts.map(p => `${p[0]},${p[1]}`).join(' L ')} L ${pts[pts.length - 1][0]},${H - 1} Z`);
-        area.setAttribute('fill', 'rgba(34, 197, 94, 0.22)');
-        svg.appendChild(area);
-      }
-      const poly = document.createElementNS(ns, 'polyline');
-      poly.setAttribute('points', lineStr);
-      poly.setAttribute('fill', 'none');
-      poly.setAttribute('stroke', '#34d399');
-      poly.setAttribute('stroke-width', '1.8');
-      poly.setAttribute('stroke-linecap', 'round');
-      poly.setAttribute('stroke-linejoin', 'round');
-      svg.appendChild(poly);
-      const last = pts[pts.length - 1];
-      const dot = document.createElementNS(ns, 'circle');
-      dot.setAttribute('cx', String(last[0]));
-      dot.setAttribute('cy', String(last[1]));
-      dot.setAttribute('r', '2.5');
-      dot.setAttribute('fill', '#86efac');
-      svg.appendChild(dot);
-    }
-
-    async function probeEdgeTelemetry() {
-      if (edgeTelemetryState.inFlight) return;
-      edgeTelemetryState.inFlight = true;
-      const t0 = performance.now();
-      const statusEl = document.getElementById('htStatus');
-      const statusTxt = document.getElementById('htStatusTxt');
+    async function loadEdgeMeta() {
+      const baseProto = detectBrowserProto();
+      const protoEl = document.getElementById('hmProto');
+      if (protoEl) protoEl.textContent = baseProto;
       try {
         const res = await fetch('/api/edge', { cache: 'no-store' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) return;
         const data = await res.json();
-        const rtt = Math.max(1, Math.round(performance.now() - t0));
-        edgeTelemetryState.rtts.push(rtt);
-        if (edgeTelemetryState.rtts.length > 14) edgeTelemetryState.rtts.shift();
-        edgeTelemetryState.clientIp = String(data.client_ip || '');
-        if (statusEl) statusEl.classList.remove('offline');
-        if (statusTxt) statusTxt.textContent = 'ONLINE';
-        const rttEl = document.getElementById('htRtt');
-        if (rttEl) rttEl.textContent = String(rtt);
-        const coloEl = document.getElementById('htColo');
-        if (coloEl) coloEl.textContent = String(data.edge_colo || 'DIRECT');
-        const ipBtn = document.getElementById('htIpBtn');
-        if (ipBtn) ipBtn.textContent = edgeTelemetryState.clientIp || '—';
-        const ccEl = document.getElementById('htCountry');
+        edgeMetaState.clientIp = String(data.client_ip || '');
+        const ipBtn = document.getElementById('hmIpBtn');
+        if (ipBtn) ipBtn.textContent = edgeMetaState.clientIp || '—';
+        const ccEl = document.getElementById('hmCountry');
         if (ccEl) ccEl.textContent = data.country && data.country !== 'N/A' ? String(data.country) : '';
-        const protoEl = document.getElementById('htProto');
-        if (protoEl) protoEl.textContent = detectBrowserProto();
-        const upEl = document.getElementById('htUptime');
+        if (protoEl) {
+          const colo = data.edge_colo && data.edge_colo !== 'DIRECT' ? ` · ${data.edge_colo}` : '';
+          protoEl.textContent = `${baseProto}${colo}`;
+        }
+        const agentEl = document.getElementById('hmAgent');
+        if (agentEl) {
+          agentEl.textContent = String(data.ua_short || '—');
+          if (data.user_agent) agentEl.title = String(data.user_agent);
+        }
+        const fpEl = document.getElementById('hmFp');
+        if (fpEl && data.client_fp) fpEl.textContent = String(data.client_fp);
+        const upEl = document.getElementById('hmUptime');
         if (upEl) upEl.textContent = formatEdgeUptime(data.uptime_sec);
-        const qEl = document.getElementById('htQueue');
-        if (qEl) qEl.textContent = `${data.active_scans ?? 0}/${data.max_scans ?? 6}`;
-        renderEdgeSparkline(edgeTelemetryState.rtts);
-      } catch (_err) {
-        if (statusEl) statusEl.classList.add('offline');
-        if (statusTxt) statusTxt.textContent = 'OFFLINE';
-      } finally {
-        edgeTelemetryState.inFlight = false;
-      }
-    }
-
-    function toggleEdgeLive() {
-      const btn = document.getElementById('htLiveBtn');
-      edgeTelemetryState.liveOn = !edgeTelemetryState.liveOn;
-      if (edgeTelemetryState.liveTimer) {
-        clearInterval(edgeTelemetryState.liveTimer);
-        edgeTelemetryState.liveTimer = null;
-      }
-      if (edgeTelemetryState.liveOn) {
-        if (btn) { btn.textContent = 'Live: ON'; btn.classList.add('active'); }
-        probeEdgeTelemetry();
-        edgeTelemetryState.liveTimer = setInterval(() => {
-          if (!document.hidden) probeEdgeTelemetry();
-        }, 4000);
-      } else {
-        if (btn) { btn.textContent = 'Live: OFF'; btn.classList.remove('active'); }
-      }
+      } catch (_err) { /* silent on offline/local */ }
     }
 
     // Boot
@@ -5778,11 +5606,7 @@
     renderLabsProgress();
     loadHealth();
     loadRecentScans();
-    const htProtoInit = document.getElementById('htProto');
-    if (htProtoInit) htProtoInit.textContent = detectBrowserProto();
-    probeEdgeTelemetry();
-    setTimeout(probeEdgeTelemetry, 420);
-    setTimeout(probeEdgeTelemetry, 840);
+    loadEdgeMeta();
     window.addEventListener('storage', renderLabsProgress);
     window.addEventListener('focus', renderLabsProgress);
     window.addEventListener('ebpf-progress-updated', renderLabsProgress);
