@@ -3181,6 +3181,89 @@ console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.
         self.assertIn('id="viewGuide"', html)
         self.assertIn('id="viewSim"', html)
 
+    def test_ebpf_differential_fuzzer_assembler_generators_and_minimizer(self) -> None:
+        import struct
+        from research import ebpf_diff_fuzzer as fz
+
+        # 1) Exact 8-byte struct bpf_insn encoding
+        b_min = fz.assemble_to_bpf_bytes("mov r0, XDP_PASS\nexit")
+        self.assertEqual(len(b_min), 16)
+        self.assertEqual(struct.unpack("<BBhi", b_min[0:8]), (0xB7, 0x00, 0, 2))
+        self.assertEqual(struct.unpack("<BBhi", b_min[8:16]), (0x95, 0x00, 0, 0))
+
+        # Relative jump offset + LD_IMM64 2-slot adjustment (map_fd lowering)
+        src_map = "\n".join(
+            [
+                "stxw [r10 - 4], 0",
+                "mov r1, 1",
+                "mov r2, r10",
+                "add r2, -4",
+                "call bpf_map_lookup_elem",
+                "jeq r0, 0, drop",
+                "mov r0, XDP_PASS",
+                "exit",
+                "drop:",
+                "mov r0, XDP_DROP",
+                "exit",
+            ]
+        )
+        b_map = fz.assemble_to_bpf_bytes(src_map, map_fd=7)
+        # 1 (stxw) + 2 (ld_imm64 map_fd) + 1 (mov) + 1 (add) + 1 (call) + 1 (jeq) + 1 (mov) + 1 (exit) + 1 (mov) + 1 (exit) = 11 slots
+        self.assertEqual(len(b_map), 11 * 8)
+        self.assertEqual(struct.unpack("<BBhi", b_map[8:16]), (0x18, 0x11, 0, 7))
+        self.assertEqual(struct.unpack("<BBhi", b_map[16:24]), (0x00, 0x00, 0, 0))
+        # jeq at slot 6 jumps to slot 9 (drop) -> relative offset = 9 - (6 + 1) = 2
+        self.assertEqual(struct.unpack("<BBhi", b_map[6 * 8 : 7 * 8]), (0x15, 0x00, 2, 0))
+
+        # 64-bit immediate mov emits 2-slot LD_IMM64
+        b_wide = fz.assemble_to_bpf_bytes("mov r3, 0x100000005\nexit")
+        self.assertEqual(len(b_wide), 3 * 8)
+        self.assertEqual(struct.unpack("<BBhi", b_wide[0:8]), (0x18, 0x03, 0, 5))
+        self.assertEqual(struct.unpack("<BBhi", b_wide[8:16]), (0x00, 0x00, 0, 1))
+
+        # 2) All 6 built-in missions assemble cleanly & match JS oracle (starter fail, solution pass)
+        # 3) Offline --js-only sweep over 60 programs across all 6 generators has 0 assembly errors
+        report = fz.run_fuzzer(count=60, seed=1337, js_only=True)
+        self.assertEqual(report["summary"]["ASSEMBLY_ERROR"], 0)
+        self.assertEqual(len(report["missions"]), 12)
+        for m in report["missions"]:
+            if m["variant"] == "starter":
+                self.assertFalse(m["sim_ok"], f"Mission {m['code']} starter unexpectedly passed JS sim")
+            else:
+                self.assertTrue(m["sim_ok"], f"Mission {m['code']} solution unexpectedly failed JS sim: {m['sim_error']}")
+
+        # 4) Delta-minimizer shrinks diverging program while preserving exact divergence class
+        noisy_prog = "\n".join(
+            [
+                "mov r4, 1",
+                "mov r5, 2",
+                "mov r6, 3",
+                "mov r3, 42",
+                "arsh r3, 1",
+                "mov r7, 4",
+                "mov r0, XDP_PASS",
+                "exit",
+            ]
+        )
+
+        def _mock_check(cand: str) -> tuple[str, dict[str, object], dict[str, object]]:
+            if "arsh r3, 1" in cand:
+                return "CLASS_A_UNSOUND", {"ok": True}, {"ok": False, "error": "mock reject"}
+            return "AGREE_PASS", {"ok": True}, {"ok": True}
+
+        minimized = fz.minimize_program(noisy_prog, "CLASS_A_UNSOUND", _mock_check)
+        self.assertIn("arsh r3, 1", minimized)
+        self.assertLess(len(minimized.splitlines()), len(noisy_prog.splitlines()))
+        self.assertNotIn("mov r4, 1", minimized)
+        self.assertNotIn("mov r7, 4", minimized)
+
+        # 5) Classifier & kernel bound parser
+        self.assertEqual(fz.classify_divergence({"ok": True}, {"ok": False}), "CLASS_A_UNSOUND")
+        self.assertEqual(fz.classify_divergence({"ok": False}, {"ok": True}), "CLASS_B_IMPRECISION")
+        parsed_kb = fz.parse_kernel_scalar_bounds("3: R3=scalar(smin=0,smax=31,umin=0,umax=31,var_off=(0x0; 0x1f))")
+        self.assertEqual(parsed_kb[3]["umax"], "31")
+        self.assertEqual(parsed_kb[3]["smin"], "0")
+
 
 if __name__ == "__main__":
     unittest.main()
