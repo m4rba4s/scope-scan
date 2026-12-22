@@ -3165,29 +3165,44 @@ console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.
         self.assertIn("3329", w_html)
         self.assertIn("_tls_buffer_complete", w_html)
 
-        # 2) Home page cleanup: unified naming, inline About, zero-click sample report, no Mullvad/Haruspex/LIVE ENGINE
+        # 2) Home page cleanup: unified naming, Contact tab (Audit hero stays uncluttered), zero-click sample report
         st_h, _, raw_h = _wsgi_call(self.app, "GET", "/")
         self.assertEqual(st_h, 200)
         html = raw_h.decode("utf-8")
         self.assertNotIn("Mullvad", html)
         self.assertNotIn("Haruspex", html)
         self.assertNotIn("LIVE ENGINE", html)
-        self.assertIn("about-strip", html)
-        self.assertIn("Open to Senior Security", html)
+        audit_m = re.search(r'<section class="view-section active" id="viewAudit">([\s\S]*?)<section class="view-section" id="viewVerify">', html)
+        self.assertIsNotNone(audit_m)
+        assert audit_m is not None
+        audit_block = audit_m.group(1)
+        self.assertNotIn("about-strip", audit_block)
+        self.assertNotIn("Open to Senior Security", audit_block)
+        contact_m = re.search(r'<section class="view-section" id="viewContact">([\s\S]*?)</section>', html)
+        self.assertIsNotNone(contact_m)
+        assert contact_m is not None
+        contact_block = contact_m.group(1)
+        self.assertIn("about-strip", contact_block)
+        self.assertIn("Open to Senior Security", contact_block)
+        self.assertIn("funcybot@gmail.com", contact_block)
+        self.assertIn("/research/", contact_block)
+        self.assertIn("/writeups/tls-serverhello/", contact_block)
         self.assertIn("View Sample Report (Instant)", html)
         self.assertIn("SAMPLE_AUDIT_SNAPSHOT", html)
         self.assertIn("/writeups/tls-serverhello/", html)
         self.assertIn("https://github.com/m4rba4s/scope-scan/blob/main/assets/ebpf-engine.js", html)
 
-        # Primary topbar nav keeps only 4 operational tool tabs (Guide & Simulator moved into Labs)
+        # Primary topbar nav keeps operational tabs + Contact (Guide & Simulator moved into Labs)
         nav_m = re.search(r'<nav class="nav-tabs"[^>]*>([\s\S]*?)</nav>', html)
         self.assertIsNotNone(nav_m)
         assert nav_m is not None
         nav_block = nav_m.group(1)
+        self.assertIn('id="navContact"', nav_block)
         self.assertNotIn('id="navGuide"', nav_block)
         self.assertNotIn('id="navSim"', nav_block)
         self.assertIn('id="viewGuide"', html)
         self.assertIn('id="viewSim"', html)
+        self.assertIn('id="viewContact"', html)
 
     def test_ebpf_differential_fuzzer_assembler_generators_and_minimizer(self) -> None:
         import struct

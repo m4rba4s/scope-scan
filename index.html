@@ -1780,6 +1780,7 @@
         <button class="nav-btn" id="navVerify" data-action="set-view" data-arg="verify">Deep Config</button>
         <button class="nav-btn purple-tab" id="navPurple" data-action="set-view" data-arg="purple">CVE Intel</button>
         <button class="nav-btn" id="navPlaybook" data-action="set-view" data-arg="playbook">Playbook</button>
+        <button class="nav-btn" id="navContact" data-action="set-view" data-arg="contact">Contact</button>
         <span class="nav-divider" aria-hidden="true"></span>
         <div class="nav-utils">
           <button class="btn sm" id="navCicdBtn" data-action="open-cicd-modal">CI/CD</button>
@@ -1793,19 +1794,6 @@
 
     <!-- VIEW 1: PASSIVE PERIMETER AUDIT -->
     <section class="view-section active" id="viewAudit">
-      <div class="about-strip" aria-label="About the author">
-        <div class="about-main">
-          <div class="about-title"><strong>the 0utspoken</strong> &mdash; Security &amp; Systems Engineer</div>
-          <div class="about-sub">Protocol analysis, Linux kernel/eBPF internals, and defensive tooling. Open to Senior Security / Systems roles &amp; focused consulting.</div>
-        </div>
-        <div class="about-actions">
-          <a class="btn sm primary" href="mailto:funcybot@gmail.com">funcybot@gmail.com</a>
-          <a class="btn sm" href="/research/">Research &amp; Fuzz Log</a>
-          <a class="btn sm" href="/writeups/tls-serverhello/">Writeup: TLS ServerHello</a>
-          <a class="btn sm" href="https://github.com/m4rba4s" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
-        </div>
-      </div>
-
       <div class="hero-scan">
         <div class="section-title sx-01">
           <span>Passive Perimeter Audit (OWASP OSHP &bull; Mozilla TLS &bull; RFC 7208/7489/9116)</span>
@@ -2036,6 +2024,83 @@
         </div>
       </div>
       <div id="simWrap"></div>
+    </section>
+
+    <!-- VIEW 7: AUTHOR & CONTACT -->
+    <section class="view-section" id="viewContact">
+      <div class="about-strip" aria-label="About the author">
+        <div class="about-main">
+          <div class="about-title"><strong>the 0utspoken</strong> &mdash; Security &amp; Systems Engineer</div>
+          <div class="about-sub">Protocol analysis, Linux kernel/eBPF internals, and defensive tooling. Open to Senior Security / Systems roles &amp; focused consulting.</div>
+        </div>
+        <div class="about-actions">
+          <a class="btn sm primary" href="mailto:funcybot@gmail.com">funcybot@gmail.com</a>
+          <button class="btn sm" type="button" data-action="copy-contact-email">Copy Email</button>
+          <a class="btn sm" href="https://github.com/m4rba4s" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">
+          <span>Direct Channels &amp; Identity</span>
+          <div class="sx-26">
+            <span class="badge green">Purple Team</span>
+            <span class="badge">Systems &amp; Kernel</span>
+            <span class="badge amber">Open to Roles / Consulting</span>
+          </div>
+        </div>
+        <div class="sx-35">
+          Building zero-dependency network telemetry tools, defensive hardening automation, and browser-sandboxed binary/kernel exploitation labs. Reach out for security engineering roles, architecture audits, or vulnerability disclosure:
+        </div>
+        <div class="sx-36">
+          <a class="btn sm primary" href="mailto:funcybot@gmail.com">Email: funcybot@gmail.com</a>
+          <button class="btn sm" type="button" data-action="copy-contact-email">Copy Email</button>
+          <a class="btn sm" href="https://github.com/m4rba4s" target="_blank" rel="noopener noreferrer">GitHub (@m4rba4s) ↗</a>
+          <a class="btn sm" href="/.well-known/security.txt" target="_blank" rel="noopener noreferrer">RFC 9116 security.txt</a>
+          <a class="btn sm" href="/abuse" target="_blank" rel="noopener noreferrer">Scanner Policy / Opt-Out</a>
+        </div>
+      </div>
+
+      <div class="card sx-06">
+        <div class="section-title">
+          <span>Research Notes &amp; Writeups</span>
+          <span class="badge muted">Zero-JS &bull; SHA-256 CSP</span>
+        </div>
+        <div class="sx-36">
+          <a class="btn sm primary" href="/research/">Research &amp; Fuzz Log</a>
+          <a class="btn sm" href="/research/#break-my-simulator">Break My Simulator</a>
+          <a class="btn sm" href="/writeups/tls-serverhello/">Writeup: TLS ServerHello</a>
+          <button class="btn sm green" type="button" data-action="open-arch-modal">Architecture &amp; Proof</button>
+        </div>
+      </div>
+
+      <div class="card sx-06">
+        <div class="section-title">
+          <span>Flagship Open-Source Portfolio</span>
+          <a class="cve-link" href="https://github.com/m4rba4s" target="_blank" rel="noopener noreferrer">@m4rba4s ↗</a>
+        </div>
+        <div class="grid-2-eq sx-11">
+          <div class="sx-37">
+            <strong class="sx-38">ScopeScan</strong>
+            <div class="sx-39">
+              Zero-dep Python stdlib perimeter posture engine with raw TLS/JA4S &amp; ML-KEM, HTTP/2 frames, CISA KEV CVE matching, and SARIF 2.1.0 export.
+            </div>
+            <a class="cve-link" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">m4rba4s/scope-scan ↗</a>
+          </div>
+          <div class="sx-37">
+            <strong class="sx-40">ASLR, KASLR &amp; eBPF XDP Interactive Labs</strong>
+            <div class="sx-39">
+              17 hands-on userland, Linux kernel, and eBPF verifier/XDP challenges (format strings, ROP, Spectre v1, ALU32/64 traps, XDP DDoS filters).
+            </div>
+            <div class="sx-41">
+              <a class="cve-link" href="/labs/aslr/">Open ASLR Lab</a>
+              <a class="cve-link" href="/labs/kaslr/">Open KASLR Lab</a>
+              <a class="cve-link" href="/labs/ebpf/">Open eBPF &amp; XDP Lab</a>
+              <a class="cve-link" href="https://github.com/m4rba4s/KASLR-advantures" target="_blank" rel="noopener noreferrer">Repos ↗</a>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <footer class="site-footer">
@@ -2647,13 +2712,13 @@
         return;
       }
       closeLabsModal();
-      const valid = ['audit', 'verify', 'purple', 'playbook', 'guide', 'sim'];
+      const valid = ['audit', 'verify', 'purple', 'playbook', 'guide', 'sim', 'contact'];
       state.activeView = valid.includes(view) ? view : 'audit';
       valid.forEach(v => {
         const sec = document.getElementById(`view${v[0].toUpperCase()}${v.slice(1)}`);
         if (sec) sec.classList.toggle('active', v === state.activeView);
       });
-      ['Audit', 'Verify', 'Purple', 'Playbook', 'Guide', 'Sim'].forEach(key => {
+      ['Audit', 'Verify', 'Purple', 'Playbook', 'Guide', 'Sim', 'Contact'].forEach(key => {
         const navBtn = document.getElementById(`nav${key}`);
         if (navBtn) navBtn.classList.toggle('active', key.toLowerCase() === state.activeView);
       });
@@ -5228,10 +5293,10 @@
     window.addEventListener('storage', renderLabsProgress);
     window.addEventListener('focus', renderLabsProgress);
     window.addEventListener('ebpf-progress-updated', renderLabsProgress);
-    if (window.location.hash === '#contact') openContactModal();
+    if (window.location.hash === '#contact') setView('contact');
     if (window.location.hash === '#ebpf') window.location.replace('/labs/ebpf/');
     window.addEventListener('hashchange', () => {
-      if (window.location.hash === '#contact') openContactModal();
+      if (window.location.hash === '#contact') setView('contact');
       else if (window.location.hash === '#ebpf') window.location.replace('/labs/ebpf/');
     });
 
