@@ -126,18 +126,20 @@ def verify_domain_ownership(
             "error": f"Token not found in DNS TXT and HTTP check blocked: {exc}",
         }
     pinned_ip = addresses[0]
-    for scheme in ("https", "http"):
-        resp = pinned_http_request(
-            target,
-            pinned_ip,
-            scheme,
-            method="GET",
-            path="/.well-known/scopescan-verify.txt",
-            timeout=timeout,
-            max_bytes=2048,
-        )
-        if resp["reachable"] and resp["status"] == 200 and token in resp["body"]:
-            return storage.mark_domain_verified(target, method=f"well-known-{scheme}", ttl_days=ttl_days)
+    resp = pinned_http_request(
+        target,
+        pinned_ip,
+        "https",
+        method="GET",
+        path="/.well-known/scopescan-verify.txt",
+        timeout=timeout,
+        max_bytes=2048,
+    )
+    if resp["reachable"] and resp["status"] == 200:
+        ctype = str((resp.get("headers") or {}).get("content-type") or "").split(";", 1)[0].strip().lower()
+        body = str(resp.get("body") or "")
+        if ctype in {"", "text/plain"} and any(line.strip() == token for line in body.splitlines()):
+            return storage.mark_domain_verified(target, method="well-known-https", ttl_days=ttl_days)
 
     return {
         "domain": target,

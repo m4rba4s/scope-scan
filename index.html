@@ -4515,6 +4515,9 @@
       const delta = Number(d.score_delta || 0);
       title.textContent = d.same_target ? `Diff: ${d.target_a}` : `Diff: ${d.target_a} vs ${d.target_b}`;
       sub.textContent = `${String(d.scanned_at_a || '').slice(0, 19).replace('T', ' ')} → ${String(d.scanned_at_b || '').slice(0, 19).replace('T', ' ')}`;
+      if (!d.same_target) {
+        badges.appendChild(el('span', { class: 'badge amber', text: 'Cross-Target Diff' }));
+      }
       badges.appendChild(el('span', { class: 'badge muted', text: `${d.grade_a} (${d.score_a}) → ${d.grade_b} (${d.score_b})` }));
       badges.appendChild(el('span', { class: `badge ${delta > 0 ? 'green' : delta < 0 ? 'red' : 'muted'}`, text: delta > 0 ? `+${delta} pts` : `${delta} pts` }));
 
@@ -4548,6 +4551,7 @@
       const dom = (state.currentScan && state.currentScan.target) || state.domain || 'example.com';
       const base = window.location.origin;
       const gha = [
+        `# Tip: for critical deploy gates, consider self-hosting ScopeScan (python3 server.py / Docker) in CI.`,
         `name: ScopeScan Perimeter Gate`,
         `on:`,
         `  schedule: [{ cron: '0 6 * * 1' }]`,
@@ -4559,12 +4563,21 @@
         `  audit:`,
         `    runs-on: ubuntu-latest`,
         `    steps:`,
-        `      - name: Run ScopeScan live passive audit`,
+        `      - name: Run ScopeScan live passive audit (with 429/503 retry)`,
         `        id: scan`,
         `        run: |`,
-        `          RESP=$(curl -fsS -X POST "${base}/api/scan" \\`,
-        `            -H "Content-Type: application/json" \\`,
-        `            -d '{"domain":"${dom}","modules":["headers","tls","dns","hygiene","wire"]}')`,
+        `          RESP=""`,
+        `          for attempt in 1 2 3; do`,
+        `            OUT=$(curl -sS -w '\\n%{http_code}' -X POST "${base}/api/scan" \\`,
+        `              -H "Content-Type: application/json" \\`,
+        `              -d '{"domain":"${dom}","force":true,"modules":["headers","tls","dns","hygiene","wire"]}')`,
+        `            CODE=$(echo "$OUT" | tail -n1)`,
+        `            BODY=$(echo "$OUT" | sed '$d')`,
+        `            if [ "$CODE" = "200" ]; then RESP="$BODY"; break; fi`,
+        `            if [ "$CODE" != "429" ] && [ "$CODE" != "503" ]; then echo "$BODY"; exit 1; fi`,
+        `            sleep $((attempt * 15))`,
+        `          done`,
+        `          test -n "$RESP"`,
         `          SCORE=$(echo "$RESP" | jq -r '.security_score')`,
         `          SCAN_ID=$(echo "$RESP" | jq -r '.scan_id')`,
         `          echo "score=$SCORE scan_id=$SCAN_ID"`,
@@ -4577,10 +4590,20 @@
         `          sarif_file: scopescan.sarif`,
       ].join('\n');
       const curl = [
-        `# Fail CI pipeline if ${dom} drops below score 85 or loses HSTS`,
-        `RESP=$(curl -fsS -X POST "${base}/api/scan" \\`,
-        `  -H "Content-Type: application/json" \\`,
-        `  -d '{"domain":"${dom}","modules":["headers","tls","dns","hygiene","wire"]}')`,
+        `# Fail CI pipeline if ${dom} drops below score 85 or loses HSTS (retries on 429/503).`,
+        `# Tip: self-host ScopeScan (python3 server.py / Docker) for critical production deploy gates.`,
+        `RESP=""`,
+        `for attempt in 1 2 3; do`,
+        `  OUT=$(curl -sS -w '\\n%{http_code}' -X POST "${base}/api/scan" \\`,
+        `    -H "Content-Type: application/json" \\`,
+        `    -d '{"domain":"${dom}","force":true,"modules":["headers","tls","dns","hygiene","wire"]}')`,
+        `  CODE=$(echo "$OUT" | tail -n1)`,
+        `  BODY=$(echo "$OUT" | sed '$d')`,
+        `  if [ "$CODE" = "200" ]; then RESP="$BODY"; break; fi`,
+        `  if [ "$CODE" != "429" ] && [ "$CODE" != "503" ]; then echo "$BODY"; exit 1; fi`,
+        `  sleep $((attempt * 15))`,
+        `done`,
+        `test -n "$RESP"`,
         `echo "$RESP" | jq '{target, grade, security_score, ja4s: .details.wire.tls_wire.ja4s, pqc: .details.wire.tls_wire.pqc_supported}'`,
         `SCORE=$(echo "$RESP" | jq -r '.security_score')`,
         `HSTS=$(echo "$RESP" | jq -r '.missing_headers | index("strict-transport-security") == null')`,

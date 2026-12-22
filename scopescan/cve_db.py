@@ -23,6 +23,7 @@ import ssl
 import time
 import uuid
 import zlib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -109,6 +110,16 @@ def sanitize_reference_url(raw: str) -> str:
     return cleaned
 
 
+def parse_semver(raw: str) -> tuple[int, ...] | None:
+    match = _NUM_PARTS_RE.search(raw or "")
+    if not match:
+        return None
+    parts = [int(p) for p in match.group(1).split(".")]
+    while len(parts) < 4:
+        parts.append(0)
+    return tuple(parts[:4])
+
+
 def load_curated_catalog(
     path: Path = _CURATED_JSON_PATH,
 ) -> tuple[str, str, tuple[dict[str, Any], ...], dict[str, dict[str, Any]]]:
@@ -157,6 +168,22 @@ def load_curated_catalog(
         norm_cond = dict(cond)
         if isinstance(norm_cond.get("exact_versions"), list):
             norm_cond["exact_versions"] = tuple(str(v) for v in norm_cond["exact_versions"])
+        raw_ranges = norm_cond.get("affected_ranges")
+        if raw_ranges is not None:
+            if not isinstance(raw_ranges, list) or not raw_ranges:
+                raise ValueError(f"Invalid affected_ranges for {cve_id}: expected non-empty list")
+            parsed_ranges: list[tuple[str, str]] = []
+            for r_idx, rng in enumerate(raw_ranges):
+                if not isinstance(rng, dict):
+                    raise ValueError(f"Invalid affected_ranges[{r_idx}] for {cve_id}")
+                min_s = str(rng.get("min") or "").strip()
+                lt_s = str(rng.get("lt") or "").strip()
+                min_v = parse_semver(min_s)
+                lt_v = parse_semver(lt_s)
+                if min_v is None or lt_v is None or min_v >= lt_v:
+                    raise ValueError(f"Invalid semver bounds in affected_ranges[{r_idx}] for {cve_id}: {rng!r}")
+                parsed_ranges.append((min_s, lt_s))
+            norm_cond["affected_ranges"] = tuple(parsed_ranges)
         conditions[cve_id] = norm_cond
 
     return catalog_version, date_released, tuple(cves), conditions
@@ -244,22 +271,25 @@ def detect_os_hint(server_header: str, powered_by: str, headers: dict[str, str])
     return ""
 
 
-def parse_semver(raw: str) -> tuple[int, ...] | None:
-    match = _NUM_PARTS_RE.search(raw or "")
-    if not match:
-        return None
-    parts = [int(p) for p in match.group(1).split(".")]
-    while len(parts) < 4:
-        parts.append(0)
-    return tuple(parts[:4])
-
-
 def is_version_below(detected: str, upper_bound: str) -> bool:
     det = parse_semver(detected)
     bnd = parse_semver(upper_bound)
     if det is None or bnd is None:
         return False
     return det < bnd
+
+
+def match_affected_ranges(detected: str, ranges: Sequence[tuple[str, str]]) -> str | None:
+    """Return the matched branch's upper-bound fix version if `detected` falls inside any `[min, lt)` range."""
+    det = parse_semver(detected)
+    if det is None:
+        return None
+    for min_s, lt_s in ranges:
+        min_v = parse_semver(min_s)
+        lt_v = parse_semver(lt_s)
+        if min_v is not None and lt_v is not None and min_v <= det < lt_v:
+            return lt_s
+    return None
 
 
 def ensure_seeded(storage: Storage) -> int:
@@ -1013,18 +1043,27 @@ def match_target_cves(
 
         detected_ver = matched_fp.get("version")
         affected_lt = str(cve.get("affected_lt") or "").strip()
+        affected_ranges = cond.get("affected_ranges") or ()
         exact_versions = cond.get("exact_versions") or ()
 
         if detected_ver and exact_versions and not any(_semver_eq_or_prefix(detected_ver, v) for v in exact_versions):
             continue
 
-        if detected_ver and affected_lt:
+        matched_branch_lt: str | None = None
+        if detected_ver and affected_ranges:
+            matched_branch_lt = match_affected_ranges(detected_ver, affected_ranges)
+            if matched_branch_lt is None:
+                continue
+        elif detected_ver and affected_lt:
             if not is_version_below(detected_ver, affected_lt):
                 continue
+            matched_branch_lt = affected_lt
+
+        if detected_ver and matched_branch_lt is not None:
             match_type = "version-match"
             confidence = "high"
             relevance = 55 if cond.get("optional_module") else (72 if os_hint in DISTRO_BACKPORT_OS else 92)
-            note_parts = [f"Disclosed version {detected_ver} falls below upstream fixed boundary (< {affected_lt})."]
+            note_parts = [f"Disclosed version {detected_ver} falls below upstream fixed boundary (< {matched_branch_lt})."]
             if os_hint in DISTRO_BACKPORT_OS:
                 note_parts.append(
                     f"{os_hint.title()} typically backports security fixes into older package versions; "

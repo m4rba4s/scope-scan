@@ -40,6 +40,11 @@ from .wire_quic import parse_https_rr_records, probe_quic_udp
 
 ALL_MODULES = ("headers", "tls", "dns", "hygiene", "wire")
 
+# Two-tier global bounded pools keep total threads strictly inside TasksMax=64
+# even under saturated concurrency. Tier 1 tasks may submit to Tier 2, never vice versa.
+_SCAN_PROBE_POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix="scopescan-probe")
+_SUB_PROBE_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="scopescan-sub")
+
 SECURITY_HEADERS = (
     "strict-transport-security",
     "content-security-policy",
@@ -274,23 +279,22 @@ def _passive_dns_probe(domain: str, timeout: float) -> dict[str, Any]:
             "mta_sts": [],
             "https_rr": [],
         }
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        f_a = pool.submit(dig_records, domain, "A", timeout)
-        f_aaaa = pool.submit(dig_records, domain, "AAAA", timeout)
-        f_txt = pool.submit(dig_records, root, "TXT", timeout)
-        f_dmarc = pool.submit(dig_records, f"_dmarc.{root}", "TXT", timeout)
-        f_caa = pool.submit(dig_records, root, "CAA", timeout)
-        f_mx = pool.submit(dig_records, root, "MX", timeout)
-        f_sts = pool.submit(dig_records, f"_mta-sts.{root}", "TXT", timeout)
-        f_https_rr = pool.submit(dig_records, domain, "HTTPS", timeout)
-        a_records = _filter_ip_records(f_a.result(), 4)
-        aaaa_records = _filter_ip_records(f_aaaa.result(), 6)
-        txt_records = f_txt.result()
-        dmarc_records = f_dmarc.result()
-        caa = f_caa.result()
-        mx = f_mx.result()
-        mta_sts_raw = f_sts.result()
-        https_rr = f_https_rr.result()
+    f_a = _SUB_PROBE_POOL.submit(dig_records, domain, "A", timeout)
+    f_aaaa = _SUB_PROBE_POOL.submit(dig_records, domain, "AAAA", timeout)
+    f_txt = _SUB_PROBE_POOL.submit(dig_records, root, "TXT", timeout)
+    f_dmarc = _SUB_PROBE_POOL.submit(dig_records, f"_dmarc.{root}", "TXT", timeout)
+    f_caa = _SUB_PROBE_POOL.submit(dig_records, root, "CAA", timeout)
+    f_mx = _SUB_PROBE_POOL.submit(dig_records, root, "MX", timeout)
+    f_sts = _SUB_PROBE_POOL.submit(dig_records, f"_mta-sts.{root}", "TXT", timeout)
+    f_https_rr = _SUB_PROBE_POOL.submit(dig_records, domain, "HTTPS", timeout)
+    a_records = _filter_ip_records(f_a.result(), 4)
+    aaaa_records = _filter_ip_records(f_aaaa.result(), 6)
+    txt_records = f_txt.result()
+    dmarc_records = f_dmarc.result()
+    caa = f_caa.result()
+    mx = f_mx.result()
+    mta_sts_raw = f_sts.result()
+    https_rr = f_https_rr.result()
     spf = [r for r in txt_records if r.lower().startswith("v=spf1")]
     dmarc = [r for r in dmarc_records if r.lower().startswith("v=dmarc1")]
     mta_sts = [r for r in mta_sts_raw if "v=stsv1" in r.lower()]
@@ -316,31 +320,30 @@ def _passive_hygiene_probe(
     *,
     home_path: str = "/",
 ) -> dict[str, Any]:
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        f_robots = pool.submit(pinned_http_request, host, pinned_ip, scheme, method="GET", path="/robots.txt", timeout=timeout)
-        f_sec = pool.submit(
-            pinned_http_request,
-            host,
-            pinned_ip,
-            scheme,
-            method="GET",
-            path="/.well-known/security.txt",
-            timeout=timeout,
-            max_bytes=8192,
-        )
-        f_home = pool.submit(
-            pinned_http_request,
-            host,
-            pinned_ip,
-            scheme,
-            method="GET",
-            path=home_path or "/",
-            timeout=timeout,
-            max_bytes=16384,
-        )
-        robots = f_robots.result()
-        sec_txt = f_sec.result()
-        home = f_home.result()
+    f_robots = _SUB_PROBE_POOL.submit(pinned_http_request, host, pinned_ip, scheme, method="GET", path="/robots.txt", timeout=timeout)
+    f_sec = _SUB_PROBE_POOL.submit(
+        pinned_http_request,
+        host,
+        pinned_ip,
+        scheme,
+        method="GET",
+        path="/.well-known/security.txt",
+        timeout=timeout,
+        max_bytes=8192,
+    )
+    f_home = _SUB_PROBE_POOL.submit(
+        pinned_http_request,
+        host,
+        pinned_ip,
+        scheme,
+        method="GET",
+        path=home_path or "/",
+        timeout=timeout,
+        max_bytes=16384,
+    )
+    robots = f_robots.result()
+    sec_txt = f_sec.result()
+    home = f_home.result()
     interesting_disallow: list[str] = []
     if robots["reachable"] and robots["status"] == 200:
         for line in robots["body"].splitlines():
@@ -530,19 +533,18 @@ def _probe_dual_stack_parity(
             "ipv6": v6_ip,
         }
     bounded = min(3.0, max(1.5, timeout))
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        f_v6_http = pool.submit(
-            pinned_http_request,
-            target,
-            v6_ip,
-            "https",
-            method="HEAD",
-            path="/",
-            timeout=bounded,
-        )
-        f_v6_tls = pool.submit(pinned_tls_probe, target, v6_ip, bounded)
-        v6_http = f_v6_http.result()
-        v6_tls = f_v6_tls.result()
+    f_v6_http = _SUB_PROBE_POOL.submit(
+        pinned_http_request,
+        target,
+        v6_ip,
+        "https",
+        method="HEAD",
+        path="/",
+        timeout=bounded,
+    )
+    f_v6_tls = _SUB_PROBE_POOL.submit(pinned_tls_probe, target, v6_ip, bounded)
+    v6_http = f_v6_http.result()
+    v6_tls = f_v6_tls.result()
 
     if not v6_http.get("reachable") and not v6_tls.get("reachable"):
         return {
@@ -674,64 +676,63 @@ def run_passive_audit(
 
     _emit("http", "running", "Probing HTTPS/HTTP, TLS, DNS, Wire, and QUIC/UDP")
     t_http0 = time.perf_counter()
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        f_https = (
-            pool.submit(
-                pinned_http_request,
-                target,
-                pinned_ip,
-                "https",
-                method="HEAD",
-                path="/",
-                extra_headers={"Origin": "https://audit.scopescan.invalid"},
-                timeout=bounded_timeout,
-            )
-            if "headers" in selected
-            else None
+    f_https = (
+        _SCAN_PROBE_POOL.submit(
+            pinned_http_request,
+            target,
+            pinned_ip,
+            "https",
+            method="HEAD",
+            path="/",
+            extra_headers={"Origin": "https://audit.scopescan.invalid"},
+            timeout=bounded_timeout,
         )
-        f_http = (
-            pool.submit(
-                pinned_http_request,
-                target,
-                pinned_ip,
-                "http",
-                method="HEAD",
-                path="/",
-                timeout=bounded_timeout,
-            )
-            if "headers" in selected
-            else None
+        if "headers" in selected
+        else None
+    )
+    f_http = (
+        _SCAN_PROBE_POOL.submit(
+            pinned_http_request,
+            target,
+            pinned_ip,
+            "http",
+            method="HEAD",
+            path="/",
+            timeout=bounded_timeout,
         )
-        f_tls = pool.submit(pinned_tls_probe, target, pinned_ip, bounded_timeout) if "tls" in selected else None
-        f_dns = pool.submit(_passive_dns_probe, target, bounded_timeout) if "dns" in selected else None
-        f_wire = (
-            pool.submit(probe_wire_telemetry, target, pinned_ip, timeout=min(5.0, bounded_timeout))
-            if "wire" in selected
-            else None
-        )
-        f_quic = (
-            pool.submit(probe_quic_udp, target, pinned_ip, timeout=min(2.5, bounded_timeout))
-            if "wire" in selected
-            else None
-        )
+        if "headers" in selected
+        else None
+    )
+    f_tls = _SCAN_PROBE_POOL.submit(pinned_tls_probe, target, pinned_ip, bounded_timeout) if "tls" in selected else None
+    f_dns = _SCAN_PROBE_POOL.submit(_passive_dns_probe, target, bounded_timeout) if "dns" in selected else None
+    f_wire = (
+        _SCAN_PROBE_POOL.submit(probe_wire_telemetry, target, pinned_ip, timeout=min(5.0, bounded_timeout))
+        if "wire" in selected
+        else None
+    )
+    f_quic = (
+        _SCAN_PROBE_POOL.submit(probe_quic_udp, target, pinned_ip, timeout=min(2.5, bounded_timeout))
+        if "wire" in selected
+        else None
+    )
 
-        if f_https is not None:
-            https_probe = f_https.result()
-            http_ttfb_ms = round((time.perf_counter() - t_http0) * 1000.0, 2)
-            _emit("http", "done", f"HTTPS {https_probe.get('status') or 'unreachable'}")
-        if f_http is not None:
-            http_probe = f_http.result()
-        if f_tls is not None:
-            tls_info = f_tls.result()
-            _emit("tls", "done", str(tls_info.get("protocol") or "unreachable"))
-        if f_dns is not None:
-            dns_info = f_dns.result()
-        if f_wire is not None:
-            wire_info = f_wire.result()
-            _emit("wire", "done", f"JA4S={((wire_info.get('tls_wire') or {}).get('ja4s') or 'n/a')}")
-        if f_quic is not None:
-            quic_info = f_quic.result()
-            _emit("quic", "done", f"QUIC={'ok' if quic_info.get('ok') else quic_info.get('reason', 'unavailable')}")
+    if f_https is not None:
+        https_probe = f_https.result()
+        http_ttfb_ms = round((time.perf_counter() - t_http0) * 1000.0, 2)
+        _emit("http", "done", f"HTTPS {https_probe.get('status') or 'unreachable'}")
+    if f_http is not None:
+        http_probe = f_http.result()
+    if f_tls is not None:
+        tls_info = f_tls.result()
+        _emit("tls", "done", str(tls_info.get("protocol") or "unreachable"))
+    if f_dns is not None:
+        dns_info = f_dns.result()
+    if f_wire is not None:
+        wire_info = f_wire.result()
+        _emit("wire", "done", f"JA4S={((wire_info.get('tls_wire') or {}).get('ja4s') or 'n/a')}")
+    if f_quic is not None:
+        quic_info = f_quic.result()
+        _emit("quic", "done", f"QUIC={'ok' if quic_info.get('ok') else quic_info.get('reason', 'unavailable')}")
 
     canonical_host = target
     canonical_ip = pinned_ip
@@ -1788,12 +1789,16 @@ def compute_scan_diff(scan_a: dict[str, Any], scan_b: dict[str, Any]) -> dict[st
     target_a = str(scan_a.get("target") or "")
     target_b = str(scan_b.get("target") or "")
 
+    same_target = target_a.lower() == target_b.lower()
     return {
         "scan_a_id": str(scan_a.get("scan_id") or ""),
         "scan_b_id": str(scan_b.get("scan_id") or ""),
         "target_a": target_a,
         "target_b": target_b,
-        "same_target": target_a.lower() == target_b.lower(),
+        "same_target": same_target,
+        "cross_target_warning": (
+            "" if same_target else f"Comparing two different domains ({target_a} vs {target_b})."
+        ),
         "scanned_at_a": str(scan_a.get("scanned_at") or ""),
         "scanned_at_b": str(scan_b.get("scanned_at") or ""),
         "score_a": score_a,

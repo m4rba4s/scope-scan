@@ -292,8 +292,9 @@ def probe_quic_udp(
     try:
         with socket.socket(family, socket.SOCK_DGRAM) as sock:
             sock.settimeout(bounded)
-            sock.sendto(packet, (pinned_ip, 443))
-            data, _addr = sock.recvfrom(2048)
+            sock.connect((pinned_ip, 443))
+            sock.send(packet)
+            data = sock.recv(2048)
         rtt_us = int((time.perf_counter() - t0) * 1_000_000)
         parsed = parse_quic_version_negotiation(data, expected_dcid=dcid, expected_scid=scid)
         parsed["udp_rtt_us"] = rtt_us

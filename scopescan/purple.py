@@ -118,7 +118,7 @@ def generate_purple_pack(
         "nginx -T 2>/dev/null | grep -nE '(alias |autoindex on|server_tokens)'",
         "",
         "# 4) Automate continuous Purple Team SARIF gating via ScopeScan API v1 (or live SSE stream at /api/v1/audit/stream)",
-        f'curl -fsSL -X POST "{api_base}/api/v1/audit" -H "Content-Type: application/json" -d \'{{"domain":"{safe_target}","force":true}}\' | jq \'{{target,grade,security_score,cves: .cve_intel.counts}}\'',
+        f'curl -fsSL --retry 2 --retry-delay 5 --retry-all-errors -X POST "{api_base}/api/v1/audit" -H "Content-Type: application/json" -d \'{{"domain":"{safe_target}"}}\' | jq \'{{target,grade,security_score,cves: .cve_intel.counts}}\'',
     ]
 
     # 6. MITRE ATT&CK Coverage Matrix built dynamically from real issues + matched CVEs

@@ -518,7 +518,57 @@ def parse_h2_settings_frame(wire_bytes: bytes) -> dict[str, Any]:
     return {"ok": False, "error": "No HTTP/2 server SETTINGS frame received"}
 
 
-def _recv_bounded(sock: socket.socket, *, max_bytes: int = 4096) -> bytes:
+def _tls_buffer_complete(buf: bytes) -> bool:
+    """Return True once a complete TLS Alert, non-handshake record, or reassembled ServerHello is present."""
+    if len(buf) < 5:
+        return False
+    if buf[0] == 0x15:
+        rlen = struct.unpack("!H", buf[3:5])[0]
+        return len(buf) >= 5 + rlen
+    if buf[0] != 0x16:
+        return True
+    pos = 0
+    hs_hdr = bytearray()
+    total_hs = 0
+    saw_record = False
+    while pos + 5 <= len(buf):
+        ct, _rv, rlen = struct.unpack("!BHH", buf[pos : pos + 5])
+        if ct != 0x16:
+            return saw_record
+        if pos + 5 + rlen > len(buf):
+            return False
+        payload = buf[pos + 5 : pos + 5 + rlen]
+        saw_record = True
+        if len(hs_hdr) < 4:
+            need = 4 - len(hs_hdr)
+            hs_hdr.extend(payload[:need])
+        total_hs += len(payload)
+        if len(hs_hdr) >= 4:
+            expected_hs = int.from_bytes(hs_hdr[1:4], "big") + 4
+            if total_hs >= expected_hs:
+                return True
+        pos += 5 + rlen
+    return False
+
+
+def _h2_settings_complete(buf: bytes) -> bool:
+    """Return True once a non-ACK server HTTP/2 SETTINGS frame (stream 0) is buffered."""
+    off = 0
+    while off + 9 <= len(buf):
+        flen = int.from_bytes(buf[off : off + 3], "big")
+        ftype = buf[off + 3]
+        fflags = buf[off + 4]
+        stream_id = struct.unpack("!I", buf[off + 5 : off + 9])[0] & 0x7FFFFFFF
+        frame_end = off + 9 + flen
+        if frame_end > len(buf):
+            return False
+        if ftype == 0x04 and (fflags & 0x01) == 0 and stream_id == 0:
+            return True
+        off = frame_end
+    return False
+
+
+def _recv_bounded(sock: socket.socket, *, max_bytes: int = 4096, mode: str = "tls") -> bytes:
     buf = bytearray()
     while len(buf) < max_bytes:
         try:
@@ -530,15 +580,11 @@ def _recv_bounded(sock: socket.socket, *, max_bytes: int = 4096) -> bytes:
         if not chunk:
             break
         buf.extend(chunk)
-        # Once we have a complete first TLS record or HTTP/2 frame, stop waiting
-        if len(buf) >= 5 and buf[0] == 0x16:
-            rlen = struct.unpack("!H", buf[3:5])[0]
-            if len(buf) >= 5 + rlen:
+        if mode == "h2":
+            if _h2_settings_complete(buf):
                 break
-        elif len(buf) >= 9 and buf[3] == 0x04:
-            flen = int.from_bytes(buf[0:3], "big")
-            if len(buf) >= 9 + flen:
-                break
+        elif _tls_buffer_complete(buf):
+            break
     return bytes(buf)
 
 
@@ -550,7 +596,7 @@ def _raw_tls_handshake_probe(host: str, pinned_ip: str, timeout: float, *, negot
             with socket.create_connection((pinned_ip, 443), timeout=timeout) as sock:
                 sock.settimeout(timeout)
                 sock.sendall(hello)
-                raw = _recv_bounded(sock, max_bytes=4096)
+                raw = _recv_bounded(sock, max_bytes=4096, mode="tls")
             parsed = parse_tls_server_hello(raw, negotiated_alpn=negotiated_alpn)
             if parsed.get("ok") and not parsed.get("hello_retry_request"):
                 return parsed
@@ -589,7 +635,7 @@ def probe_wire_telemetry(host: str, pinned_ip: str, *, timeout: float = 5.0) -> 
                 if selected_alpn == "h2":
                     tls_sock.settimeout(min(2.5, bounded))
                     tls_sock.sendall(H2_CLIENT_PREFACE + H2_EMPTY_SETTINGS_FRAME)
-                    h2_raw = _recv_bounded(tls_sock, max_bytes=2048)
+                    h2_raw = _recv_bounded(tls_sock, max_bytes=2048, mode="h2")
                     parsed_h2 = parse_h2_settings_frame(h2_raw)
                     h2_info = {**parsed_h2, "alpn": "h2"}
                     try:

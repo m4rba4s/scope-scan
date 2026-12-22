@@ -31,12 +31,18 @@ class Singleflight:
         self._lock = threading.Lock()
         self._inflight: dict[Hashable, _Call[object]] = {}
 
+    def has_inflight(self, key: Hashable) -> bool:
+        """Return True if an active leader call currently exists for `key`."""
+        with self._lock:
+            return key in self._inflight
+
     def do(
         self,
         key: Hashable,
         fn: Callable[[], T],
         *,
         wait_timeout: float = 15.0,
+        on_follower: Callable[[], None] | None = None,
     ) -> tuple[T, bool]:
         """Run `fn()` once per active `key`, returning `(result, coalesced)`."""
         with self._lock:
@@ -50,6 +56,8 @@ class Singleflight:
                 leader = True
 
         if not leader:
+            if on_follower is not None:
+                on_follower()
             if not call.event.wait(timeout=wait_timeout):
                 raise TimeoutError("Coalesced scan timed out")
             if call.error is not None:

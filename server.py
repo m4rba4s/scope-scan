@@ -39,7 +39,7 @@ class _BoundedWSGIServer(WSGIServer):
         server_address: tuple[str, int],
         handler_class: type[WSGIRequestHandler],
         *,
-        max_workers: int = 32,
+        max_workers: int = 16,
         max_pending: int = 64,
     ) -> None:
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="scopescan-http")

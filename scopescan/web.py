@@ -59,7 +59,11 @@ _FALLBACK_HTTP_CSP = (
     "script-src 'unsafe-inline'; img-src data: 'self'; base-uri 'none'; "
     "form-action 'none'; frame-ancestors 'none'"
 )
-_MAX_CONCURRENT_OUTBOUND_SCANS = 12
+_MAX_CONCURRENT_OUTBOUND_SCANS = 6
+
+
+class _CapacitySaturatedError(Exception):
+    """Raised when the bounded outbound scan semaphore cannot be acquired in time."""
 
 
 def _public_verification_status(status: dict[str, Any]) -> dict[str, Any]:
@@ -310,8 +314,14 @@ class ScopeScanWSGIApp:
             scan["permalink"] = f"{base}/r/{scan_id}"
             scan["sarif_url"] = f"{base}/api/scans/{scan_id}/sarif"
         if target:
-            scan["badge_url"] = f"{base}/badge/{target}.svg"
-            scan["verification"] = _public_verification_status(self.storage.get_verification_status(target))
+            verif = _public_verification_status(self.storage.get_verification_status(target))
+            scan["verification"] = verif
+            if self.config.mode == "local" or verif.get("verified") or target == "low-level-labs.org":
+                scan["badge_url"] = f"{base}/badge/{target}.svg"
+            elif scan_id:
+                scan["badge_url"] = f"{base}/badge/r/{scan_id}.svg"
+            else:
+                scan["badge_url"] = f"{base}/badge/{target}.svg"
         return scan
 
     def __call__(self, environ: dict[str, Any], start_response: StartResponse) -> Iterable[bytes]:
@@ -692,6 +702,24 @@ class ScopeScanWSGIApp:
                 req_id=req_id,
             )
 
+        if path.startswith("/badge/r/") and path.endswith(".svg"):
+            scan_id = path[len("/badge/r/") : -len(".svg")]
+            scan = self.storage.get_scan(scan_id) if _SCAN_ID_RE.fullmatch(scan_id) else None
+            if scan is not None:
+                svg = render_grade_badge(str(scan.get("grade") or "?"), int(scan.get("security_score", 0)))
+            else:
+                svg = render_grade_badge("?")
+            return self._respond(
+                start_response,
+                "200 OK",
+                "image/svg+xml; charset=utf-8",
+                svg.encode("utf-8"),
+                cache_control="private, max-age=300",
+                extra_headers=[("X-Robots-Tag", "noindex, nofollow")],
+                head_only=head_only,
+                req_id=req_id,
+            )
+
         if path.startswith("/badge/") and path.endswith(".svg"):
             raw_domain = unquote(path[len("/badge/") : -len(".svg")])
             try:
@@ -699,7 +727,12 @@ class ScopeScanWSGIApp:
             except ScopeError:
                 svg = render_grade_badge("?")
             else:
-                latest = self.storage.get_latest_for_domain(domain)
+                allow_domain_badge = (
+                    self.config.mode == "local"
+                    or domain == "low-level-labs.org"
+                    or bool(self.storage.get_verification_status(domain).get("verified"))
+                )
+                latest = self.storage.get_latest_for_domain(domain) if allow_domain_badge else None
                 if latest:
                     svg = render_grade_badge(str(latest.get("grade") or "?"), int(latest.get("security_score", 0)))
                 else:
@@ -1081,7 +1114,25 @@ class ScopeScanWSGIApp:
         if not ok:
             return self._json(start_response, "429 Too Many Requests", {"error": rl_msg}, req_id=req_id)
 
-        if not self._outbound_sem.acquire(timeout=2.0):
+        try:
+            def _do_scan() -> dict[str, Any]:
+                if not self._outbound_sem.acquire(timeout=2.0):
+                    raise _CapacitySaturatedError()
+                try:
+                    res = run_passive_audit(
+                        target,
+                        scope=scope,
+                        modules=selected,
+                        timeout=timeout_val,
+                        storage=self.storage,
+                    )
+                    return self.storage.save_scan(res)
+                finally:
+                    self._outbound_sem.release()
+
+            sf_key = (target, tuple(sorted(selected)), self.config.mode, force_refresh)
+            saved, _coalesced = self._singleflight.do(sf_key, _do_scan, wait_timeout=max(10.0, timeout_val + 8.0))
+        except _CapacitySaturatedError:
             return self._json(
                 start_response,
                 "503 Service Unavailable",
@@ -1089,19 +1140,6 @@ class ScopeScanWSGIApp:
                 extra_headers=[("Retry-After", "3")],
                 req_id=req_id,
             )
-        try:
-            def _do_scan() -> dict[str, Any]:
-                res = run_passive_audit(
-                    target,
-                    scope=scope,
-                    modules=selected,
-                    timeout=timeout_val,
-                    storage=self.storage,
-                )
-                return self.storage.save_scan(res)
-
-            sf_key = (target, tuple(sorted(selected)), self.config.mode, force_refresh)
-            saved, _coalesced = self._singleflight.do(sf_key, _do_scan, wait_timeout=max(10.0, timeout_val + 8.0))
         except ScopeError as exc:
             return self._json(
                 start_response,
@@ -1116,8 +1154,6 @@ class ScopeScanWSGIApp:
                 {"error": str(exc)},
                 req_id=req_id,
             )
-        finally:
-            self._outbound_sem.release()
 
         return self._json(start_response, "200 OK", self._attach_urls(saved), req_id=req_id)
 
@@ -1194,37 +1230,65 @@ class ScopeScanWSGIApp:
         if not ok:
             return self._json(start_response, "429 Too Many Requests", {"error": rl_msg}, req_id=req_id)
 
-        if not self._outbound_sem.acquire(timeout=2.0):
-            return self._json(
-                start_response,
-                "503 Service Unavailable",
-                {"error": "Scanner capacity saturated; please retry in a few seconds."},
-                extra_headers=[("Retry-After", "3")],
-                req_id=req_id,
-            )
+        sf_key = (target, tuple(sorted(selected)), self.config.mode, force_refresh)
+        sem_held = [False]
+        if not self._singleflight.has_inflight(sf_key):
+            if not self._outbound_sem.acquire(timeout=2.0):
+                return self._json(
+                    start_response,
+                    "503 Service Unavailable",
+                    {"error": "Scanner capacity saturated; please retry in a few seconds."},
+                    extra_headers=[("Retry-After", "3")],
+                    req_id=req_id,
+                )
+            sem_held[0] = True
 
         events: queue.Queue[tuple[str, dict[str, Any]] | None] = queue.Queue()
+
+        def _release_sem_once() -> None:
+            if sem_held[0]:
+                sem_held[0] = False
+                self._outbound_sem.release()
 
         def _worker() -> None:
             try:
                 def _on_phase(phase: str, status: str, detail: str) -> None:
                     events.put(("phase", {"phase": phase, "status": status, "detail": detail}))
 
-                result = run_passive_audit(
-                    target,
-                    scope=scope,
-                    modules=selected,
-                    timeout=self.config.default_timeout_sec,
-                    storage=self.storage,
-                    on_progress=_on_phase,
+                def _on_follower() -> None:
+                    _release_sem_once()
+                    events.put(("phase", {"phase": "coalesce", "status": "running", "detail": "Joining in-flight audit for this target"}))
+
+                def _leader_scan() -> dict[str, Any]:
+                    if not sem_held[0]:
+                        if not self._outbound_sem.acquire(timeout=2.0):
+                            raise _CapacitySaturatedError()
+                        sem_held[0] = True
+                    result = run_passive_audit(
+                        target,
+                        scope=scope,
+                        modules=selected,
+                        timeout=self.config.default_timeout_sec,
+                        storage=self.storage,
+                        on_progress=_on_phase,
+                    )
+                    return self.storage.save_scan(result)
+
+                saved, _coalesced = self._singleflight.do(
+                    sf_key,
+                    _leader_scan,
+                    wait_timeout=max(10.0, self.config.default_timeout_sec + 8.0),
+                    on_follower=_on_follower,
                 )
-                saved = self.storage.save_scan(result)
                 events.put(("result", self._attach_urls(saved)))
+            except _CapacitySaturatedError:
+                events.put(("error", {"error": "Scanner capacity saturated; please retry in a few seconds."}))
             except ScopeError as exc:
                 events.put(("error", {"error": str(exc)}))
             except Exception as exc:  # noqa: BLE001 — SSE stream emits clean error event
                 events.put(("error", {"error": f"{type(exc).__name__}: {exc}"}))
             finally:
+                _release_sem_once()
                 events.put(None)
 
         start_response(
@@ -1240,7 +1304,11 @@ class ScopeScanWSGIApp:
 
         def _gen() -> Iterable[bytes]:
             thread = threading.Thread(target=_worker, daemon=True)
-            thread.start()
+            try:
+                thread.start()
+            except Exception:
+                _release_sem_once()
+                raise
             try:
                 while True:
                     try:
@@ -1253,8 +1321,8 @@ class ScopeScanWSGIApp:
                     ev_name, payload = item
                     yield self._sse_event(ev_name, payload)
             finally:
+                # Worker owns _outbound_sem until outbound sockets actually terminate.
                 thread.join(timeout=1.0)
-                self._outbound_sem.release()
 
         return _gen()
 

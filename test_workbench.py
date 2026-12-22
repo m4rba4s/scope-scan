@@ -699,7 +699,11 @@ class SecurityAndEngineTests(unittest.TestCase):
         }
         with (
             patch.object(engine, "resolve_and_validate", return_value=["93.184.216.34"]),
-            patch.object(engine, "pinned_http_request", side_effect=[perfect_https, perfect_http]),
+            patch.object(
+                engine,
+                "pinned_http_request",
+                side_effect=lambda _h, _ip, scheme, **_kw: perfect_https if scheme == "https" else perfect_http,
+            ),
             patch.object(engine, "pinned_tls_probe", return_value=perfect_tls),
             patch.object(engine, "_passive_dns_probe", return_value=perfect_dns),
             patch.object(engine, "_passive_hygiene_probe", return_value=perfect_hygiene),
@@ -771,7 +775,11 @@ class SecurityAndEngineTests(unittest.TestCase):
         }
         with (
             patch.object(engine, "resolve_and_validate", return_value=["37.9.175.189"]),
-            patch.object(engine, "pinned_http_request", side_effect=[weak_https, weak_http]),
+            patch.object(
+                engine,
+                "pinned_http_request",
+                side_effect=lambda _h, _ip, scheme, **_kw: weak_https if scheme == "https" else weak_http,
+            ),
             patch.object(engine, "pinned_tls_probe", return_value=weak_tls),
             patch.object(engine, "_passive_dns_probe", return_value=weak_dns),
             patch.object(engine, "_passive_hygiene_probe", return_value=weak_hygiene),
@@ -1485,11 +1493,26 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(sarif_hdrs.get("x-robots-tag"), "noindex, nofollow")
         self.assertEqual(json.loads(raw_sarif)["version"], "2.1.0")
 
-        # Dynamic SVG badge
+        # Dynamic SVG badge: unverified domain badge MUST NOT act as a cross-tenant oracle in SaaS mode
         status, svg_hdrs, raw_svg = _wsgi_call(self.app, "GET", "/badge/demo.example.svg")
         self.assertEqual(status, 200)
         self.assertIn("image/svg+xml", svg_hdrs.get("content-type", ""))
-        self.assertIn(b"B+ (82/100)", raw_svg)
+        self.assertNotIn(b"B+ (82/100)", raw_svg)
+        self.assertIn(b"unscanned", raw_svg)
+
+        # Capability-scoped badge (/badge/r/<scan_id>.svg) reveals the score with noindex
+        status_cap, cap_hdrs, raw_cap = _wsgi_call(self.app, "GET", f"/badge/r/{scan_id}.svg")
+        self.assertEqual(status_cap, 200)
+        self.assertIn("image/svg+xml", cap_hdrs.get("content-type", ""))
+        self.assertEqual(cap_hdrs.get("x-robots-tag"), "noindex, nofollow")
+        self.assertIn(b"B+ (82/100)", raw_cap)
+
+        # Once ownership is verified, the public domain badge reveals the grade
+        self.app.storage.issue_verification_token("demo.example")
+        self.app.storage.mark_domain_verified("demo.example", method="dns-txt", ttl_days=30)
+        status_v, _, raw_v = _wsgi_call(self.app, "GET", "/badge/demo.example.svg")
+        self.assertEqual(status_v, 200)
+        self.assertIn(b"B+ (82/100)", raw_v)
 
         # OPSEC: public SaaS /api/history/<domain> MUST NOT act as a cross-tenant scan oracle
         status, _, raw_hist = _wsgi_call(self.app, "GET", "/api/history/demo.example")
@@ -1965,8 +1988,11 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(rr["ipv4hint"], ["1.1.1.1"])
 
         with patch.object(wire_quic.socket, "socket") as mock_sock:
-            mock_sock.return_value.__enter__.return_value.recvfrom.side_effect = TimeoutError("timed out")
+            sock_inst = mock_sock.return_value.__enter__.return_value
+            sock_inst.recv.side_effect = TimeoutError("timed out")
             res = wire_quic.probe_quic_udp("example.com", "93.184.216.34", alt_svc='h3=":443"')
+            sock_inst.connect.assert_called_once_with(("93.184.216.34", 443))
+            sock_inst.send.assert_called_once()
         self.assertFalse(res["ok"])
         self.assertFalse(res["udp_reachable"])
         self.assertTrue(res["alt_svc_h3"])
@@ -2813,6 +2839,290 @@ console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.
         self.assertIn("Passive perimeter checks only", ui_html)
         self.assertIn("Hybrid PQ KEX", ui_html)
         self.assertIn("DNS A+AAAA Advertised • IPv6 Unverified", ui_html)
+
+    def test_failure_mode_hardening_p1_p2_p3(self) -> None:
+        import inspect
+        import struct
+        import threading
+        import time
+        import server as srv_mod
+        from scopescan import ownership, wire
+
+        # 7A) Bounded two-tier thread pools and WSGI/outbound caps stay inside TasksMax=64
+        self.assertEqual(engine._SCAN_PROBE_POOL._max_workers, 12)
+        self.assertEqual(engine._SUB_PROBE_POOL._max_workers, 8)
+        self.assertEqual(web._MAX_CONCURRENT_OUTBOUND_SCANS, 6)
+        wsgi_sig = inspect.signature(srv_mod._BoundedWSGIServer.__init__)
+        self.assertEqual(wsgi_sig.parameters["max_workers"].default, 16)
+
+        # 2B) POST /api/scan followers coalesce BEFORE acquiring _outbound_sem (capacity=1 serves 5 concurrent)
+        with tempfile.TemporaryDirectory() as tmp:
+            app_sf = web.create_app(
+                AppConfig(
+                    mode="saas",
+                    db_path=Path(tmp) / "sf.db",
+                    scope_path=Path(tmp) / "scope.txt",
+                    reports_dir=Path(tmp) / "reports",
+                    ui_html_path=REPO_DIR / "index.html",
+                    rate_limit_per_min=50,
+                    target_cooldown_sec=0,
+                    cache_ttl_sec=0,
+                )
+            )
+            self.addCleanup(app_sf.storage.close)
+            app_sf._outbound_sem = threading.BoundedSemaphore(1)
+
+            calls = 0
+            calls_lock = threading.Lock()
+            fake_doc = {
+                "engine_version": "3.3.0",
+                "target": "coalesce.example",
+                "root_domain": "coalesce.example",
+                "addresses": ["93.184.216.34"],
+                "pinned_ip": "93.184.216.34",
+                "reachable": True,
+                "modules_run": ["headers"],
+                "duration_ms": 100,
+                "security_score": 85,
+                "grade": "A-",
+                "applicability_score": 15,
+                "verdict": "low",
+                "server": "nginx",
+                "powered_by": "(none)",
+                "is_nginx": True,
+                "nginx_family": "nginx",
+                "cdn_detected": None,
+                "https_ok": True,
+                "http_redirects_https": True,
+                "missing_headers": [],
+                "missing_cross_origin": [],
+                "header_quality_issues": [],
+                "summary": {"passed": 10, "issues": 0, "total": 10},
+                "checks": [],
+                "details": {"headers": {"response_headers": {"server": "nginx"}}},
+                "remediation": {},
+                "hardening_snippet": "",
+                "scanned_at": "2026-12-22T09:00:00Z",
+                "note": "test",
+            }
+
+            def _slow_audit(target: str, **kwargs: object) -> dict[str, object]:
+                nonlocal calls
+                with calls_lock:
+                    calls += 1
+                time.sleep(0.12)
+                return dict(fake_doc, target=target, root_domain=target)
+
+            statuses: list[int] = []
+            st_lock = threading.Lock()
+
+            def _hit_post(idx: int) -> None:
+                st, _, _ = _wsgi_call(
+                    app_sf,
+                    "POST",
+                    "/api/scan",
+                    body=json.dumps({"domain": "coalesce.example", "modules": ["headers"], "force": True}).encode("utf-8"),
+                    remote_addr=f"198.51.100.{idx + 10}",
+                )
+                with st_lock:
+                    statuses.append(st)
+
+            with patch.object(web, "run_passive_audit", side_effect=_slow_audit):
+                ts = [threading.Thread(target=_hit_post, args=(i,)) for i in range(5)]
+                for t in ts:
+                    t.start()
+                for t in ts:
+                    t.join(timeout=5.0)
+            self.assertEqual(statuses, [200, 200, 200, 200, 200])
+            self.assertEqual(calls, 1)
+
+            # 2A) SSE disconnect MUST NOT release _outbound_sem while worker is still active,
+            # and a concurrent SSE follower MUST coalesce via Singleflight.
+            started_ev = threading.Event()
+            release_worker_ev = threading.Event()
+            worker_thread_ref: list[threading.Thread] = []
+            real_thread_cls = threading.Thread
+
+            def _noop_start_response(_status: str, _hdrs: list[tuple[str, str]]) -> None:
+                return None
+
+            def _capture_thread(*args: object, **kwargs: object) -> threading.Thread:
+                t = real_thread_cls(*args, **kwargs)  # type: ignore[arg-type]
+                worker_thread_ref.append(t)
+                return t
+
+            def _emit_then_block(target: str, **kwargs: object) -> dict[str, object]:
+                started_ev.set()
+                cb = kwargs.get("on_progress")
+                if callable(cb):
+                    cb("dns", "running", "holding socket")
+                release_worker_ev.wait(timeout=5.0)
+                return dict(fake_doc, target=target, root_domain=target)
+
+            with (
+                patch.object(web, "run_passive_audit", side_effect=_emit_then_block),
+                patch.object(web.threading, "Thread", side_effect=_capture_thread),
+            ):
+                sse_gen = app_sf(
+                    {
+                        "REQUEST_METHOD": "GET",
+                        "PATH_INFO": "/api/scan/stream",
+                        "QUERY_STRING": "domain=sse-life.example&modules=headers&force=1",
+                        "REMOTE_ADDR": "198.51.100.203",
+                    },
+                    _noop_start_response,
+                )
+                first_chunk = next(iter(sse_gen))
+                self.assertIn(b"event: phase", first_chunk)
+                self.assertTrue(started_ev.is_set())
+                # Client disconnects early while worker is STILL blocked
+                sse_gen.close()  # type: ignore[attr-defined]
+                self.assertEqual(app_sf._outbound_sem._value, 0, "Semaphore MUST remain held while SSE worker is running")
+
+                # Concurrent SSE follower joins the in-flight scan via Singleflight without needing a new permit
+                follower_events: list[bytes] = []
+
+                def _run_follower() -> None:
+                    fg = app_sf(
+                        {
+                            "REQUEST_METHOD": "GET",
+                            "PATH_INFO": "/api/scan/stream",
+                            "QUERY_STRING": "domain=sse-life.example&modules=headers&force=1",
+                            "REMOTE_ADDR": "198.51.100.204",
+                        },
+                        _noop_start_response,
+                    )
+                    follower_events.extend(list(fg))
+
+                ft = real_thread_cls(target=_run_follower)
+                ft.start()
+                time.sleep(0.05)
+                release_worker_ev.set()
+                ft.join(timeout=5.0)
+                for wt in worker_thread_ref:
+                    wt.join(timeout=5.0)
+                self.assertEqual(app_sf._outbound_sem._value, 1, "Semaphore MUST be released once worker finishes")
+                joined = b"".join(follower_events)
+                self.assertIn(b"coalesce", joined)
+                self.assertIn(b"event: result", joined)
+
+        # 5A) Multi-branch CVE matching (zero FN on Tomcat 10/11, zero FP on PHP 8.2.25 / nginx 1.24.1 / Next.js 14.2.25)
+        def _matched_ids(server: str = "", powered_by: str = "", headers: dict[str, str] | None = None) -> set[str]:
+            res = cve_db.match_target_cves(
+                None,
+                server_header=server,
+                powered_by=powered_by,
+                headers=headers or {},
+                tls_info={"reachable": False},
+            )
+            return {m["cve_id"] for m in res["matches"]}
+
+        self.assertIn("CVE-2025-24813", _matched_ids("Apache-Coyote/1.1 Tomcat/10.1.30"))
+        self.assertIn("CVE-2025-24813", _matched_ids("Tomcat/11.0.1"))
+        self.assertNotIn("CVE-2025-24813", _matched_ids("Tomcat/10.1.35"))
+        self.assertNotIn("CVE-2025-24813", _matched_ids("Tomcat/11.0.3"))
+        self.assertNotIn("CVE-2025-24813", _matched_ids("Tomcat/9.0.99"))
+
+        self.assertNotIn("CVE-2024-4577", _matched_ids("Microsoft-IIS/10.0", powered_by="PHP/8.2.25"))
+        self.assertIn("CVE-2024-4577", _matched_ids("Microsoft-IIS/10.0", powered_by="PHP/8.2.19"))
+        self.assertIn("CVE-2024-4577", _matched_ids("Microsoft-IIS/10.0", powered_by="PHP/8.3.7"))
+
+        self.assertNotIn("CVE-2023-44487", _matched_ids("nginx/1.24.1"))
+        self.assertIn("CVE-2023-44487", _matched_ids("nginx/1.24.0"))
+        self.assertIn("CVE-2023-44487", _matched_ids("nginx/1.25.2"))
+
+        self.assertNotIn("CVE-2025-29927", _matched_ids(powered_by="Next.js/14.2.25"))
+        self.assertIn("CVE-2025-29927", _matched_ids(powered_by="Next.js/14.2.24"))
+        self.assertIn("CVE-2025-29927", _matched_ids(powered_by="Next.js/15.2.2"))
+
+        # 4B) Fragmented TLS ServerHello reassembly + H2 SETTINGS ACK skip in _recv_bounded()
+        ext_sv = struct.pack("!HHH", 0x002B, 2, 0x0304)
+        sh_body = struct.pack("!H", 0x0303) + (b"\x22" * 32) + b"\x00" + struct.pack("!H", 0x1302) + b"\x00" + struct.pack("!H", len(ext_sv)) + ext_sv
+        hs_msg = bytes([0x02]) + len(sh_body).to_bytes(3, "big") + sh_body
+        split_at = len(hs_msg) // 2
+        frag1 = struct.pack("!BHH", 0x16, 0x0303, split_at) + hs_msg[:split_at]
+        frag2 = struct.pack("!BHH", 0x16, 0x0303, len(hs_msg) - split_at) + hs_msg[split_at:]
+
+        class _ChunkSock:
+            def __init__(self, chunks: list[bytes]) -> None:
+                self._chunks = list(chunks)
+
+            def recv(self, _n: int) -> bytes:
+                return self._chunks.pop(0) if self._chunks else b""
+
+        tls_raw = wire._recv_bounded(_ChunkSock([frag1, frag2]), mode="tls")  # type: ignore[arg-type]
+        self.assertEqual(tls_raw, frag1 + frag2)
+        parsed_tls = wire.parse_tls_server_hello(tls_raw, negotiated_alpn="h2")
+        self.assertTrue(parsed_tls["ok"])
+        self.assertEqual(parsed_tls["cipher_hex"], "0x1302")
+
+        h2_ack = (0).to_bytes(3, "big") + struct.pack("!BBI", 0x04, 0x01, 0)
+        h2_payload = struct.pack("!HI", 0x03, 128)
+        h2_real = len(h2_payload).to_bytes(3, "big") + struct.pack("!BBI", 0x04, 0x00, 0) + h2_payload
+        h2_raw = wire._recv_bounded(_ChunkSock([h2_ack, h2_real]), mode="h2")  # type: ignore[arg-type]
+        self.assertEqual(h2_raw, h2_ack + h2_real)
+        parsed_h2 = wire.parse_h2_settings_frame(h2_raw)
+        self.assertTrue(parsed_h2["ok"])
+        self.assertEqual(parsed_h2["max_concurrent_streams"], 128)
+
+        # 1A) HTTPS-only strict .well-known ownership proof
+        with tempfile.TemporaryDirectory() as tmp:
+            st_own = storage.Storage(Path(tmp) / "own.db")
+            self.addCleanup(st_own.close)
+            tok = st_own.issue_verification_token("strict.example")["token"]
+            seen_schemes: list[str] = []
+
+            def _mock_http_html(host: str, ip: str, scheme: str, **kwargs: object) -> dict[str, object]:
+                seen_schemes.append(scheme)
+                return {"reachable": True, "status": 200, "headers": {"content-type": "text/html"}, "body": f"<html>{tok}</html>"}
+
+            with (
+                patch.object(ownership, "dig_records", return_value=[]),
+                patch.object(ownership, "resolve_and_validate", return_value=["93.184.216.34"]),
+                patch.object(ownership, "pinned_http_request", side_effect=_mock_http_html),
+            ):
+                r_html = ownership.verify_domain_ownership("strict.example", st_own)
+            self.assertFalse(r_html["verified"])
+            self.assertEqual(seen_schemes, ["https"])
+
+            # Partial-line reflection rejected
+            def _mock_http_partial(host: str, ip: str, scheme: str, **kwargs: object) -> dict[str, object]:
+                return {"reachable": True, "status": 200, "headers": {"content-type": "text/plain"}, "body": f"prefix {tok} suffix"}
+
+            with (
+                patch.object(ownership, "dig_records", return_value=[]),
+                patch.object(ownership, "resolve_and_validate", return_value=["93.184.216.34"]),
+                patch.object(ownership, "pinned_http_request", side_effect=_mock_http_partial),
+            ):
+                r_partial = ownership.verify_domain_ownership("strict.example", st_own)
+            self.assertFalse(r_partial["verified"])
+
+            # Exact token line with text/plain; charset=utf-8 succeeds over HTTPS
+            def _mock_http_ok(host: str, ip: str, scheme: str, **kwargs: object) -> dict[str, object]:
+                return {"reachable": True, "status": 200, "headers": {"content-type": "text/plain; charset=utf-8"}, "body": f"\n{tok}\n"}
+
+            with (
+                patch.object(ownership, "dig_records", return_value=[]),
+                patch.object(ownership, "resolve_and_validate", return_value=["93.184.216.34"]),
+                patch.object(ownership, "pinned_http_request", side_effect=_mock_http_ok),
+            ):
+                r_ok = ownership.verify_domain_ownership("strict.example", st_own)
+            self.assertTrue(r_ok["verified"])
+            self.assertEqual(r_ok["method"], "well-known-https")
+
+        # 3B) Cross-target diff warning
+        diff_cross = engine.compute_scan_diff(
+            {"scan_id": "aaaa1111", "target": "alpha.example", "security_score": 80, "grade": "B+"},
+            {"scan_id": "bbbb2222", "target": "beta.example", "security_score": 60, "grade": "C"},
+        )
+        self.assertFalse(diff_cross["same_target"])
+        self.assertIn("alpha.example", diff_cross["cross_target_warning"])
+        diff_same = engine.compute_scan_diff(
+            {"scan_id": "aaaa1111", "target": "alpha.example", "security_score": 80, "grade": "B+"},
+            {"scan_id": "bbbb2222", "target": "alpha.example", "security_score": 90, "grade": "A"},
+        )
+        self.assertTrue(diff_same["same_target"])
+        self.assertEqual(diff_same["cross_target_warning"], "")
 
 
 if __name__ == "__main__":
