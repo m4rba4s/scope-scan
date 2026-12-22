@@ -1839,16 +1839,20 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(st_svg, 200)
         self.assertIn("image/svg+xml", hdr_svg.get("content-type", ""))
         self.assertIn(b"<svg", raw_svg)
+        self.assertIn(b'aria-label="LOW-LEVEL-LABS"', raw_svg)
+        self.assertIn(b"#10b981", raw_svg)
 
         st_ico, _, raw_ico = _wsgi_call(self.app, "GET", "/favicon.ico")
         self.assertEqual(st_ico, 200)
         self.assertIn(b"<svg", raw_ico)
 
+        import struct as _struct
         st_og, hdr_og, raw_og = _wsgi_call(self.app, "GET", "/og-card.png")
         self.assertEqual(st_og, 200)
         self.assertEqual(hdr_og.get("content-type"), "image/png")
         self.assertEqual(hdr_og.get("cross-origin-resource-policy"), "cross-origin")
         self.assertTrue(raw_og.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(_struct.unpack(">II", raw_og[16:24]), (1200, 630))
 
         st_robots, hdr_robots, raw_robots = _wsgi_call(self.app, "GET", "/robots.txt")
         self.assertEqual(st_robots, 200)
@@ -1869,6 +1873,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             "/favicon.svg",
             'property="og:image"',
             'class="suite-bar"',
+            "<span>LOW-LEVEL-LABS</span>",
             "prefers-reduced-motion",
             "gauge-arc",
             "renderHistorySparkline",
@@ -3517,8 +3522,12 @@ console.log('EBPF_LINUX_739_FIXES_OK');
         self.assertIn("EBPF-008", r_html)
         self.assertIn("EBPF-009", r_html)
         self.assertIn("50,000", r_html)
+        self.assertIn("24,309", r_html)
+        self.assertIn("6,708", r_html)
+        self.assertIn("43 / ~2,431", r_html)
         self.assertIn("results_linux_7.3.9_post_fix", r_html)
         self.assertIn("results_linux_7.3.9_50k", r_html)
+        self.assertIn("results_linux_7.3.9_50k_tnum.md", r_html)
         self.assertIn("6 missions", r_html)
         self.assertIn("not additive", r_html)
         self.assertIn("https://medium.com/@funcybot", r_html)

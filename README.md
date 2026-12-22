@@ -1,4 +1,4 @@
-# ScopeScan — Web Perimeter Audit, Wire Dissector & Hardening Tool
+# LOW-LEVEL-LABS — Perimeter Audit (ScopeScan), Wire Dissector & Security Labs
 
 [![Verify](https://github.com/m4rba4s/scope-scan/actions/workflows/ci.yml/badge.svg)](https://github.com/m4rba4s/scope-scan/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
@@ -7,7 +7,7 @@
 
 Part of **[Low-Level Labs](https://low-level-labs.org)** • Built by **the 0utspoken** ([funcybot@gmail.com](mailto:funcybot@gmail.com) • [Medium](https://medium.com/@funcybot))
 
-![ScopeScan — Low-Level Labs](assets/og-card.png)
+![LOW-LEVEL-LABS — Perimeter Audit, Wire Telemetry & Security Labs](assets/og-card.png)
 
 ## One-Command Local Run (Zero `pip install`)
 
@@ -19,7 +19,7 @@ Open `http://127.0.0.1:8088/` and click **View Sample Report (Instant)** or run 
 
 ## Research Notes & Engineering Writeups
 
-- **[Differential Fuzzing a Browser eBPF Verifier Against Linux 7.3.9](https://low-level-labs.org/research/)** ([fuzzer](research/ebpf_diff_fuzzer.py) • [50k 5-seed report](research/results_linux_7.3.9_50k.md)) — 50,000 generated XDP programs across 5 seeds at 1,323 prog/s against real `BPF_PROG_LOAD`, 5 real verifier/ISA bugs fixed (`tnumAdd`/`tnumSub`/`tnumIntersect`), 2 Linux `7.3.9` dead-branch quirks documented with `log_level=2` traces, and a public **Break My Simulator** divergence tracker.
+- **[Differential Fuzzing a Browser eBPF Verifier Against Linux 7.3.9](https://low-level-labs.org/research/)** ([fuzzer](research/ebpf_diff_fuzzer.py) • [50k pre-tnum](research/results_linux_7.3.9_50k.md) • [50k post-tnum](research/results_linux_7.3.9_50k_tnum.md)) — 50,000 generated XDP programs across 5 seeds at 1,561 prog/s against real `BPF_PROG_LOAD`, 5 real verifier/ISA bugs fixed (`tnumAdd`/`tnumSub`/`tnumIntersect`), **`CLASS_C_STATE_DRIFT` collapsed 4.2× (`182 → 43`, `1.77%`)**, 2 Linux `7.3.9` dead-branch quirks documented with `log_level=2` traces, and a public **Break My Simulator** divergence tracker.
 - **[Parsing Raw TLS 1.3 ServerHello & ML-KEM Key Shares in Pure Python Stdlib](https://low-level-labs.org/writeups/tls-serverhello/)** ([source](assets/writeup-tls.html) • [dissector](scopescan/wire.py)) — byte layout of a 1,215B hybrid PQ `ServerHello`, why random bytes fail FIPS 203 `q = 3329` modulus checks, fragmented TLS records, cipher-order drift, and single-resolve IP pinning.
 
 ## What ScopeScan Does

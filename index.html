@@ -9,17 +9,17 @@
   <meta name="description" content="Real-time web perimeter posture audit, raw TLS/JA4S &amp; ML-KEM wire inspector, CISA KEV CVE triage, and interactive ASLR/KASLR/eBPF XDP security labs by the 0utspoken." />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Low-Level Labs" />
-  <meta property="og:title" content="ScopeScan Engine &amp; Low-Level Security Labs" />
+  <meta property="og:title" content="LOW-LEVEL-LABS — Perimeter Audit, Wire Telemetry &amp; Security Labs" />
   <meta property="og:description" content="Zero-dep Python stdlib perimeter audit engine, TLS/JA4S + ML-KEM wire inspector, CISA KEV CVE triage, and browser-sandboxed ASLR/KASLR/eBPF XDP training labs." />
   <meta property="og:url" content="https://low-level-labs.org/" />
   <meta property="og:image" content="https://low-level-labs.org/og-card.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="ScopeScan Engine &amp; Low-Level Security Labs" />
+  <meta name="twitter:title" content="LOW-LEVEL-LABS — Perimeter Audit, Wire Telemetry &amp; Security Labs" />
   <meta name="twitter:description" content="Real-time perimeter audit, raw TLS/JA4S &amp; ML-KEM wire telemetry, and ASLR/KASLR/eBPF XDP labs." />
   <meta name="twitter:image" content="https://low-level-labs.org/og-card.png" />
-  <title>ScopeScan Engine — Real-Time Web Perimeter &amp; Hardening Telemetry</title>
+  <title>LOW-LEVEL-LABS — Perimeter Audit, Wire Dissector &amp; Security Labs</title>
   <style>
     :root {
       --bg: #060a10;
@@ -247,13 +247,12 @@
     .brand { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; transition: opacity 0.14s ease; }
     .brand:hover { opacity: 0.9; }
     .brand-icon {
-      width: 40px; height: 40px; border-radius: 11px;
-      background: linear-gradient(135deg, #0ea5e9, #4f46e5);
-      border: 1px solid rgba(186, 230, 253, 0.28);
+      width: 42px; height: 42px; border-radius: 11px;
+      background: linear-gradient(145deg, #051b11 0%, #092c1d 55%, #04120c 100%);
+      border: 1px solid rgba(16, 185, 129, 0.55);
       display: grid; place-items: center;
-      font-family: var(--mono); font-weight: 800; font-size: 0.9rem; color: #f0f9ff;
       flex-shrink: 0;
-      box-shadow: 0 4px 14px rgba(14, 165, 233, 0.28);
+      box-shadow: 0 4px 16px rgba(16, 185, 129, 0.28), inset 0 1px 0 rgba(110, 231, 183, 0.22);
     }
     .brand-svg { width: 100%; height: 100%; display: block; }
     .brand h1 { font-size: 1.05rem; font-weight: 800; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -1743,7 +1742,7 @@
         <span class="suite-hex">6D 65 6C 74 69 6E 67 5F 72 65 61 6C 69 74 79</span>
       </a>
       <div class="suite-links">
-        <button type="button" class="suite-link active" id="suiteScopeScan" data-action="set-view" data-arg="audit">&bull; ScopeScan</button>
+        <button type="button" class="suite-link active" id="suiteScopeScan" data-action="set-view" data-arg="audit">&bull; Audit Engine</button>
         <a class="suite-link" href="/labs/aslr/">ASLR Lab</a>
         <a class="suite-link" href="/labs/kaslr/">KASLR Lab</a>
         <a class="suite-link" id="suiteEbpf" href="/labs/ebpf/">eBPF &amp; XDP Lab</a>
@@ -1754,20 +1753,32 @@
     </div>
 
     <header class="topbar">
-      <a class="brand" href="/" title="Return to ScopeScan Home">
+      <a class="brand" href="/" title="Return to LOW-LEVEL-LABS Home">
         <div class="brand-icon" aria-hidden="true">
           <svg class="brand-svg" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M7.5 13 L7.5 8.5 Q7.5 7.5 8.5 7.5 L13 7.5" stroke="#bae6fd" stroke-opacity="0.55" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
-            <path d="M27 7.5 L31.5 7.5 Q32.5 7.5 32.5 8.5 L32.5 13" stroke="#bae6fd" stroke-opacity="0.55" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
-            <path d="M7.5 27 L7.5 31.5 Q7.5 32.5 8.5 32.5 L13 32.5" stroke="#bae6fd" stroke-opacity="0.55" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
-            <path d="M27 32.5 L31.5 32.5 Q32.5 32.5 32.5 31.5 L32.5 27" stroke="#bae6fd" stroke-opacity="0.55" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
-            <path d="M9.5 20 L15.2 20 L18.0 13.5 L21.4 26.5 L24.0 20 L29.0 20" stroke="#f0f9ff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"></path>
-            <path d="M26.4 17.0 L30.2 20.0 L26.4 23.0" stroke="#a5f3fc" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M5 10 L9 5 L29 5 L32 8 L35 8 L35 23 L31 27 L35 31 L30 35 L11 35 L5 29 L5 20 L8 17 L5 14 Z" fill="#0b3422" stroke="#10b981" stroke-opacity="0.72" stroke-width="1.1" stroke-linejoin="round"></path>
+            <path d="M16 13 L16 8.5 L12.5 8.5" stroke="#10b981" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M24 13 L24 8.5 L27.5 8.5" stroke="#34d399" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M13 24 L8.5 24 L8.5 27.5" stroke="#34d399" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M27 16 L31.5 16 L31.5 12.5" stroke="#10b981" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M24 27 L24 31.5 L27.5 31.5" stroke="#10b981" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M16 27 L16 31.5 L12.5 31.5" stroke="#34d399" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"></path>
+            <circle cx="11.2" cy="8.5" r="1.4" fill="#04120c" stroke="#34d399" stroke-width="1"></circle>
+            <circle cx="28.8" cy="8.5" r="1.4" fill="#04120c" stroke="#a7f3d0" stroke-width="1"></circle>
+            <circle cx="8.5" cy="28.8" r="1.4" fill="#04120c" stroke="#a7f3d0" stroke-width="1"></circle>
+            <circle cx="31.5" cy="11.2" r="1.4" fill="#04120c" stroke="#34d399" stroke-width="1"></circle>
+            <circle cx="28.8" cy="31.5" r="1.4" fill="#04120c" stroke="#34d399" stroke-width="1"></circle>
+            <circle cx="11.2" cy="31.5" r="1.4" fill="#04120c" stroke="#34d399" stroke-width="1"></circle>
+            <path d="M16 10.2 V13 M20 10.2 V13 M24 10.2 V13 M16 27 V29.8 M20 27 V29.8 M24 27 V29.8 M10.2 16 H13 M10.2 20 H13 M10.2 24 H13 M27 16 H29.8 M27 20 H29.8 M27 24 H29.8" stroke="#6ee7b7" stroke-width="1.25" stroke-linecap="round"></path>
+            <rect x="13" y="13" width="14" height="14" rx="2.2" fill="#04120b" stroke="#34d399" stroke-width="1.4"></rect>
+            <circle cx="16" cy="16" r="1.1" fill="#4ade80"></circle>
+            <rect x="17.2" y="17.2" width="5.6" height="5.6" rx="0.9" fill="#10b981" fill-opacity="0.28" stroke="#6ee7b7" stroke-width="1"></rect>
+            <rect x="19" y="19" width="2" height="2" rx="0.4" fill="#bbf7d0"></rect>
           </svg>
         </div>
         <div>
           <h1>
-            <span>ScopeScan</span>
+            <span>LOW-LEVEL-LABS</span>
             <span class="badge amber u-hidden" id="hdrModeBadge">LOCAL</span>
             <span class="badge muted" id="hdrStatsBadge">v3.3</span>
           </h1>
@@ -2107,7 +2118,7 @@
 
     <footer class="site-footer">
       <div>
-        <strong>ScopeScan v3.3</strong> &bull; Low-Level Labs &bull; <span class="brand-handle">the 0utspoken</span> &bull;
+        <strong>LOW-LEVEL-LABS v3.3</strong> &bull; <span class="brand-handle">the 0utspoken</span> &bull;
         Python stdlib &bull; TLS/JA4S &amp; ML-KEM &bull; HTTP/2 &amp; QUIC &bull; Linux TCP_INFO &bull; SHA-256 CSP
       </div>
       <div class="footer-links">

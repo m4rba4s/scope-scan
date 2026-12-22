@@ -258,7 +258,7 @@
         <span class="suite-hex">6D 65 6C 74 69 6E 67 5F 72 65 61 6C 69 74 79</span>
       </a>
       <nav class="suite-links" aria-label="Low-Level Labs Suite">
-        <a class="suite-link" href="/">ScopeScan</a>
+        <a class="suite-link" href="/">Audit Engine</a>
         <a class="suite-link" href="/labs/aslr/">ASLR Lab</a>
         <a class="suite-link" href="/labs/kaslr/">KASLR Lab</a>
         <a class="suite-link" href="/labs/ebpf/">eBPF &amp; XDP Lab</a>
@@ -311,12 +311,12 @@
 
       <div class="kpi-grid">
         <div class="kpi"><div class="kpi-lbl">Kernel</div><div class="kpi-val">7.3.9</div></div>
-        <div class="kpi"><div class="kpi-lbl">5-Seed Sweep</div><div class="kpi-val">50,000 / 1,323/s</div></div>
+        <div class="kpi"><div class="kpi-lbl">5-Seed Sweep</div><div class="kpi-val">50,000 / 1,561/s</div></div>
         <div class="kpi"><div class="kpi-lbl">6 Missions (×2 var)</div><div class="kpi-val green">12 / 12 Agree</div></div>
-        <div class="kpi"><div class="kpi-lbl">Agree (Pass / Rej)</div><div class="kpi-val">24,277 / 18,971</div></div>
+        <div class="kpi"><div class="kpi-lbl">Agree (Pass / Rej)</div><div class="kpi-val">24,309 / 18,968</div></div>
         <div class="kpi"><div class="kpi-lbl">Runtime Unsound</div><div class="kpi-val green">0 / 50,000*</div></div>
-        <div class="kpi"><div class="kpi-lbl">Class B (50k)</div><div class="kpi-val amber">6,740</div></div>
-        <div class="kpi"><div class="kpi-lbl">State Drift (10% sub)</div><div class="kpi-val amber">182 / ~2,428</div></div>
+        <div class="kpi"><div class="kpi-lbl">Class B (50k)</div><div class="kpi-val amber">6,708</div></div>
+        <div class="kpi"><div class="kpi-lbl">State Drift (10% sub)</div><div class="kpi-val green">43 / ~2,431 (1.77%)</div></div>
         <div class="kpi"><div class="kpi-lbl">Assembly Errors</div><div class="kpi-val green">0</div></div>
       </div>
 
@@ -334,7 +334,8 @@
               <th>Classification (Mutually Exclusive)</th>
               <th class="num">Baseline (2k)</th>
               <th class="num">Post-Fix #1 (2k)</th>
-              <th class="num">50k (5 Seeds)</th>
+              <th class="num">50k Pre-tnum</th>
+              <th class="num">50k Post-tnum</th>
               <th>Notes</th>
             </tr>
           </thead>
@@ -344,6 +345,7 @@
               <td class="num">905</td>
               <td class="num">947</td>
               <td class="num">24,277</td>
+              <td class="num">24,309</td>
               <td><code>signed_unsigned_cross</code> &amp; <code>pkt_ptr_math</code>: 0 Class A/B across 50k</td>
             </tr>
             <tr>
@@ -351,6 +353,7 @@
               <td class="num">770</td>
               <td class="num">789</td>
               <td class="num">18,971</td>
+              <td class="num">18,968</td>
               <td>Invalid shifts, <code>R1=ctx</code> &amp; <code>imm32</code> sign-ext all caught</td>
             </tr>
             <tr>
@@ -358,17 +361,20 @@
               <td class="num">21</td>
               <td class="num">2</td>
               <td class="num">12</td>
-              <td><code>0.024%</code> &mdash; all 12 are dead branches Linux <code>7.3.9</code> failed to prune (<code>EBPF-008</code>, <code>EBPF-009</code>)</td>
+              <td class="num">15</td>
+              <td><code>0.030%</code> &mdash; all 15 are dead branches Linux <code>7.3.9</code> failed to prune (<code>EBPF-008</code>: 11, <code>EBPF-009</code>: 4)</td>
             </tr>
             <tr>
               <td><code>CLASS_B_IMPRECISION</code></td>
               <td class="num">304</td>
               <td class="num">262</td>
               <td class="num">6,740</td>
-              <td>100% accounted for in the breakdown below</td>
+              <td class="num">6,708</td>
+              <td><code>-32</code> after <code>tnumAdd</code>/<code>tnumSub</code>/<code>tnumIntersect</code>; 100% accounted for below</td>
             </tr>
             <tr>
               <td><code>ASSEMBLY_ERROR</code></td>
+              <td class="num">0</td>
               <td class="num">0</td>
               <td class="num">0</td>
               <td class="num">0</td>
@@ -379,21 +385,24 @@
               <td class="num"><strong>2,000</strong></td>
               <td class="num"><strong>2,000</strong></td>
               <td class="num"><strong>50,000</strong></td>
-              <td>Elapsed: <code>1.778s</code> / <code>1.656s</code> / <code>37.791s</code> (<code>1,323.1 prog/s</code>)</td>
+              <td class="num"><strong>50,000</strong></td>
+              <td>Elapsed: <code>1.778s</code> / <code>1.656s</code> / <code>37.791s</code> / <code>32.033s</code> (<code>1,560.9 prog/s</code>)</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <div class="callout">
+      <div class="callout green">
         <strong>Secondary Metric — <code>CLASS_C_STATE_DRIFT</code> (not additive to the program total):</strong>
         Measured on a 10% <code>log_level=2</code> sample of <code>AGREE_PASS</code> programs. Baseline logged
         <code>25</code> drift hits; Post-Fix #1 logged <code>44</code> after adding constant-register parsing
         (<code>32</code> opposite-DFS <code>R0</code> exit-order noise, <code>1</code> hex-signed formatting bug,
-        <code>11</code> benign <code>tnum_intersect</code> tightness diffs). After fixing both comparator bugs, the
-        <strong>50,000-program sweep</strong> logged <code>182</code> benign tightness diffs across ~<code>2,428</code>
-        sampled programs (<code>7.5%</code>, zero <code>R0</code> or hex-signed noise). Implementing
-        <code>tnumAdd</code>, <code>tnumSub</code>, and <code>tnumIntersect</code> closes the majority of those remaining diffs.
+        <code>11</code> benign <code>tnum_intersect</code> tightness diffs). On the 5-seed 50k sweep, fixing both
+        comparator bugs left <code>182</code> benign tightness diffs across ~<code>2,428</code> sampled programs
+        (<code>7.5%</code>). After implementing <code>tnumAdd</code>, <code>tnumSub</code>, and
+        <code>tnumIntersect</code>, the <strong>identical 50k post-<code>tnum</code> sweep</strong> collapsed
+        <code>CLASS_C_STATE_DRIFT</code> <strong>4.2&times; (<code>-76.4%</code>): <code>182 &rarr; 43</code></strong>
+        across ~<code>2,431</code> sampled programs (<strong><code>1.77%</code></strong>).
       </div>
 
       <h3>Complete <code>CLASS_B_IMPRECISION</code> Breakdown (Zero Unexplained Tail)</h3>
@@ -404,7 +413,8 @@
               <th>Category</th>
               <th class="num">Baseline (2k)</th>
               <th class="num">Post-Fix #1 (2k)</th>
-              <th class="num">50k (5 Seeds)</th>
+              <th class="num">50k Pre-tnum</th>
+              <th class="num">50k Post-tnum</th>
               <th>Root Cause &amp; Disposition</th>
             </tr>
           </thead>
@@ -414,12 +424,14 @@
               <td class="num">19</td>
               <td class="num">0</td>
               <td class="num">0</td>
+              <td class="num">0</td>
               <td><code>jge</code>/<code>jle</code> strict <code>&lt;</code> guard proved <code>off + 1</code> bytes &mdash; <span class="badge green">FIXED (EBPF-003)</span></td>
             </tr>
             <tr>
               <td>Uninitialized stack reads</td>
               <td class="num">92</td>
               <td class="num">92</td>
+              <td class="num">2,572</td>
               <td class="num">2,572</td>
               <td><code>fp-16</code> load (1,574) + uninit map key <code>[r10-8]</code> (998) allowed by <code>CAP_BPF</code> (<code>allow_ptr_leaks</code>) &mdash; <span class="badge muted">INTENTIONAL (EBPF-005)</span></td>
             </tr>
@@ -428,6 +440,7 @@
               <td class="num">138</td>
               <td class="num">138</td>
               <td class="num">3,537</td>
+              <td class="num">3,537</td>
               <td>Non-constant <code>jgt r3, r4, drop</code>; simulator skips narrowing <code>r3 &lt;= r4.umax</code> &mdash; <span class="badge amber">OPEN (EBPF-006)</span></td>
             </tr>
             <tr>
@@ -435,20 +448,23 @@
               <td class="num">55</td>
               <td class="num">32</td>
               <td class="num">612</td>
-              <td>Simulator rejects <code>add r0, r3</code> eagerly when <code>r3.umax &gt; 64B</code> even with no dereference; Linux checks lazily at <code>check_mem_access()</code>.</td>
+              <td class="num">595</td>
+              <td><code>485 + 109 + 1</code> (down <code>-17</code> post-<code>tnum</code>): simulator rejects <code>add r0, r3</code> eagerly when <code>r3.umax &gt; 64B</code> even with no dereference; Linux checks lazily at <code>check_mem_access()</code>.</td>
             </tr>
             <tr>
-              <td>Missing <code>tnum_intersect</code></td>
+              <td><code>tnum_intersect</code> / pow2 range boundary</td>
               <td class="num">0</td>
               <td class="num">0</td>
               <td class="num">19</td>
-              <td><code>lsh r3, 31; jgt r3, 64</code>: Linux proved <code>R3=0</code> via <code>tnum_intersect</code> &mdash; <span class="badge green">FIXED</span></td>
+              <td class="num">4</td>
+              <td>Down <code>-15</code> after <code>tnumIntersect</code>; remaining 4 are <code>or r3, 31; jslt r3, 63; jsgt r3, 64</code> where <code>tnum_range(63, 64)</code> spans <code>[0..127]</code>, leaving <code>umax=64</code> vs Linux&rsquo;s <code>63</code>.</td>
             </tr>
             <tr>
               <td><strong>Total <code>CLASS_B_IMPRECISION</code></strong></td>
               <td class="num"><strong>304</strong></td>
               <td class="num"><strong>262</strong></td>
               <td class="num"><strong>6,740</strong></td>
+              <td class="num"><strong>6,708</strong></td>
               <td><strong>100% accounted for</strong> (no uncategorized tail)</td>
             </tr>
           </tbody>
@@ -619,16 +635,18 @@ Suggestion:
         </div>
       </div>
 
-      <h4>Exhibit F &middot; Dead-Branch Pruning Quirks in Live Linux <code>7.3.9</code> (50,000-Program Sweep: 12 / 50,000 hits)</h4>
+      <h4>Exhibit F &middot; Dead-Branch Pruning Quirks in Live Linux <code>7.3.9</code> (50,000-Program Sweep: 15 / 50,000 post-<code>tnum</code>)</h4>
       <p>
         Scaling to <strong>50,000 programs across 5 seeds</strong> (<code>1337, 2026, 4242, 9001, 31337</code>) surfaced
-        only two rare edge cases (<code>0.024%</code>) &mdash; and <code>log_level=2</code> traces proved both are
+        only two rare edge cases (<code>12</code> hits pre-<code>tnum</code>, <code>15</code> hits / <code>0.030%</code>
+        post-<code>tnum</code> &mdash; +3 in <code>W1</code> because <code>tnumAdd</code>/<code>tnumSub</code> now proves
+        three additional dead branches unreachable!). <code>log_level=2</code> traces proved both are
         <strong>unreachable dead paths</strong> where Linux <code>7.3.9</code> failed to prune the impossible branch and
-        instead collapsed <code>R3</code> to an impossible constant! (Zero runtime memory-safety unsoundness.)
+        instead collapsed <code>R3</code> to an impossible constant (zero runtime memory-safety unsoundness).
       </p>
       <div class="exhibit-grid">
         <div class="exhibit-col">
-          <div class="lbl">W1 (8 hits) &middot; Linux 7.3.9 log_level=2</div>
+          <div class="lbl">W1 (11 hits post-tnum / 8 pre-tnum) &middot; Linux 7.3.9 log_level=2</div>
 <pre>13: (67) r3 &lt;&lt;= 16
 14: (07) r3 += -4
   ; R3=scalar(var_off=(0xfffc; 0xffffffffffff0000))
@@ -659,8 +677,9 @@ math between map_value pointer and -4294967296 is not allowed</pre>
         <code>assets/ebpf-engine.js</code> with offline Node.js regression tests. Raw reports live at
         <a class="link-accent" href="https://github.com/m4rba4s/scope-scan/blob/main/research/results_linux_7.3.9.md" target="_blank" rel="noopener noreferrer">2k baseline ↗</a>,
         <a class="link-accent" href="https://github.com/m4rba4s/scope-scan/blob/main/research/results_linux_7.3.9_post_fix.md" target="_blank" rel="noopener noreferrer">2k post-fix ↗</a>,
+        <a class="link-accent" href="https://github.com/m4rba4s/scope-scan/blob/main/research/results_linux_7.3.9_50k.md" target="_blank" rel="noopener noreferrer">50k pre-tnum ↗</a>,
         and
-        <a class="link-accent" href="https://github.com/m4rba4s/scope-scan/blob/main/research/results_linux_7.3.9_50k.md" target="_blank" rel="noopener noreferrer">50k 5-seed sweep ↗</a>.
+        <a class="link-accent" href="https://github.com/m4rba4s/scope-scan/blob/main/research/results_linux_7.3.9_50k_tnum.md" target="_blank" rel="noopener noreferrer">50k post-tnum sweep ↗</a>.
         <strong>Scope caveat:</strong> 50,000 programs across 5 seeds on one kernel
         (<code>7.3.9-300.fc45.x86_64</code>) and 6 self-authored generators is strong empirical regression evidence,
         not a formal soundness proof. Cross-kernel validation (e.g., Linux <code>6.6 LTS</code> / <code>6.12 LTS</code>)
@@ -775,7 +794,7 @@ math between map_value pointer and -4294967296 is not allowed</pre>
               </td>
               <td>Sim (now): <code>tnumAdd</code> proves dead branch &amp; prunes<br />Linux <code>7.3.9</code>: collapses dead path to <code>R3=0xfffc</code> &amp; rejects</td>
               <td><span class="badge green">tnumAdd FIXED</span></td>
-              <td>50k 5-seed sweep (8 hits)</td>
+              <td>50k 5-seed sweep (11 hits post-tnum / 8 pre-tnum)</td>
             </tr>
             <tr>
               <td><code>EBPF-009</code></td>
@@ -827,7 +846,7 @@ math between map_value pointer and -4294967296 is not allowed</pre>
   <footer class="site-footer">
     <span>Low-Level Labs &middot; Written by <strong>the 0utspoken</strong> &middot; Pure HTML/CSS, zero JavaScript, SHA-256 CSP</span>
     <div class="footer-links">
-      <a class="btn" href="/">ScopeScan</a>
+      <a class="btn" href="/">Audit Engine</a>
       <a class="btn" href="/labs/aslr/">ASLR Lab</a>
       <a class="btn" href="/labs/kaslr/">KASLR Lab</a>
       <a class="btn" href="/labs/ebpf/">eBPF &amp; XDP Lab</a>
