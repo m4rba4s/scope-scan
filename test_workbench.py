@@ -1904,6 +1904,60 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
                 self.assertIn(label, bar_html, f"Missing {label!r} in suite-bar on {route}")
             self.assertNotIn("engineered by <strong>the 0utspoken</strong>", bar_html, route)
             self.assertNotIn("ScopeScan Engine", bar_html, route)
+
+        # Verify /api/edge O(1) telemetry endpoint & strict CF header sanitization
+        edge_cfg = web.AppConfig(
+            mode=self.app.config.mode,
+            db_path=self.app.config.db_path,
+            ui_html_path=self.app.config.ui_html_path,
+            trust_cf_proxy=True,
+        )
+        edge_app = web.ScopeScanWSGIApp(edge_cfg, storage=self.app.storage)
+        st_edge, hdr_edge, raw_edge = _wsgi_call(
+            edge_app,
+            "GET",
+            "/api/edge",
+            remote_addr="127.0.0.1",
+            extra_env={
+                "HTTP_CF_CONNECTING_IP": "203.0.113.42",
+                "HTTP_CF_IPCOUNTRY": "CZ",
+                "HTTP_CF_RAY": "a6dfee657f51e1a5-VIE",
+            },
+        )
+        self.assertEqual(st_edge, 200)
+        self.assertIn("no-store", hdr_edge.get("cache-control", ""))
+        edge_data = json.loads(raw_edge.decode("utf-8"))
+        self.assertEqual(edge_data["status"], "online")
+        self.assertEqual(edge_data["client_ip"], "203.0.113.42")
+        self.assertEqual(edge_data["country"], "CZ")
+        self.assertEqual(edge_data["edge_colo"], "VIE")
+        self.assertIsInstance(edge_data["uptime_sec"], int)
+        self.assertIsInstance(edge_data["active_scans"], int)
+        self.assertGreaterEqual(edge_data["max_scans"], 1)
+
+        st_spoof, _, raw_spoof = _wsgi_call(
+            edge_app,
+            "GET",
+            "/api/edge",
+            remote_addr="127.0.0.1",
+            extra_env={
+                "HTTP_CF_IPCOUNTRY": "<x>",
+                "HTTP_CF_RAY": "bad-ray-<script>",
+            },
+        )
+        self.assertEqual(st_spoof, 200)
+        spoof_data = json.loads(raw_spoof.decode("utf-8"))
+        self.assertEqual(spoof_data["country"], "N/A")
+        self.assertEqual(spoof_data["edge_colo"], "DIRECT")
+
+        for needle in (
+            'id="hdrTelemetry"',
+            'id="htSparkSvg"',
+            'data-action="ping-edge"',
+            'data-action="toggle-edge-live"',
+            'data-action="copy-client-ip"',
+        ):
+            self.assertIn(needle, html)
         for needle in (
             "/favicon.svg",
             'property="og:image"',

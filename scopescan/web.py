@@ -15,6 +15,7 @@ import re
 import secrets
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -146,6 +147,7 @@ class ScopeScanWSGIApp:
             self._research_bytes, self._research_http_csp = b"", self._http_csp
         self._outbound_sem = threading.BoundedSemaphore(_MAX_CONCURRENT_OUTBOUND_SCANS)
         self._singleflight = Singleflight()
+        self._started_monotonic = time.monotonic()
 
     @staticmethod
     def _load_static_html(html_path: Path) -> tuple[bytes, str]:
@@ -388,6 +390,46 @@ class ScopeScanWSGIApp:
                     req_id=req_id,
                 )
             if method in {"GET", "HEAD"}:
+                if path == "/api/edge":
+                    peer_is_local = False
+                    try:
+                        peer_is_local = ipaddress.ip_address(peer_raw).is_loopback
+                    except ValueError:
+                        peer_is_local = False
+                    country = "LOCAL" if peer_is_local else "N/A"
+                    edge_colo = "DIRECT"
+                    if self.config.trust_cf_proxy and peer_is_local:
+                        raw_cc = str(environ.get("HTTP_CF_IPCOUNTRY") or "").strip().upper()
+                        if re.fullmatch(r"[A-Z]{2}", raw_cc):
+                            country = raw_cc
+                        elif raw_cc:
+                            country = "N/A"
+                        raw_ray = str(environ.get("HTTP_CF_RAY") or "").strip()
+                        if "-" in raw_ray:
+                            cand_colo = raw_ray.rsplit("-", 1)[-1].strip().upper()
+                            if re.fullmatch(r"[A-Z]{3}", cand_colo):
+                                edge_colo = cand_colo
+                    uptime_sec = max(0, int(time.monotonic() - self._started_monotonic))
+                    active_scans = max(
+                        0,
+                        _MAX_CONCURRENT_OUTBOUND_SCANS
+                        - getattr(self._outbound_sem, "_value", _MAX_CONCURRENT_OUTBOUND_SCANS),
+                    )
+                    return self._json(
+                        _wrapped_start_response,
+                        "200 OK",
+                        {
+                            "status": "online",
+                            "client_ip": client_ip,
+                            "country": country,
+                            "edge_colo": edge_colo,
+                            "uptime_sec": uptime_sec,
+                            "active_scans": active_scans,
+                            "max_scans": _MAX_CONCURRENT_OUTBOUND_SCANS,
+                        },
+                        head_only=(method == "HEAD"),
+                        req_id=req_id,
+                    )
                 if path in {"/api/scan/stream", "/api/v1/audit/stream"} and method == "GET":
                     return self._handle_scan_stream(
                         query,
