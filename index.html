@@ -247,12 +247,11 @@
     .brand { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; transition: opacity 0.14s ease; }
     .brand:hover { opacity: 0.9; }
     .brand-icon {
-      width: 42px; height: 42px; border-radius: 11px;
-      background: linear-gradient(145deg, #0c1422 0%, #070c14 100%);
-      border: 1px solid rgba(52, 211, 153, 0.38);
+      width: 46px; height: 46px; border-radius: 10px;
+      background: transparent;
+      border: none;
       display: grid; place-items: center;
       flex-shrink: 0;
-      box-shadow: 0 4px 16px rgba(16, 185, 129, 0.16), inset 0 1px 0 rgba(153, 246, 228, 0.12);
     }
     .brand-svg { width: 100%; height: 100%; display: block; }
     .brand h1 { font-size: 1.05rem; font-weight: 800; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -1755,32 +1754,111 @@
     <header class="topbar">
       <a class="brand" href="/" title="Return to LOW-LEVEL-LABS Home">
         <div class="brand-icon" aria-hidden="true">
-          <svg class="brand-svg" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect x="6" y="6" width="4" height="4" rx="0.7" fill="#10b981"></rect>
-            <rect x="12" y="6" width="4" height="4" rx="0.7" fill="#142234" fill-opacity="0.72"></rect>
-            <rect x="18" y="6" width="4" height="4" rx="0.7" fill="#142234" fill-opacity="0.72"></rect>
-            <rect x="24" y="6" width="4" height="4" rx="0.7" fill="#34d399"></rect>
-            <rect x="30" y="6" width="4" height="4" rx="0.7" fill="#99f6e4"></rect>
-            <rect x="6" y="12" width="4" height="4" rx="0.7" fill="#10b981"></rect>
-            <rect x="12" y="12" width="4" height="4" rx="0.7" fill="#142234" fill-opacity="0.72"></rect>
-            <rect x="18" y="12" width="4" height="4" rx="0.7" fill="#34d399"></rect>
-            <rect x="24" y="12" width="4" height="4" rx="0.7" fill="#142234" fill-opacity="0.72"></rect>
-            <rect x="30" y="12" width="4" height="4" rx="0.7" fill="#34d399"></rect>
-            <rect x="6" y="18" width="4" height="4" rx="0.7" fill="#34d399"></rect>
-            <rect x="12" y="18" width="4" height="4" rx="0.7" fill="#142234" fill-opacity="0.72"></rect>
-            <rect x="18" y="18" width="4" height="4" rx="0.7" fill="#99f6e4"></rect>
-            <rect x="24" y="18" width="4" height="4" rx="0.7" fill="#34d399"></rect>
-            <rect x="30" y="18" width="4" height="4" rx="0.7" fill="#142234" fill-opacity="0.72"></rect>
-            <rect x="6" y="24" width="4" height="4" rx="0.7" fill="#34d399"></rect>
-            <rect x="12" y="24" width="4" height="4" rx="0.7" fill="#10b981"></rect>
-            <rect x="18" y="24" width="4" height="4" rx="0.7" fill="#142234" fill-opacity="0.72"></rect>
-            <rect x="24" y="24" width="4" height="4" rx="0.7" fill="#142234" fill-opacity="0.72"></rect>
-            <rect x="30" y="24" width="4" height="4" rx="0.7" fill="#10b981"></rect>
-            <rect x="6" y="30" width="4" height="4" rx="0.7" fill="#99f6e4"></rect>
-            <rect x="12" y="30" width="4" height="4" rx="0.7" fill="#34d399"></rect>
-            <rect x="18" y="30" width="4" height="4" rx="0.7" fill="#34d399"></rect>
-            <rect x="24" y="30" width="4" height="4" rx="0.7" fill="#10b981"></rect>
-            <rect x="30" y="30" width="4" height="4" rx="0.7" fill="#142234" fill-opacity="0.72"></rect>
+          <svg class="brand-svg" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="llChipBody" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#111e2d"></stop>
+                <stop offset="100%" stop-color="#08101a"></stop>
+              </linearGradient>
+              <linearGradient id="llChipRim" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#73b4cc"></stop>
+                <stop offset="50%" stop-color="#37576e"></stop>
+                <stop offset="100%" stop-color="#5cc6d8"></stop>
+              </linearGradient>
+              <linearGradient id="llPinT" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#64748b"></stop>
+                <stop offset="100%" stop-color="#94a3b8"></stop>
+              </linearGradient>
+              <linearGradient id="llPinB" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#94a3b8"></stop>
+                <stop offset="100%" stop-color="#475569"></stop>
+              </linearGradient>
+              <linearGradient id="llPinL" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#475569"></stop>
+                <stop offset="100%" stop-color="#94a3b8"></stop>
+              </linearGradient>
+              <linearGradient id="llPinR" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#94a3b8"></stop>
+                <stop offset="100%" stop-color="#475569"></stop>
+              </linearGradient>
+              <radialGradient id="llLedG" cx="50%" cy="45%" r="60%">
+                <stop offset="0%" stop-color="#d1ffe8"></stop>
+                <stop offset="48%" stop-color="#00ff88"></stop>
+                <stop offset="100%" stop-color="#10b981"></stop>
+              </radialGradient>
+              <radialGradient id="llLedC" cx="50%" cy="45%" r="60%">
+                <stop offset="0%" stop-color="#ecfeff"></stop>
+                <stop offset="48%" stop-color="#38f2ff"></stop>
+                <stop offset="100%" stop-color="#0284c7"></stop>
+              </radialGradient>
+              <filter id="llGlow" x="-40%" y="-40%" width="180%" height="180%">
+                <feGaussianBlur stdDeviation="1.35" result="b"></feGaussianBlur>
+                <feMerge>
+                  <feMergeNode in="b"></feMergeNode>
+                  <feMergeNode in="SourceGraphic"></feMergeNode>
+                </feMerge>
+              </filter>
+            </defs>
+            <g fill="url(#llPinT)">
+              <rect x="11.2" y="2.5" width="1.6" height="5" rx="0.6"></rect>
+              <rect x="17.2" y="2.5" width="1.6" height="5" rx="0.6"></rect>
+              <rect x="23.2" y="2.5" width="1.6" height="5" rx="0.6"></rect>
+              <rect x="29.2" y="2.5" width="1.6" height="5" rx="0.6"></rect>
+              <rect x="35.2" y="2.5" width="1.6" height="5" rx="0.6"></rect>
+            </g>
+            <g fill="url(#llPinB)">
+              <rect x="11.2" y="40.5" width="1.6" height="5" rx="0.6"></rect>
+              <rect x="17.2" y="40.5" width="1.6" height="5" rx="0.6"></rect>
+              <rect x="23.2" y="40.5" width="1.6" height="5" rx="0.6"></rect>
+              <rect x="29.2" y="40.5" width="1.6" height="5" rx="0.6"></rect>
+              <rect x="35.2" y="40.5" width="1.6" height="5" rx="0.6"></rect>
+            </g>
+            <g fill="url(#llPinL)">
+              <rect x="2.5" y="11.2" width="5" height="1.6" rx="0.6"></rect>
+              <rect x="2.5" y="17.2" width="5" height="1.6" rx="0.6"></rect>
+              <rect x="2.5" y="23.2" width="5" height="1.6" rx="0.6"></rect>
+              <rect x="2.5" y="29.2" width="5" height="1.6" rx="0.6"></rect>
+              <rect x="2.5" y="35.2" width="5" height="1.6" rx="0.6"></rect>
+            </g>
+            <g fill="url(#llPinR)">
+              <rect x="40.5" y="11.2" width="5" height="1.6" rx="0.6"></rect>
+              <rect x="40.5" y="17.2" width="5" height="1.6" rx="0.6"></rect>
+              <rect x="40.5" y="23.2" width="5" height="1.6" rx="0.6"></rect>
+              <rect x="40.5" y="29.2" width="5" height="1.6" rx="0.6"></rect>
+              <rect x="40.5" y="35.2" width="5" height="1.6" rx="0.6"></rect>
+            </g>
+            <rect x="7" y="7" width="34" height="34" rx="5.5" fill="url(#llChipBody)" stroke="url(#llChipRim)" stroke-width="1.45"></rect>
+            <rect x="8.6" y="8.6" width="30.8" height="30.8" rx="4.2" fill="none" stroke="#1b3044" stroke-width="0.7"></rect>
+            <circle cx="10" cy="10" r="0.85" fill="#7dd3fc"></circle>
+            <g fill="#111f2e" stroke="#1d3247" stroke-width="0.55">
+              <rect x="16" y="10" width="4" height="4" rx="0.85"></rect>
+              <rect x="22" y="10" width="4" height="4" rx="0.85"></rect>
+              <rect x="16" y="16" width="4" height="4" rx="0.85"></rect>
+              <rect x="28" y="16" width="4" height="4" rx="0.85"></rect>
+              <rect x="16" y="22" width="4" height="4" rx="0.85"></rect>
+              <rect x="34" y="22" width="4" height="4" rx="0.85"></rect>
+              <rect x="22" y="28" width="4" height="4" rx="0.85"></rect>
+              <rect x="28" y="28" width="4" height="4" rx="0.85"></rect>
+              <rect x="34" y="34" width="4" height="4" rx="0.85"></rect>
+            </g>
+            <g filter="url(#llGlow)">
+              <rect x="10" y="10" width="4" height="4" rx="0.85" fill="url(#llLedG)"></rect>
+              <rect x="28" y="10" width="4" height="4" rx="0.85" fill="url(#llLedG)"></rect>
+              <rect x="34" y="10" width="4" height="4" rx="0.85" fill="url(#llLedC)"></rect>
+              <rect x="10" y="16" width="4" height="4" rx="0.85" fill="url(#llLedG)"></rect>
+              <rect x="22" y="16" width="4" height="4" rx="0.85" fill="url(#llLedG)"></rect>
+              <rect x="34" y="16" width="4" height="4" rx="0.85" fill="url(#llLedG)"></rect>
+              <rect x="10" y="22" width="4" height="4" rx="0.85" fill="url(#llLedG)"></rect>
+              <rect x="22" y="22" width="4" height="4" rx="0.85" fill="url(#llLedC)"></rect>
+              <rect x="28" y="22" width="4" height="4" rx="0.85" fill="url(#llLedG)"></rect>
+              <rect x="10" y="28" width="4" height="4" rx="0.85" fill="url(#llLedG)"></rect>
+              <rect x="16" y="28" width="4" height="4" rx="0.85" fill="url(#llLedG)"></rect>
+              <rect x="34" y="28" width="4" height="4" rx="0.85" fill="url(#llLedG)"></rect>
+              <rect x="10" y="34" width="4" height="4" rx="0.85" fill="url(#llLedC)"></rect>
+              <rect x="16" y="34" width="4" height="4" rx="0.85" fill="url(#llLedG)"></rect>
+              <rect x="22" y="34" width="4" height="4" rx="0.85" fill="url(#llLedG)"></rect>
+              <rect x="28" y="34" width="4" height="4" rx="0.85" fill="url(#llLedG)"></rect>
+            </g>
           </svg>
         </div>
         <div>

@@ -1,38 +1,106 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="LOW-LEVEL-LABS">
   <defs>
-    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0d1524"/>
-      <stop offset="100%" stop-color="#060a10"/>
+    <linearGradient id="llChipBody" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111e2d"/>
+      <stop offset="100%" stop-color="#08101a"/>
     </linearGradient>
-    <linearGradient id="edgeGrad" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#34d399"/>
-      <stop offset="100%" stop-color="#38bdf8"/>
+    <linearGradient id="llChipRim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#73b4cc"/>
+      <stop offset="50%" stop-color="#37576e"/>
+      <stop offset="100%" stop-color="#5cc6d8"/>
     </linearGradient>
+    <linearGradient id="llPinT" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#64748b"/>
+      <stop offset="100%" stop-color="#94a3b8"/>
+    </linearGradient>
+    <linearGradient id="llPinB" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#94a3b8"/>
+      <stop offset="100%" stop-color="#475569"/>
+    </linearGradient>
+    <linearGradient id="llPinL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#475569"/>
+      <stop offset="100%" stop-color="#94a3b8"/>
+    </linearGradient>
+    <linearGradient id="llPinR" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#94a3b8"/>
+      <stop offset="100%" stop-color="#475569"/>
+    </linearGradient>
+    <radialGradient id="llLedG" cx="50%" cy="45%" r="60%">
+      <stop offset="0%" stop-color="#d1ffe8"/>
+      <stop offset="48%" stop-color="#00ff88"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </radialGradient>
+    <radialGradient id="llLedC" cx="50%" cy="45%" r="60%">
+      <stop offset="0%" stop-color="#ecfeff"/>
+      <stop offset="48%" stop-color="#38f2ff"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </radialGradient>
+    <filter id="llGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="1.6" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bgGrad)" stroke="url(#edgeGrad)" stroke-width="2.2"/>
-  <rect x="11" y="11" width="6" height="6" rx="1" fill="#10b981"/>
-  <rect x="20" y="11" width="6" height="6" rx="1" fill="#142234" fill-opacity="0.72"/>
-  <rect x="29" y="11" width="6" height="6" rx="1" fill="#142234" fill-opacity="0.72"/>
-  <rect x="38" y="11" width="6" height="6" rx="1" fill="#34d399"/>
-  <rect x="47" y="11" width="6" height="6" rx="1" fill="#99f6e4"/>
-  <rect x="11" y="20" width="6" height="6" rx="1" fill="#10b981"/>
-  <rect x="20" y="20" width="6" height="6" rx="1" fill="#142234" fill-opacity="0.72"/>
-  <rect x="29" y="20" width="6" height="6" rx="1" fill="#34d399"/>
-  <rect x="38" y="20" width="6" height="6" rx="1" fill="#142234" fill-opacity="0.72"/>
-  <rect x="47" y="20" width="6" height="6" rx="1" fill="#34d399"/>
-  <rect x="11" y="29" width="6" height="6" rx="1" fill="#34d399"/>
-  <rect x="20" y="29" width="6" height="6" rx="1" fill="#142234" fill-opacity="0.72"/>
-  <rect x="29" y="29" width="6" height="6" rx="1" fill="#99f6e4"/>
-  <rect x="38" y="29" width="6" height="6" rx="1" fill="#34d399"/>
-  <rect x="47" y="29" width="6" height="6" rx="1" fill="#142234" fill-opacity="0.72"/>
-  <rect x="11" y="38" width="6" height="6" rx="1" fill="#34d399"/>
-  <rect x="20" y="38" width="6" height="6" rx="1" fill="#10b981"/>
-  <rect x="29" y="38" width="6" height="6" rx="1" fill="#142234" fill-opacity="0.72"/>
-  <rect x="38" y="38" width="6" height="6" rx="1" fill="#142234" fill-opacity="0.72"/>
-  <rect x="47" y="38" width="6" height="6" rx="1" fill="#10b981"/>
-  <rect x="11" y="47" width="6" height="6" rx="1" fill="#99f6e4"/>
-  <rect x="20" y="47" width="6" height="6" rx="1" fill="#34d399"/>
-  <rect x="29" y="47" width="6" height="6" rx="1" fill="#34d399"/>
-  <rect x="38" y="47" width="6" height="6" rx="1" fill="#10b981"/>
-  <rect x="47" y="47" width="6" height="6" rx="1" fill="#142234" fill-opacity="0.72"/>
+  <g fill="url(#llPinT)">
+    <rect x="14.9" y="3" width="2.2" height="6.5" rx="0.8"/>
+    <rect x="22.9" y="3" width="2.2" height="6.5" rx="0.8"/>
+    <rect x="30.9" y="3" width="2.2" height="6.5" rx="0.8"/>
+    <rect x="38.9" y="3" width="2.2" height="6.5" rx="0.8"/>
+    <rect x="46.9" y="3" width="2.2" height="6.5" rx="0.8"/>
+  </g>
+  <g fill="url(#llPinB)">
+    <rect x="14.9" y="54.5" width="2.2" height="6.5" rx="0.8"/>
+    <rect x="22.9" y="54.5" width="2.2" height="6.5" rx="0.8"/>
+    <rect x="30.9" y="54.5" width="2.2" height="6.5" rx="0.8"/>
+    <rect x="38.9" y="54.5" width="2.2" height="6.5" rx="0.8"/>
+    <rect x="46.9" y="54.5" width="2.2" height="6.5" rx="0.8"/>
+  </g>
+  <g fill="url(#llPinL)">
+    <rect x="3" y="14.9" width="6.5" height="2.2" rx="0.8"/>
+    <rect x="3" y="22.9" width="6.5" height="2.2" rx="0.8"/>
+    <rect x="3" y="30.9" width="6.5" height="2.2" rx="0.8"/>
+    <rect x="3" y="38.9" width="6.5" height="2.2" rx="0.8"/>
+    <rect x="3" y="46.9" width="6.5" height="2.2" rx="0.8"/>
+  </g>
+  <g fill="url(#llPinR)">
+    <rect x="54.5" y="14.9" width="6.5" height="2.2" rx="0.8"/>
+    <rect x="54.5" y="22.9" width="6.5" height="2.2" rx="0.8"/>
+    <rect x="54.5" y="30.9" width="6.5" height="2.2" rx="0.8"/>
+    <rect x="54.5" y="38.9" width="6.5" height="2.2" rx="0.8"/>
+    <rect x="54.5" y="46.9" width="6.5" height="2.2" rx="0.8"/>
+  </g>
+  <rect x="9" y="9" width="46" height="46" rx="8" fill="url(#llChipBody)" stroke="url(#llChipRim)" stroke-width="2"/>
+  <rect x="11" y="11" width="42" height="42" rx="6.2" fill="none" stroke="#1b3044" stroke-width="1"/>
+  <circle cx="13.2" cy="13.2" r="1.2" fill="#7dd3fc"/>
+  <g fill="#111f2e" stroke="#1d3247" stroke-width="0.8">
+    <rect x="21.2" y="13.2" width="5.6" height="5.6" rx="1.2"/>
+    <rect x="29.2" y="13.2" width="5.6" height="5.6" rx="1.2"/>
+    <rect x="21.2" y="21.2" width="5.6" height="5.6" rx="1.2"/>
+    <rect x="37.2" y="21.2" width="5.6" height="5.6" rx="1.2"/>
+    <rect x="21.2" y="29.2" width="5.6" height="5.6" rx="1.2"/>
+    <rect x="45.2" y="29.2" width="5.6" height="5.6" rx="1.2"/>
+    <rect x="29.2" y="37.2" width="5.6" height="5.6" rx="1.2"/>
+    <rect x="37.2" y="37.2" width="5.6" height="5.6" rx="1.2"/>
+    <rect x="45.2" y="45.2" width="5.6" height="5.6" rx="1.2"/>
+  </g>
+  <g filter="url(#llGlow)">
+    <rect x="13.2" y="13.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
+    <rect x="37.2" y="13.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
+    <rect x="45.2" y="13.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedC)"/>
+    <rect x="13.2" y="21.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
+    <rect x="29.2" y="21.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
+    <rect x="45.2" y="21.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
+    <rect x="13.2" y="29.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
+    <rect x="29.2" y="29.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedC)"/>
+    <rect x="37.2" y="29.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
+    <rect x="13.2" y="37.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
+    <rect x="21.2" y="37.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
+    <rect x="45.2" y="37.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
+    <rect x="13.2" y="45.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedC)"/>
+    <rect x="21.2" y="45.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
+    <rect x="29.2" y="45.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
+    <rect x="37.2" y="45.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
+  </g>
 </svg>
