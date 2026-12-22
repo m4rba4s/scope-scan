@@ -285,8 +285,9 @@
 
     <div class="actions">
       <a class="btn primary" href="#note-02">Note #02: Linux 7.3.9 Diff Fuzz</a>
-      <a class="btn" href="#break-my-simulator">Break My Simulator (6 entries)</a>
+      <a class="btn" href="#break-my-simulator">Break My Simulator (7 entries)</a>
       <a class="btn" href="#note-01">Note #01: Raw TLS / ML-KEM</a>
+      <a class="btn" href="https://medium.com/@funcybot" target="_blank" rel="noopener noreferrer">Medium (@funcybot) ↗</a>
       <a class="btn" href="https://github.com/m4rba4s/scope-scan/blob/main/research/ebpf_diff_fuzzer.py" target="_blank" rel="noopener noreferrer">Fuzzer Source ↗</a>
     </div>
 
@@ -310,31 +311,126 @@
 
       <div class="kpi-grid">
         <div class="kpi"><div class="kpi-lbl">Kernel</div><div class="kpi-val">7.3.9</div></div>
-        <div class="kpi"><div class="kpi-lbl">Programs / Rate</div><div class="kpi-val">2,000 / 1,125/s</div></div>
-        <div class="kpi"><div class="kpi-lbl">Built-in Missions</div><div class="kpi-val green">12 / 12 Agree</div></div>
-        <div class="kpi"><div class="kpi-lbl">Agree (Pass / Rej)</div><div class="kpi-val">905 / 770</div></div>
-        <div class="kpi"><div class="kpi-lbl">Class A Unsound</div><div class="kpi-val red">21</div></div>
-        <div class="kpi"><div class="kpi-lbl">Class B Imprecision</div><div class="kpi-val amber">304</div></div>
-        <div class="kpi"><div class="kpi-lbl">Class C State Drift</div><div class="kpi-val amber">25</div></div>
+        <div class="kpi"><div class="kpi-lbl">Programs / Rate</div><div class="kpi-val">2,000 / 1,208/s</div></div>
+        <div class="kpi"><div class="kpi-lbl">6 Missions (×2 var)</div><div class="kpi-val green">12 / 12 Agree</div></div>
+        <div class="kpi"><div class="kpi-lbl">Agree (Pass / Rej)</div><div class="kpi-val">947 / 789</div></div>
+        <div class="kpi"><div class="kpi-lbl">Class A Unsound</div><div class="kpi-val green">21 &rarr; 2*</div></div>
+        <div class="kpi"><div class="kpi-lbl">Class B Imprecision</div><div class="kpi-val amber">304 &rarr; 262</div></div>
+        <div class="kpi"><div class="kpi-lbl">State Drift (10% sub)</div><div class="kpi-val amber">25 / 44*</div></div>
         <div class="kpi"><div class="kpi-lbl">Assembly Errors</div><div class="kpi-val green">0</div></div>
       </div>
+
+      <h3>Before &rarr; After Results (Same Seed <code>1337</code>, Linux <code>7.3.9-300.fc45.x86_64</code>)</h3>
+      <p>
+        <code>AGREE_PASS + AGREE_REJECT + CLASS_A_UNSOUND + CLASS_B_IMPRECISION + ASSEMBLY_ERROR = 2,000</code>
+        is an exact, mutually exclusive partition of every generated program. Built-in mission checks cover
+        <strong>6 missions &times; 2 variants</strong> (<code>starter</code> rejected + <code>solution</code> accepted = 12/12 checks).
+      </p>
 
       <div class="tbl-wrap">
         <table>
           <thead>
             <tr>
-              <th>Classification</th>
-              <th class="num">Count</th>
-              <th>Meaning</th>
+              <th>Classification (Mutually Exclusive)</th>
+              <th class="num">Baseline</th>
+              <th class="num">Post-Fix #1</th>
+              <th>Delta / Meaning</th>
             </tr>
           </thead>
           <tbody>
-            <tr><td><code>AGREE_PASS</code></td><td class="num">905</td><td>Both simulator and Linux <code>7.3.9</code> accepted the program.</td></tr>
-            <tr><td><code>AGREE_REJECT</code></td><td class="num">770</td><td>Both simulator and Linux <code>7.3.9</code> rejected the program.</td></tr>
-            <tr><td><code>CLASS_A_UNSOUND</code></td><td class="num">21</td><td>Simulator accepted a program that Linux <code>7.3.9</code> rejected (true soundness bug).</td></tr>
-            <tr><td><code>CLASS_B_IMPRECISION</code></td><td class="num">304</td><td>Simulator rejected a program that Linux <code>7.3.9</code> accepted (includes strict <code>CAP_BPF</code> model diffs and real off-by-one bugs).</td></tr>
-            <tr><td><code>CLASS_C_STATE_DRIFT</code></td><td class="num">25</td><td>Both accepted (10% <code>log_level=2</code> sample), but final logged scalar bounds differed.</td></tr>
-            <tr><td><code>ASSEMBLY_ERROR</code></td><td class="num">0</td><td>All 2,000 generated programs and 12 mission variants assembled cleanly.</td></tr>
+            <tr>
+              <td><code>AGREE_PASS</code></td>
+              <td class="num">905</td>
+              <td class="num">947</td>
+              <td>+42 (strict <code>jge</code>/<code>jle</code> &amp; dead-branch fixes)</td>
+            </tr>
+            <tr>
+              <td><code>AGREE_REJECT</code></td>
+              <td class="num">770</td>
+              <td class="num">789</td>
+              <td>+19 (invalid shifts &amp; <code>R1=ctx</code> now caught)</td>
+            </tr>
+            <tr>
+              <td><code>CLASS_A_UNSOUND</code></td>
+              <td class="num">21</td>
+              <td class="num">2</td>
+              <td>&minus;19 (final 2 hits are <code>EBPF-007</code> <code>imm32</code> sign-extension, now fixed in JS)</td>
+            </tr>
+            <tr>
+              <td><code>CLASS_B_IMPRECISION</code></td>
+              <td class="num">304</td>
+              <td class="num">262</td>
+              <td>&minus;42 (100% accounted for in the breakdown below)</td>
+            </tr>
+            <tr>
+              <td><code>ASSEMBLY_ERROR</code></td>
+              <td class="num">0</td>
+              <td class="num">0</td>
+              <td>All 2,000 generated programs &amp; 12 mission checks assembled cleanly</td>
+            </tr>
+            <tr>
+              <td><strong>Total Generated Programs</strong></td>
+              <td class="num"><strong>2,000</strong></td>
+              <td class="num"><strong>2,000</strong></td>
+              <td>Elapsed: <code>1.778s</code> (1,125/s) &rarr; <code>1.656s</code> (1,208/s)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout">
+        <strong>Secondary Metric — <code>CLASS_C_STATE_DRIFT</code> (not additive to the 2,000 total):</strong>
+        Measured on a 10% <code>log_level=2</code> sample of <code>AGREE_PASS</code> programs. Baseline logged
+        <code>25</code> drift hits; Post-Fix #1 logged <code>44</code> after adding constant-register parsing
+        (<code>R0=1</code>, <code>R3=0</code>). Auditing all 44 hits showed: <code>32</code> were opposite-DFS
+        exit-order noise on <code>R0</code> (<code>XDP_PASS=2</code> vs <code>XDP_DROP=1</code>), <code>1</code> was
+        a hex-signed formatting bug (<code>0xffffffff00000000</code> vs <code>-4294967296</code>), and <code>11</code>
+        were genuine benign <code>tnum_intersect</code> tightness differences. Both comparator bugs are now fixed in
+        <code>check_state_drift()</code>.
+      </div>
+
+      <h3>Complete <code>CLASS_B_IMPRECISION</code> Breakdown (304 &rarr; 262, Zero Unexplained Tail)</h3>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th class="num">Baseline</th>
+              <th class="num">Post-Fix #1</th>
+              <th>Root Cause &amp; Disposition</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Packet bounds off-by-one</td>
+              <td class="num">19</td>
+              <td class="num">0</td>
+              <td><code>jge</code>/<code>jle</code> strict <code>&lt;</code> guard proved <code>off + 1</code> bytes &mdash; <span class="badge green">FIXED (EBPF-003)</span></td>
+            </tr>
+            <tr>
+              <td>Uninitialized stack reads</td>
+              <td class="num">92</td>
+              <td class="num">92</td>
+              <td><code>fp-16</code> load (58) + uninitialized map key <code>[r10-8]</code> (34) allowed by <code>CAP_BPF</code> (<code>allow_ptr_leaks</code>) &mdash; <span class="badge muted">INTENTIONAL (EBPF-005)</span></td>
+            </tr>
+            <tr>
+              <td>Reg-vs-reg scalar branch</td>
+              <td class="num">138</td>
+              <td class="num">138</td>
+              <td>Non-constant <code>jgt r3, r4, drop</code>; simulator skips narrowing <code>r3 &lt;= r4.umax</code> &mdash; <span class="badge amber">OPEN (EBPF-006)</span></td>
+            </tr>
+            <tr>
+              <td>Eager vs lazy <code>map_value</code> math</td>
+              <td class="num">55</td>
+              <td class="num">32</td>
+              <td>Simulator rejects <code>add r0, r3</code> eagerly when <code>r3.umax &gt; 64B</code> even with no dereference; Linux checks lazily at <code>check_mem_access()</code>. 23 resolved by bounds/<code>arsh</code> fixes; 8 of remaining 32 involve <code>imm32</code> sign-extension on <code>or r3, 9223372036854775807</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>Total <code>CLASS_B_IMPRECISION</code></strong></td>
+              <td class="num"><strong>304</strong></td>
+              <td class="num"><strong>262</strong></td>
+              <td><strong>100% accounted for</strong> (no uncategorized tail)</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -471,12 +567,49 @@ ldxb r4, [r0 + 0]</pre>
         </div>
       </div>
 
+      <h4>Exhibit E &middot; <code>imm32</code> Sign-Extension on Non-<code>mov64</code> ALU/JMP Immediates (Final 2 <code>CLASS_A_UNSOUND</code> hits)</h4>
+      <p>
+        Re-running seed <code>1337</code> after fixing <code>EBPF-001</code>&ndash;<code>EBPF-004</code> dropped
+        <code>CLASS_A_UNSOUND</code> from <strong>21 &rarr; 2</strong> and exposed a subtle ISA mismatch: in real
+        <code>struct bpf_insn</code>, only <code>mov</code>/<code>mov64</code> uses 2-slot <code>LD_IMM64</code>.
+        Every other ALU/JMP immediate is a signed 32-bit int sign-extended to 64 bits, so
+        <code>and r3, 9223372036854775807</code> lowers to <code>(57) r3 &amp;= -1</code> (a no-op mask!), leaving
+        <code>smin</code> negative on Linux while the JS simulator previously masked with the full 64-bit value.
+      </p>
+      <div class="exhibit-grid">
+        <div class="exhibit-col">
+          <div class="lbl">Minimized Witness (2 hits, Post-Fix #1)</div>
+<pre>ldxdw r3, [r6 + 14]
+and r3, 9223372036854775807
+jsgt r3, 15, drop
+add r0, r3
+drop:
+mov r0, XDP_DROP
+exit</pre>
+        </div>
+        <div class="exhibit-col">
+          <div class="lbl">Linux 7.3.9 Verifier Log</div>
+<pre>12 | (79) r3 = *(u64 *)(r6 +14)
+13 | (57) r3 &amp;= -1
+14 | (65) if r3 s&gt; 0xf goto pc+1
+15 | (0f) r0 += r3
+Suggestion:
+  Clamp or bounds-check the scalar offset before
+  applying it to the pointer.</pre>
+        </div>
+      </div>
+
       <div class="callout green">
-        <strong>Honest status note:</strong> All four genuine verifier bugs above (<code>EBPF-001</code>&ndash;<code>EBPF-004</code>)
-        have been fixed in <code>assets/ebpf-engine.js</code> and locked down with offline Node.js regression tests.
-        Re-run the live kernel sweep (<code>sudo python3 research/ebpf_diff_fuzzer.py --count 2000 --seed 1337 --check-state-drift</code>)
-        to verify zero <code>CLASS_A_UNSOUND</code> findings on your kernel. Full baseline JSON and Markdown dumps live in
-        <a class="link-accent" href="https://github.com/m4rba4s/scope-scan/blob/main/research/results_linux_7.3.9.md" target="_blank" rel="noopener noreferrer">research/results_linux_7.3.9.md ↗</a>.
+        <strong>Honest status &amp; scope limits:</strong> All five genuine verifier/ISA bugs
+        (<code>EBPF-001</code>&ndash;<code>EBPF-004</code>, <code>EBPF-007</code>) are now fixed in
+        <code>assets/ebpf-engine.js</code> with offline Node.js regression tests. Raw reports live at
+        <a class="link-accent" href="https://github.com/m4rba4s/scope-scan/blob/main/research/results_linux_7.3.9.md" target="_blank" rel="noopener noreferrer">results_linux_7.3.9.md ↗</a>
+        and
+        <a class="link-accent" href="https://github.com/m4rba4s/scope-scan/blob/main/research/results_linux_7.3.9_post_fix.md" target="_blank" rel="noopener noreferrer">results_linux_7.3.9_post_fix.md ↗</a>.
+        <strong>Scope caveat:</strong> A 2,000-program single-seed run across 6 self-authored generators on one kernel
+        (<code>7.3.9-300.fc45.x86_64</code>) is a fast deterministic regression gate &mdash; not a formal soundness
+        proof. The harness now supports multi-seed sweeps via <code>--seeds</code> (up to <code>200,000</code> programs)
+        and is ready for cross-kernel runs against Linux <code>6.6 LTS</code> / <code>6.12 LTS</code>.
       </div>
     </article>
 
@@ -567,6 +700,17 @@ ldxb r4, [r0 + 0]</pre>
               <td><span class="badge amber">OPEN</span></td>
               <td>Tracked limitation</td>
             </tr>
+            <tr>
+              <td><code>EBPF-007</code></td>
+              <td><span class="badge red">CLASS_A_UNSOUND</span></td>
+              <td>
+                <code>and r3, 9223372036854775807; jsgt r3, 15; add r0, r3</code><br />
+                <a class="btn" href="/labs/ebpf/#code=bGR4dyByNiwgW3IxICsgMF0KbGR4dyByNywgW3IxICsgNF0KbW92IHIzLCByNgphZGQgcjMsIDI0CmpndCByMywgcjcsIGRyb3AKc3R4dyBbcjEwIC0gNF0sIDAKbW92IHIxLCAxCm1vdiByMiwgcjEwCmFkZCByMiwgLTQKY2FsbCBicGZfbWFwX2xvb2t1cF9lbGVtCmplcSByMCwgMCwgZHJvcApsZHhkdyByMywgW3I2ICsgMTRdCmFuZCByMywgOTIyMzM3MjAzNjg1NDc3NTgwNwpqc2d0IHIzLCAxNSwgZHJvcAphZGQgcjAsIHIzCmRyb3A6Cm1vdiByMCwgWERQX0RST1AKZXhpdA">Open in Lab →</a>
+              </td>
+              <td>Sim (before fix): 64-bit mask cleared sign bit<br />Kernel: <code>(57) r3 &amp;= -1</code> (<code>imm32</code> sign-ext)</td>
+              <td><span class="badge green">FIXED</span></td>
+              <td>Diff fuzzer Post-Fix #1 (seed 1337)</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -611,6 +755,7 @@ ldxb r4, [r0 + 0]</pre>
       <a class="btn" href="/labs/kaslr/">KASLR Lab</a>
       <a class="btn" href="/labs/ebpf/">eBPF &amp; XDP Lab</a>
       <a class="btn" href="/writeups/tls-serverhello/">TLS Writeup</a>
+      <a class="btn" href="https://medium.com/@funcybot" target="_blank" rel="noopener noreferrer">Medium ↗</a>
     </div>
   </footer>
 </body>

@@ -1477,7 +1477,9 @@
             }
             srcVal = st.regs[insn.srcReg];
           } else {
-            srcVal = makeScalarConst(insn.imm);
+            // In Linux struct bpf_insn, only mov/mov64 uses LD_IMM64; all other ALU immediates are signed 32-bit sign-extended to 64 bits.
+            const isMov64 = insn.op === 'mov' || insn.op === 'mov64';
+            srcVal = makeScalarConst(isMov64 ? insn.imm : asS32(insn.imm));
           }
 
           const res = applyAlu(insn.op, isMov ? makeScalarConst(0n) : st.regs[insn.dst], srcVal, insn.srcKind === 'imm');
@@ -1627,7 +1629,7 @@
             return;
           }
           const isRegCmp = insn.srcKind === 'reg';
-          const rB = isRegCmp ? st.regs[insn.srcReg] : makeScalarConst(insn.imm);
+          const rB = isRegCmp ? st.regs[insn.srcReg] : makeScalarConst(asS32(insn.imm));
           if (isRegCmp && rB.type === 'NOT_INIT') {
             fail(pc, insn, st, before, `R${insn.srcReg} !read_ok in branch condition`);
             return;
@@ -1971,7 +1973,8 @@
         const is32 = insn.op.endsWith('32');
         const base = insn.op.replace(/(64|32)$/, '');
         const a = regs[insn.dst];
-        const b = insn.srcKind === 'reg' ? regs[insn.srcReg] : asU64(insn.imm);
+        const isMov64 = insn.op === 'mov' || insn.op === 'mov64';
+        const b = insn.srcKind === 'reg' ? regs[insn.srcReg] : asU64(isMov64 ? insn.imm : asS32(insn.imm));
         let res = a;
         if (base === 'mov') res = is32 ? asU32(b) : asU64(b);
         else if (base === 'add') res = is32 ? asU32(a + b) : asU64(a + b);
@@ -2004,7 +2007,7 @@
       if (insn.kind === 'jmp') {
         const is32 = insn.op.endsWith('32');
         const base = insn.op.replace(/32$/, '');
-        const b = insn.srcKind === 'reg' ? regs[insn.srcReg] : asU64(insn.imm);
+        const b = insn.srcKind === 'reg' ? regs[insn.srcReg] : asU64(asS32(insn.imm));
         if (evalCond(base, is32, regs[insn.dst], b)) {
           pc = insn.targetPc;
         } else {

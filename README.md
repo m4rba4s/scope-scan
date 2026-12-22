@@ -5,7 +5,7 @@
 ![Zero Core Dependencies](https://img.shields.io/badge/core-stdlib%20only-brightgreen)
 ![CSP Locked](https://img.shields.io/badge/CSP-default--src%20'none'-brightgreen)
 
-Part of **[Low-Level Labs](https://low-level-labs.org)** • Built by **the 0utspoken** ([funcybot@gmail.com](mailto:funcybot@gmail.com))
+Part of **[Low-Level Labs](https://low-level-labs.org)** • Built by **the 0utspoken** ([funcybot@gmail.com](mailto:funcybot@gmail.com) • [Medium](https://medium.com/@funcybot))
 
 ![ScopeScan — Low-Level Labs](assets/og-card.png)
 

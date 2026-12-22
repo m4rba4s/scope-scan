@@ -3187,6 +3187,8 @@ console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.
         self.assertIn("funcybot@gmail.com", contact_block)
         self.assertIn("/research/", contact_block)
         self.assertIn("/writeups/tls-serverhello/", contact_block)
+        self.assertIn("https://medium.com/@funcybot", contact_block)
+        self.assertIn("https://medium.com/@funcybot", html)
         self.assertIn("View Sample Report (Instant)", html)
         self.assertIn("SAMPLE_AUDIT_SNAPSHOT", html)
         self.assertIn("/writeups/tls-serverhello/", html)
@@ -3441,6 +3443,16 @@ for (const [name, res] of [['w24', w24], ['w25', w25], ['w26', w26]]) {
   assert(res.steps.some(s => /unreachable|always taken/.test(s.note)), name + ' did not prune dead branch');
 }
 
+// EBPF-007: Non-mov64 immediates sign-extend from signed 32-bit imm (matching Linux struct bpf_insn)
+const wImm32 = eng.verifyProgram(
+  'ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxdw r3, [r6 + 14]\nand r3, 9223372036854775807\njsgt r3, 15, drop\nadd r0, r3\ndrop:\nmov r0, XDP_DROP\nexit'
+);
+assert(!wImm32.ok, 'Expected imm32 sign-extended and r3, -1 to reject add r0, r3');
+
+// Full 64-bit mov (LD_IMM64) still preserves upper 32 bits
+const wMov64 = eng.verifyProgram('mov r3, 0x100000005\nmov r0, XDP_PASS\nexit');
+assert(wMov64.ok && wMov64.steps[0].regsAfter[3].umin === '0x100000005', 'Expected mov64 to preserve 64-bit imm');
+
 // All 6 built-in missions remain accurate
 for (const m of eng.EBPF_MISSIONS) {
   assert(!eng.verifyProgram(m.starterCode, { mapSize: m.mapSize }).ok, m.code + ' starter passed');
@@ -3477,10 +3489,14 @@ console.log('EBPF_LINUX_739_FIXES_OK');
         self.assertIn("7.3.9-300.fc45.x86_64", r_html)
         self.assertIn("funcybot@gmail.com", r_html)
         self.assertIn("EBPF-001", r_html)
-        self.assertIn("EBPF-006", r_html)
+        self.assertIn("EBPF-007", r_html)
+        self.assertIn("results_linux_7.3.9_post_fix", r_html)
+        self.assertIn("6 missions", r_html)
+        self.assertIn("not additive", r_html)
+        self.assertIn("https://medium.com/@funcybot", r_html)
 
         hashes = re.findall(r'href="/labs/ebpf/(#code=[A-Za-z0-9_-]+)"', r_html)
-        self.assertEqual(len(hashes), 6)
+        self.assertEqual(len(hashes), 7)
         import base64 as _b64
 
         for h in hashes:
@@ -3488,6 +3504,28 @@ console.log('EBPF_LINUX_739_FIXES_OK');
             b64 += "=" * ((4 - len(b64) % 4) % 4)
             decoded = _b64.urlsafe_b64decode(b64).decode("utf-8")
             self.assertTrue(fz.assemble_to_bpf_bytes(decoded), f"Failed to assemble witness for {h[:20]}")
+
+        # 5) State-drift comparator ignores R0 exit-order diffs & normalizes hex signed bounds
+        fake_sim = {
+            "finalRegs": [
+                {"type": "SCALAR_VALUE", "umin": "2", "umax": "2", "smin": "2", "smax": "2"},
+                {"type": "NOT_INIT"},
+                {"type": "NOT_INIT"},
+                {"type": "SCALAR_VALUE", "umin": "0", "umax": "0", "smin": "-4294967296", "smax": "0"},
+            ]
+        }
+        fake_klog = "14: R3=scalar(smin=0xffffffff00000000,smax=0)\n20: R0=1\n"
+        self.assertEqual(fz.check_state_drift(fake_sim, fake_klog), [])
+
+        # 6) Multi-seed offline sweep executes count * len(seeds) with 0 assembly errors
+        ms = fz.run_fuzzer(count=20, seeds=[1337, 2026], js_only=True)
+        self.assertEqual(ms["meta"]["count"], 40)
+        self.assertEqual(ms["meta"]["seeds"], [1337, 2026])
+        self.assertEqual(ms["summary"]["ASSEMBLY_ERROR"], 0)
+
+        # 7) Medium link present across standalone lab & writeup footers
+        for asset in ("assets/ebpf.html", "assets/writeup-tls.html"):
+            self.assertIn("https://medium.com/@funcybot", (REPO_DIR / asset).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

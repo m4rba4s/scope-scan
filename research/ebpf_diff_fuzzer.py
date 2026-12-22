@@ -127,7 +127,7 @@ _K_REG_TOKEN_RE = re.compile(
     r"\bR(\d+)=(?:scalar\(([^)]*)\)|(-?(?:0x[0-9a-fA-F]+|\d+))(?=$|[\s,;]))"
 )
 
-MAX_COUNT = 50000
+MAX_COUNT = 200000
 MAX_LOG_BYTES = 262144
 MAX_MINIMIZE_STEPS = 80
 DEFAULT_MAP_VALUE_SIZE = 64
@@ -609,7 +609,7 @@ def check_state_drift(sim_res: dict[str, Any], kernel_log: str) -> list[dict[str
     drifts: list[dict[str, Any]] = []
     final_regs = sim_res.get("finalRegs") or []
     for reg_no, kb in sorted(k_bounds.items()):
-        if reg_no >= len(final_regs):
+        if reg_no == 0 or reg_no >= len(final_regs):
             continue
         sr = final_regs[reg_no]
         if not isinstance(sr, dict) or sr.get("type") != "SCALAR_VALUE":
@@ -621,6 +621,8 @@ def check_state_drift(sim_res: dict[str, Any], kernel_log: str) -> list[dict[str
                     sv = int(str(sr[field]), 0)
                 except ValueError:
                     continue
+                if field in {"smin", "smax"} and kv >= (1 << 63):
+                    kv -= 1 << 64
                 if kv != sv:
                     drifts.append({"reg": f"R{reg_no}", "field": field, "sim": str(sv), "kernel": str(kv)})
     return drifts
@@ -845,13 +847,17 @@ def _atomic_write_text(path: Path, text: str) -> None:
 def render_markdown_report(report: dict[str, Any]) -> str:
     meta = report["meta"]
     summary = report["summary"]
+    seeds_lbl = ",".join(str(s) for s in meta.get("seeds", [meta["seed"]]))
     lines = [
         "# eBPF Differential Verifier Fuzz Report",
         "",
         f"- **Kernel:** `{meta['kernel']}` ({meta['arch']})",
-        f"- **Mode:** `{meta['mode']}` | **Seed:** `{meta['seed']}` | **Programs:** `{meta['count']}` | **Elapsed:** `{meta['elapsed_sec']}s` ({meta['programs_per_sec']} prog/s)",
+        f"- **Mode:** `{meta['mode']}` | **Seed(s):** `{seeds_lbl}` | **Programs:** `{meta['count']}` | **Elapsed:** `{meta['elapsed_sec']}s` ({meta['programs_per_sec']} prog/s)",
         "",
         "## Summary",
+        "",
+        "> `AGREE_PASS + AGREE_REJECT + CLASS_A_UNSOUND + CLASS_B_IMPRECISION + ASSEMBLY_ERROR = total`. "
+        "`CLASS_C_STATE_DRIFT` is a secondary metric measured on a 10% `log_level=2` sample of `AGREE_PASS` (not additive).",
         "",
         "| Classification | Count |",
         "| --- | ---: |",
@@ -859,10 +865,10 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         f"| `AGREE_REJECT` | {summary['AGREE_REJECT']} |",
         f"| `CLASS_A_UNSOUND` (Sim=PASS, Kernel=REJECT) | {summary['CLASS_A_UNSOUND']} |",
         f"| `CLASS_B_IMPRECISION` (Sim=REJECT, Kernel=ACCEPT) | {summary['CLASS_B_IMPRECISION']} |",
-        f"| `CLASS_C_STATE_DRIFT` | {summary['CLASS_C_STATE_DRIFT']} |",
+        f"| `CLASS_C_STATE_DRIFT` *(subset of `AGREE_PASS` sample)* | {summary['CLASS_C_STATE_DRIFT']} |",
         f"| `ASSEMBLY_ERROR` | {summary['ASSEMBLY_ERROR']} |",
         "",
-        "## Built-in Missions Check",
+        "## Built-in Missions Check (6 missions × 2 variants = 12 checks)",
         "",
         "| Mission | Variant | Sim | Kernel | Classification |",
         "| --- | --- | --- | --- | --- |",
@@ -893,15 +899,21 @@ def run_fuzzer(
     *,
     count: int = 1000,
     seed: int = 1337,
+    seeds: list[int] | None = None,
     js_only: bool = False,
     check_drift: bool = False,
     log_bytes: int = 65536,
     out_path: Path | None = None,
     markdown_path: Path | None = None,
 ) -> dict[str, Any]:
-    if not 0 <= count <= MAX_COUNT:
+    active_seeds = list(seeds) if seeds else [seed]
+    if not active_seeds:
+        raise ValueError("--seeds must contain at least one integer seed")
+    if count < 0:
         raise ValueError(f"--count must be between 0 and {MAX_COUNT}")
-    rng = random.Random(seed)
+    total_count = count * len(active_seeds)
+    if total_count > MAX_COUNT:
+        raise ValueError(f"total programs ({total_count}) exceeds MAX_COUNT={MAX_COUNT}")
     t0 = time.perf_counter()
 
     summary: dict[str, int] = {
@@ -948,95 +960,101 @@ def run_fuzzer(
                         }
                     )
 
-            # 2) Structured differential fuzz sweep
-            for i in range(count):
-                gen_name, gen_fn = GENERATORS[i % len(GENERATORS)]
-                src = gen_fn(rng)
-                try:
-                    insns_bytes = assemble_to_bpf_bytes(src, map_fd=map_fd)
-                except AssemblyError as exc:
-                    summary["ASSEMBLY_ERROR"] += 1
-                    bkey = ("ASSEMBLY_ERROR", gen_name, canonical_error_bucket(str(exc)))
-                    if bkey not in buckets:
-                        buckets[bkey] = {
-                            "classification": "ASSEMBLY_ERROR",
-                            "generator": gen_name,
-                            "hits": 0,
-                            "sim_ok": None,
-                            "sim_error": "",
-                            "kernel_ok": None,
-                            "kernel_error": str(exc),
-                            "minimized_source": src,
-                            "kernel_log_tail": "",
-                        }
-                    buckets[bkey]["hits"] += 1
-                    continue
-
-                sim_res = js.verify(src, map_size=DEFAULT_MAP_VALUE_SIZE)
-                if kern_ctx is None:
-                    summary["JS_ONLY_PASS" if sim_res["ok"] else "JS_ONLY_REJECT"] += 1
-                    continue
-
-                kern_res = kern_ctx.verify_bytecode(insns_bytes, log_level=1)
-                cls = classify_divergence(sim_res, kern_res)
-                summary[cls] += 1
-
-                if cls in {"CLASS_A_UNSOUND", "CLASS_B_IMPRECISION"}:
-                    err_sig = kern_res.get("error", "") if cls == "CLASS_A_UNSOUND" else sim_res.get("error", "")
-                    bkey = (cls, gen_name, canonical_error_bucket(err_sig))
-                    if bkey not in buckets:
-                        orig_sig = (
-                            canonical_error_bucket(str(sim_res.get("error", ""))),
-                            canonical_error_bucket(str(kern_res.get("error", ""))),
-                        )
-
-                        def _recheck(cand_src: str) -> tuple[str, dict[str, Any], dict[str, Any]]:
-                            cb = assemble_to_bpf_bytes(cand_src, map_fd=map_fd)
-                            sr = js.verify(cand_src, map_size=DEFAULT_MAP_VALUE_SIZE)
-                            kr = kern_ctx.verify_bytecode(cb, log_level=1)
-                            return classify_divergence(sr, kr), sr, kr
-
-                        min_src = minimize_program(src, cls, _recheck, expected_sig=orig_sig)
-                        min_cls, min_sim, min_kern = _recheck(min_src)
-                        min_sig = (
-                            canonical_error_bucket(str(min_sim.get("error", ""))),
-                            canonical_error_bucket(str(min_kern.get("error", ""))),
-                        )
-                        if min_cls != cls or min_sig != orig_sig:
-                            min_src, min_sim, min_kern = src, sim_res, kern_res
-                        buckets[bkey] = {
-                            "classification": cls,
-                            "generator": gen_name,
-                            "hits": 0,
-                            "sim_ok": bool(min_sim["ok"]),
-                            "sim_error": min_sim.get("error", ""),
-                            "kernel_ok": bool(min_kern["ok"]),
-                            "kernel_error": min_kern.get("error", ""),
-                            "minimized_source": min_src,
-                            "kernel_log_tail": "\n".join(str(min_kern.get("log", "")).splitlines()[-25:]),
-                        }
-                    buckets[bkey]["hits"] += 1
-                elif check_drift and cls == "AGREE_PASS" and (i % 10 == 0):
-                    kern_v2 = kern_ctx.verify_bytecode(insns_bytes, log_level=2)
-                    drifts = check_state_drift(sim_res, kern_v2.get("log", ""))
-                    if drifts:
-                        summary["CLASS_C_STATE_DRIFT"] += 1
-                        sig = ",".join(sorted({f"{d['reg']}.{d['field']}" for d in drifts}))
-                        bkey = ("CLASS_C_STATE_DRIFT", gen_name, sig[:120])
+            # 2) Structured differential fuzz sweep (count programs per seed)
+            global_i = 0
+            for cur_seed in active_seeds:
+                rng = random.Random(cur_seed)
+                for i in range(count):
+                    gen_name, gen_fn = GENERATORS[i % len(GENERATORS)]
+                    src = gen_fn(rng)
+                    try:
+                        insns_bytes = assemble_to_bpf_bytes(src, map_fd=map_fd)
+                    except AssemblyError as exc:
+                        summary["ASSEMBLY_ERROR"] += 1
+                        bkey = ("ASSEMBLY_ERROR", gen_name, canonical_error_bucket(str(exc)))
                         if bkey not in buckets:
                             buckets[bkey] = {
-                                "classification": "CLASS_C_STATE_DRIFT",
+                                "classification": "ASSEMBLY_ERROR",
                                 "generator": gen_name,
                                 "hits": 0,
-                                "sim_ok": True,
+                                "sim_ok": None,
                                 "sim_error": "",
-                                "kernel_ok": True,
-                                "kernel_error": "",
-                                "drifts": drifts[:10],
+                                "kernel_ok": None,
+                                "kernel_error": str(exc),
                                 "minimized_source": src,
-                                "kernel_log_tail": "\n".join(str(kern_v2.get("log", "")).splitlines()[-20:]),
+                                "kernel_log_tail": "",
                             }
                         buckets[bkey]["hits"] += 1
+                        global_i += 1
+                        continue
+
+                    sim_res = js.verify(src, map_size=DEFAULT_MAP_VALUE_SIZE)
+                    if kern_ctx is None:
+                        summary["JS_ONLY_PASS" if sim_res["ok"] else "JS_ONLY_REJECT"] += 1
+                        global_i += 1
+                        continue
+
+                    kern_res = kern_ctx.verify_bytecode(insns_bytes, log_level=1)
+                    cls = classify_divergence(sim_res, kern_res)
+                    summary[cls] += 1
+
+                    if cls in {"CLASS_A_UNSOUND", "CLASS_B_IMPRECISION"}:
+                        err_sig = kern_res.get("error", "") if cls == "CLASS_A_UNSOUND" else sim_res.get("error", "")
+                        bkey = (cls, gen_name, canonical_error_bucket(err_sig))
+                        if bkey not in buckets:
+                            orig_sig = (
+                                canonical_error_bucket(str(sim_res.get("error", ""))),
+                                canonical_error_bucket(str(kern_res.get("error", ""))),
+                            )
+
+                            def _recheck(cand_src: str) -> tuple[str, dict[str, Any], dict[str, Any]]:
+                                cb = assemble_to_bpf_bytes(cand_src, map_fd=map_fd)
+                                sr = js.verify(cand_src, map_size=DEFAULT_MAP_VALUE_SIZE)
+                                kr = kern_ctx.verify_bytecode(cb, log_level=1)
+                                return classify_divergence(sr, kr), sr, kr
+
+                            min_src = minimize_program(src, cls, _recheck, expected_sig=orig_sig)
+                            min_cls, min_sim, min_kern = _recheck(min_src)
+                            min_sig = (
+                                canonical_error_bucket(str(min_sim.get("error", ""))),
+                                canonical_error_bucket(str(min_kern.get("error", ""))),
+                            )
+                            if min_cls != cls or min_sig != orig_sig:
+                                min_src, min_sim, min_kern = src, sim_res, kern_res
+                            buckets[bkey] = {
+                                "classification": cls,
+                                "generator": gen_name,
+                                "hits": 0,
+                                "sim_ok": bool(min_sim["ok"]),
+                                "sim_error": min_sim.get("error", ""),
+                                "kernel_ok": bool(min_kern["ok"]),
+                                "kernel_error": min_kern.get("error", ""),
+                                "minimized_source": min_src,
+                                "kernel_log_tail": "\n".join(str(min_kern.get("log", "")).splitlines()[-25:]),
+                            }
+                        buckets[bkey]["hits"] += 1
+                    elif check_drift and cls == "AGREE_PASS" and (global_i % 10 == 0):
+                        kern_v2 = kern_ctx.verify_bytecode(insns_bytes, log_level=2)
+                        drifts = check_state_drift(sim_res, kern_v2.get("log", ""))
+                        if drifts:
+                            summary["CLASS_C_STATE_DRIFT"] += 1
+                            sig = ",".join(sorted({f"{d['reg']}.{d['field']}" for d in drifts}))
+                            bkey = ("CLASS_C_STATE_DRIFT", gen_name, sig[:120])
+                            if bkey not in buckets:
+                                buckets[bkey] = {
+                                    "classification": "CLASS_C_STATE_DRIFT",
+                                    "generator": gen_name,
+                                    "hits": 0,
+                                    "sim_ok": True,
+                                    "sim_error": "",
+                                    "kernel_ok": True,
+                                    "kernel_error": "",
+                                    "drifts": drifts[:10],
+                                    "minimized_source": src,
+                                    "kernel_log_tail": "\n".join(str(kern_v2.get("log", "")).splitlines()[-20:]),
+                                }
+                            buckets[bkey]["hits"] += 1
+                    global_i += 1
         finally:
             if kern_ctx is not None:
                 kern_ctx.close()
@@ -1052,10 +1070,12 @@ def run_fuzzer(
             "mode": "js-only" if js_only else "differential-kernel",
             "kernel": platform.release(),
             "arch": platform.machine(),
-            "seed": seed,
-            "count": count,
+            "seed": active_seeds[0],
+            "seeds": active_seeds,
+            "count": total_count,
+            "count_per_seed": count,
             "elapsed_sec": round(elapsed, 3),
-            "programs_per_sec": round(count / elapsed, 1),
+            "programs_per_sec": round(total_count / elapsed, 1),
         },
         "summary": summary,
         "missions": missions_out,
@@ -1070,8 +1090,9 @@ def run_fuzzer(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Differential eBPF verifier fuzzer (ScopeScan JS vs Linux BPF_PROG_LOAD)")
-    parser.add_argument("--count", type=int, default=1000, help=f"Number of generated programs (0..{MAX_COUNT})")
+    parser.add_argument("--count", type=int, default=1000, help=f"Programs per seed (total <= {MAX_COUNT})")
     parser.add_argument("--seed", type=int, default=1337, help="Deterministic PRNG seed")
+    parser.add_argument("--seeds", type=str, default=None, help="Comma-separated PRNG seeds (runs --count programs per seed)")
     parser.add_argument("--js-only", action="store_true", help="Offline dry-run (skip kernel BPF_PROG_LOAD)")
     parser.add_argument("--check-state-drift", action="store_true", help="Sample AGREE_PASS runs with log_level=2 for bound drift")
     parser.add_argument("--log-bytes", type=int, default=65536, help="Kernel verifier log buffer size")
@@ -1080,9 +1101,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        parsed_seeds = (
+            [int(tok.strip()) for tok in args.seeds.split(",") if tok.strip()]
+            if args.seeds
+            else None
+        )
         report = run_fuzzer(
             count=args.count,
             seed=args.seed,
+            seeds=parsed_seeds,
             js_only=args.js_only,
             check_drift=args.check_state_drift,
             log_bytes=args.log_bytes,
