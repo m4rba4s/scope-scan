@@ -1883,6 +1883,27 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertIn("SSRF-Hardened", html)
         self.assertIn("/abuse", html)
         self.assertEqual(_decode_qfp_ascii(html), ("low-level-labs", "00"))
+
+        # Verify canonical suite-bar links & author label across all 4 served HTML pages
+        for route in ("/", "/labs/ebpf/", "/research/", "/writeups/tls-serverhello/"):
+            st_p, _, raw_p = _wsgi_call(self.app, "GET", route)
+            self.assertEqual(st_p, 200, route)
+            page_html = raw_p.decode("utf-8")
+            m_bar = re.search(r'<div class="suite-bar".*?</div>\s*(?:<header|<main|</div>)', page_html, re.DOTALL)
+            self.assertIsNotNone(m_bar, f"Missing suite-bar on {route}")
+            bar_html = m_bar.group(0)
+            for label in (
+                "Audit Engine",
+                "ASLR Lab",
+                "KASLR Lab",
+                "eBPF &amp; XDP Lab",
+                "Research",
+                "Writeup",
+                "by <strong>the 0utspoken</strong>",
+            ):
+                self.assertIn(label, bar_html, f"Missing {label!r} in suite-bar on {route}")
+            self.assertNotIn("engineered by <strong>the 0utspoken</strong>", bar_html, route)
+            self.assertNotIn("ScopeScan Engine", bar_html, route)
         for needle in (
             "/favicon.svg",
             'property="og:image"',
