@@ -19,7 +19,7 @@ Open `http://127.0.0.1:8088/` and click **View Sample Report (Instant)** or run 
 
 ## Research Notes & Engineering Writeups
 
-- **[Differential Fuzzing a Browser eBPF Verifier Against Linux 7.3.9](https://low-level-labs.org/research/)** ([fuzzer](research/ebpf_diff_fuzzer.py) • [raw baseline report](research/results_linux_7.3.9.md)) — 2,000 generated XDP programs at 1,125 prog/s against real `BPF_PROG_LOAD`, 4 real verifier bugs fixed, and a public **Break My Simulator** divergence tracker.
+- **[Differential Fuzzing a Browser eBPF Verifier Against Linux 7.3.9](https://low-level-labs.org/research/)** ([fuzzer](research/ebpf_diff_fuzzer.py) • [50k 5-seed report](research/results_linux_7.3.9_50k.md)) — 50,000 generated XDP programs across 5 seeds at 1,323 prog/s against real `BPF_PROG_LOAD`, 5 real verifier/ISA bugs fixed (`tnumAdd`/`tnumSub`/`tnumIntersect`), 2 Linux `7.3.9` dead-branch quirks documented with `log_level=2` traces, and a public **Break My Simulator** divergence tracker.
 - **[Parsing Raw TLS 1.3 ServerHello & ML-KEM Key Shares in Pure Python Stdlib](https://low-level-labs.org/writeups/tls-serverhello/)** ([source](assets/writeup-tls.html) • [dissector](scopescan/wire.py)) — byte layout of a 1,215B hybrid PQ `ServerHello`, why random bytes fail FIPS 203 `q = 3329` modulus checks, fragmented TLS records, cipher-order drift, and single-resolve IP pinning.
 
 ## What ScopeScan Does

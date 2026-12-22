@@ -3453,6 +3453,30 @@ assert(!wImm32.ok, 'Expected imm32 sign-extended and r3, -1 to reject add r0, r3
 const wMov64 = eng.verifyProgram('mov r3, 0x100000005\nmov r0, XDP_PASS\nexit');
 assert(wMov64.ok && wMov64.steps[0].regsAfter[3].umin === '0x100000005', 'Expected mov64 to preserve 64-bit imm');
 
+// tnumAdd on W1 (EBPF-008): (x << 16) + (-4) preserves low 16 bits 0xfffc and prunes jge r3, 32 dead fallthrough
+const w8 = eng.verifyProgram(
+  'ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxdw r3, [r6 + 0]\nlsh r3, 16\nadd r3, -4\njge r3, 32, drop\nadd r0, r3\nldxb r4, [r0 + 0]\ndrop:\nmov r0, XDP_DROP\nexit'
+);
+assert(w8.ok, 'Expected W1 dead-branch witness to verify OK: ' + w8.error);
+assert(w8.steps.some(s => s.text === 'add r3, -4' && s.regsAfter[3].info.includes('tnum=(0xfffc; 0xffffffffffff0000)')), 'Expected exact tnumAdd on W1');
+assert(w8.steps.some(s => s.text === 'jge r3, 32, drop' && /always taken|unreachable/.test(s.note)), 'Expected W1 dead fallthrough to be pruned');
+
+// tnumSub: (u16 << 2) - 2 & 31 proves exact umin=2, umax=30
+const wSub = eng.verifyProgram(
+  'ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nldxh r3, [r6 + 19]\nlsh r3, 2\nsub r3, 2\nand r3, 31\ndrop:\nmov r0, XDP_DROP\nexit'
+);
+assert(wSub.ok, 'Expected tnumSub test OK: ' + wSub.error);
+const andStep = wSub.steps.find(s => s.text === 'and r3, 31');
+assert(andStep && andStep.regsAfter[3].umin === '2' && andStep.regsAfter[3].umax === '30', 'Expected tnumSub+and umin=2 umax=30, got: ' + JSON.stringify(andStep));
+
+// tnumIntersect fixes 19-hit Class B witness: (x << 31) <= 64 proves R3 == 0
+const w19 = eng.verifyProgram(
+  'ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\njeq r0, 0, drop\nldxdw r3, [r6 + 13]\nlsh r3, 31\njgt r3, 64, drop\nadd r0, r3\nldxb r4, [r0 + 0]\ndrop:\nmov r0, XDP_DROP\nexit'
+);
+assert(w19.ok, 'Expected tnumIntersect to accept lsh r3, 31; jgt r3, 64 witness, got: ' + w19.error);
+const jgtStep = w19.steps.find(s => s.text === 'jgt r3, 64, drop');
+assert(jgtStep && jgtStep.regsAfter[3].umin === '0' && jgtStep.regsAfter[3].umax === '0', 'Expected R3=0 via tnumIntersect');
+
 // All 6 built-in missions remain accurate
 for (const m of eng.EBPF_MISSIONS) {
   assert(!eng.verifyProgram(m.starterCode, { mapSize: m.mapSize }).ok, m.code + ' starter passed');
@@ -3490,13 +3514,17 @@ console.log('EBPF_LINUX_739_FIXES_OK');
         self.assertIn("funcybot@gmail.com", r_html)
         self.assertIn("EBPF-001", r_html)
         self.assertIn("EBPF-007", r_html)
+        self.assertIn("EBPF-008", r_html)
+        self.assertIn("EBPF-009", r_html)
+        self.assertIn("50,000", r_html)
         self.assertIn("results_linux_7.3.9_post_fix", r_html)
+        self.assertIn("results_linux_7.3.9_50k", r_html)
         self.assertIn("6 missions", r_html)
         self.assertIn("not additive", r_html)
         self.assertIn("https://medium.com/@funcybot", r_html)
 
         hashes = re.findall(r'href="/labs/ebpf/(#code=[A-Za-z0-9_-]+)"', r_html)
-        self.assertEqual(len(hashes), 7)
+        self.assertEqual(len(hashes), 9)
         import base64 as _b64
 
         for h in hashes:

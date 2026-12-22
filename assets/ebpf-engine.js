@@ -135,6 +135,29 @@
     if (s >= 64n) return tnumConst(0n);
     return { value: a.value >> s, mask: a.mask >> s };
   }
+  function tnumAdd(a, b) {
+    const sm = asU64(a.mask + b.mask);
+    const sv = asU64(a.value + b.value);
+    const sigma = asU64(sm + sv);
+    const chi = sigma ^ sv;
+    const mu = chi | a.mask | b.mask;
+    return { value: asU64(sv & ~mu), mask: asU64(mu) };
+  }
+  function tnumSub(a, b) {
+    const dv = asU64(a.value - b.value);
+    const alpha = asU64(dv + a.mask);
+    const beta = asU64(dv - b.mask);
+    const chi = alpha ^ beta;
+    const mu = chi | a.mask | b.mask;
+    return { value: asU64(dv & ~mu), mask: asU64(mu) };
+  }
+  function tnumIntersect(a, b) {
+    const knownBoth = ~a.mask & ~b.mask & U64_MASK;
+    if (((a.value ^ b.value) & knownBoth) !== 0n) return null;
+    const v = a.value | b.value;
+    const mu = a.mask & b.mask;
+    return { value: asU64(v & ~mu), mask: asU64(mu) };
+  }
   function tnumSubreg(a) {
     return { value: a.value & U32_MASK, mask: a.mask & U32_MASK };
   }
@@ -273,7 +296,17 @@
       if (r.smax > S64_MAX) r.smax = S64_MAX;
       if (r.u32_min < 0n) r.u32_min = 0n;
       if (r.u32_max > U32_MAX) r.u32_max = U32_MAX;
+      if (isScalarEmpty(r)) {
+        r.empty = true;
+        return r;
+      }
       if (r.tnum) {
+        const ti = tnumIntersect(r.tnum, tnumFromRange(r.umin, r.umax));
+        if (!ti) {
+          r.empty = true;
+          return r;
+        }
+        r.tnum = ti;
         r.umin = bigMax(r.umin, r.tnum.value);
         r.umax = bigMin(r.umax, r.tnum.value | r.tnum.mask);
       }
@@ -997,7 +1030,9 @@
       const noSignedWrap = (a.smin + b.smin >= S64_MIN) && (a.smax + b.smax <= S64_MAX);
       a.smin = noSignedWrap ? a.smin + b.smin : S64_MIN;
       a.smax = noSignedWrap ? a.smax + b.smax : S64_MAX;
-      a.tnum = tnumFromRange(a.umin, a.umax);
+      a.tnum = tnumAdd(a.tnum, b.tnum);
+      a.u32_min = 0n;
+      a.u32_max = U32_MAX;
       a.u32Bounded = false;
       return { reg: syncScalarBounds(a) };
     }
@@ -1020,7 +1055,9 @@
       const noSignedWrap = (a.smin - b.smax >= S64_MIN) && (a.smax - b.smin <= S64_MAX);
       a.smin = noSignedWrap ? a.smin - b.smax : S64_MIN;
       a.smax = noSignedWrap ? a.smax - b.smin : S64_MAX;
-      a.tnum = tnumFromRange(a.umin, a.umax);
+      a.tnum = tnumSub(a.tnum, b.tnum);
+      a.u32_min = 0n;
+      a.u32_max = U32_MAX;
       a.u32Bounded = false;
       return { reg: syncScalarBounds(a) };
     }
