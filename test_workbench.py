@@ -2265,6 +2265,12 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertIn("/assets/ebpf-engine.js", html)
         self.assertIn("/assets/ebpf-lab.js", html)
         self.assertIsNone(re.search(r"[\u0400-\u04FF]", html))
+        # Guard against CSS Flexbox vertical collapse of Kernel Verifier Trace rows
+        trace_row_m = re.search(r"\.ebpf-trace-row\s*\{([^}]*)\}", html)
+        self.assertIsNotNone(trace_row_m)
+        assert trace_row_m is not None
+        self.assertIn("flex-shrink: 0", trace_row_m.group(1))
+        self.assertNotIn("overflow-x: auto", trace_row_m.group(1))
 
         class _Bal(HTMLParser):
             void = frozenset({"meta", "input", "br", "hr", "img", "link"})

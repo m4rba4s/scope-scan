@@ -1169,7 +1169,7 @@
     .ebpf-verdict-err { font-size: 0.74rem; color: #fecaca; line-height: 1.4; }
     .ebpf-trace {
       max-height: 260px;
-      overflow-y: auto;
+      overflow: auto;
       display: flex;
       flex-direction: column;
       gap: 3px;
@@ -1180,6 +1180,8 @@
     }
     .ebpf-trace-row {
       width: 100%;
+      min-width: max-content;
+      flex-shrink: 0;
       text-align: left;
       background: transparent;
       border: 1px solid transparent;
@@ -1188,11 +1190,11 @@
       color: #cbd5e1;
       font-family: var(--mono);
       font-size: 0.71rem;
+      line-height: 1.45;
       display: flex;
       gap: 7px;
       align-items: baseline;
       cursor: pointer;
-      overflow-x: auto;
     }
     .ebpf-trace-row:hover { background: rgba(255, 255, 255, 0.04); }
     .ebpf-trace-row.active { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.55); color: #f8fafc; }
