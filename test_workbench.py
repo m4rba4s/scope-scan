@@ -3297,6 +3297,32 @@ console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.
             with self.assertRaises(PermissionError):
                 oracle.verify_bytecode(b_min, log_level=1)
 
+        # 7) Dangling end-of-program labels must raise AssemblyError (never IndexError),
+        # so delta-minimization skips stripping the last instruction after a label.
+        with self.assertRaises(fz.AssemblyError):
+            fz.assemble_to_bpf_bytes("jeq r0, 0, drop\nexit\ndrop:")
+        with self.assertRaises(fz.AssemblyError):
+            fz.assemble_to_bpf_bytes("ja end_lbl\nexit\nend_lbl:")
+
+        dangling_prog = "\n".join(
+            [
+                "mov r4, 1",
+                "jeq r4, 0, drop",
+                "exit",
+                "drop:",
+                "mov r0, XDP_DROP",
+            ]
+        )
+
+        def _mock_dangling(cand: str) -> tuple[str, dict[str, object], dict[str, object]]:
+            if "jeq r4, 0, drop" in cand:
+                return "CLASS_A_UNSOUND", {"ok": True}, {"ok": False}
+            return "AGREE_PASS", {"ok": True}, {"ok": True}
+
+        min_dangling = fz.minimize_program(dangling_prog, "CLASS_A_UNSOUND", _mock_dangling)
+        self.assertIn("mov r0, XDP_DROP", min_dangling)
+        self.assertTrue(fz.assemble_to_bpf_bytes(min_dangling))
+
 
 if __name__ == "__main__":
     unittest.main()

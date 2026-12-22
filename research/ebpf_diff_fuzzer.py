@@ -337,7 +337,10 @@ def assemble_to_bpf_bytes(source: str, *, map_fd: int = 3) -> bytes:
             lbl = node["label"]
             if lbl not in labels:
                 raise AssemblyError(f"Undefined label '{lbl}'")
-            rel = slot_offsets[labels[lbl]] - (slot + 1)
+            target_idx = labels[lbl]
+            if target_idx >= len(slot_offsets):
+                raise AssemblyError(f"Label '{lbl}' points past end of program")
+            rel = slot_offsets[target_idx] - (slot + 1)
             out.extend(_pack_insn(BPF_JMP | BPF_JMP_CODES["ja"] | BPF_K, 0, 0, rel, 0))
         elif kind == "load":
             out.extend(_pack_insn(BPF_LDX | node["size"] | BPF_MEM, node["dst"], node["src"], node["off"], 0))
@@ -360,7 +363,10 @@ def assemble_to_bpf_bytes(source: str, *, map_fd: int = 3) -> bytes:
             lbl = node["label"]
             if lbl not in labels:
                 raise AssemblyError(f"Undefined label '{lbl}'")
-            rel = slot_offsets[labels[lbl]] - (slot + 1)
+            target_idx = labels[lbl]
+            if target_idx >= len(slot_offsets):
+                raise AssemblyError(f"Label '{lbl}' points past end of program")
+            rel = slot_offsets[target_idx] - (slot + 1)
             cls = BPF_JMP32 if node["is_32"] else BPF_JMP
             src_flag = BPF_X if kind == "jmp_reg" else BPF_K
             if kind == "jmp_reg":
