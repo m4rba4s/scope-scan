@@ -1842,6 +1842,19 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertIn(b'aria-label="LOW-LEVEL-LABS"', raw_svg)
         self.assertIn(b"#10b981", raw_svg)
 
+        def _decode_qfp_ascii(svg_text: str) -> tuple[str, str]:
+            cells = re.findall(
+                r'<rect\s+data-bit="([01])"\s+x="([0-9.]+)"\s+y="([0-9.]+)"',
+                svg_text,
+            )
+            self.assertEqual(len(cells), 100)
+            cells_sorted = sorted(cells, key=lambda c: (float(c[2]), float(c[1])))
+            bits = "".join(c[0] for c in cells_sorted)
+            text = "".join(chr(int(bits[i : i + 7], 2)) for i in range(0, 98, 7))
+            return text, bits[98:]
+
+        self.assertEqual(_decode_qfp_ascii(raw_svg.decode("utf-8")), ("low-level-labs", "00"))
+
         st_ico, _, raw_ico = _wsgi_call(self.app, "GET", "/favicon.ico")
         self.assertEqual(st_ico, 200)
         self.assertIn(b"<svg", raw_ico)
@@ -1869,6 +1882,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertNotIn('data-arg="cloudflare.com"', html)
         self.assertIn("SSRF-Hardened", html)
         self.assertIn("/abuse", html)
+        self.assertEqual(_decode_qfp_ascii(html), ("low-level-labs", "00"))
         for needle in (
             "/favicon.svg",
             'property="og:image"',

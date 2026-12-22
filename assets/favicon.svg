@@ -1,106 +1,160 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="LOW-LEVEL-LABS">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="LOW-LEVEL-LABS">
   <defs>
-    <linearGradient id="llChipBody" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#111e2d"/>
-      <stop offset="100%" stop-color="#08101a"/>
-    </linearGradient>
-    <linearGradient id="llChipRim" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#73b4cc"/>
-      <stop offset="50%" stop-color="#37576e"/>
-      <stop offset="100%" stop-color="#5cc6d8"/>
-    </linearGradient>
-    <linearGradient id="llPinT" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#64748b"/>
-      <stop offset="100%" stop-color="#94a3b8"/>
-    </linearGradient>
-    <linearGradient id="llPinB" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#94a3b8"/>
-      <stop offset="100%" stop-color="#475569"/>
-    </linearGradient>
-    <linearGradient id="llPinL" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#475569"/>
-      <stop offset="100%" stop-color="#94a3b8"/>
-    </linearGradient>
-    <linearGradient id="llPinR" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#94a3b8"/>
-      <stop offset="100%" stop-color="#475569"/>
-    </linearGradient>
-    <radialGradient id="llLedG" cx="50%" cy="45%" r="60%">
-      <stop offset="0%" stop-color="#d1ffe8"/>
-      <stop offset="48%" stop-color="#00ff88"/>
+    <radialGradient id="llLedOn" cx="50%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#8cffc4"/>
+      <stop offset="55%" stop-color="#22f587"/>
       <stop offset="100%" stop-color="#10b981"/>
     </radialGradient>
-    <radialGradient id="llLedC" cx="50%" cy="45%" r="60%">
-      <stop offset="0%" stop-color="#ecfeff"/>
-      <stop offset="48%" stop-color="#38f2ff"/>
-      <stop offset="100%" stop-color="#0284c7"/>
-    </radialGradient>
-    <filter id="llGlow" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur stdDeviation="1.6" result="b"/>
+    <filter id="llGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="1.4" result="b"/>
       <feMerge>
         <feMergeNode in="b"/>
         <feMergeNode in="SourceGraphic"/>
       </feMerge>
     </filter>
   </defs>
-  <g fill="url(#llPinT)">
-    <rect x="14.9" y="3" width="2.2" height="6.5" rx="0.8"/>
-    <rect x="22.9" y="3" width="2.2" height="6.5" rx="0.8"/>
-    <rect x="30.9" y="3" width="2.2" height="6.5" rx="0.8"/>
-    <rect x="38.9" y="3" width="2.2" height="6.5" rx="0.8"/>
-    <rect x="46.9" y="3" width="2.2" height="6.5" rx="0.8"/>
+  <g fill="#4c6075">
+    <rect x="20.4" y="3.5" width="3.2" height="7.5" rx="1"/>
+    <rect x="20.4" y="89" width="3.2" height="7.5" rx="1"/>
+    <rect x="3.5" y="20.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="89" y="20.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="27.4" y="3.5" width="3.2" height="7.5" rx="1"/>
+    <rect x="27.4" y="89" width="3.2" height="7.5" rx="1"/>
+    <rect x="3.5" y="27.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="89" y="27.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="34.4" y="3.5" width="3.2" height="7.5" rx="1"/>
+    <rect x="34.4" y="89" width="3.2" height="7.5" rx="1"/>
+    <rect x="3.5" y="34.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="89" y="34.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="41.4" y="3.5" width="3.2" height="7.5" rx="1"/>
+    <rect x="41.4" y="89" width="3.2" height="7.5" rx="1"/>
+    <rect x="3.5" y="41.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="89" y="41.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="48.4" y="3.5" width="3.2" height="7.5" rx="1"/>
+    <rect x="48.4" y="89" width="3.2" height="7.5" rx="1"/>
+    <rect x="3.5" y="48.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="89" y="48.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="55.4" y="3.5" width="3.2" height="7.5" rx="1"/>
+    <rect x="55.4" y="89" width="3.2" height="7.5" rx="1"/>
+    <rect x="3.5" y="55.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="89" y="55.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="62.4" y="3.5" width="3.2" height="7.5" rx="1"/>
+    <rect x="62.4" y="89" width="3.2" height="7.5" rx="1"/>
+    <rect x="3.5" y="62.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="89" y="62.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="69.4" y="3.5" width="3.2" height="7.5" rx="1"/>
+    <rect x="69.4" y="89" width="3.2" height="7.5" rx="1"/>
+    <rect x="3.5" y="69.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="89" y="69.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="76.4" y="3.5" width="3.2" height="7.5" rx="1"/>
+    <rect x="76.4" y="89" width="3.2" height="7.5" rx="1"/>
+    <rect x="3.5" y="76.4" width="7.5" height="3.2" rx="1"/>
+    <rect x="89" y="76.4" width="7.5" height="3.2" rx="1"/>
   </g>
-  <g fill="url(#llPinB)">
-    <rect x="14.9" y="54.5" width="2.2" height="6.5" rx="0.8"/>
-    <rect x="22.9" y="54.5" width="2.2" height="6.5" rx="0.8"/>
-    <rect x="30.9" y="54.5" width="2.2" height="6.5" rx="0.8"/>
-    <rect x="38.9" y="54.5" width="2.2" height="6.5" rx="0.8"/>
-    <rect x="46.9" y="54.5" width="2.2" height="6.5" rx="0.8"/>
+  <path d="M 17 11 L 83 11 L 89 17 L 89 83 L 83 89 L 17 89 L 11 83 L 11 17 Z" fill="#0d1622" stroke="#667d93" stroke-width="2.4" stroke-linejoin="miter"/>
+  <rect x="16" y="16" width="68" height="68" rx="4" fill="#070e12" stroke="#1a3d2d" stroke-width="1.2"/>
+  <g fill="#14261f">
+    <rect data-bit="0" x="32.2" y="19.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="50.8" y="19.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="57.0" y="19.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="75.6" y="19.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="63.2" y="26.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="26.0" y="32.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="38.4" y="32.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="57.0" y="32.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="19.8" y="38.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="38.4" y="38.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="44.6" y="38.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="63.2" y="38.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="69.4" y="38.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="19.8" y="44.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="50.8" y="44.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="69.4" y="44.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="26.0" y="50.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="32.2" y="50.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="44.6" y="50.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="69.4" y="50.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="26.0" y="57.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="32.2" y="57.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="38.4" y="57.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="50.8" y="57.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="69.4" y="57.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="32.2" y="63.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="50.8" y="63.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="57.0" y="63.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="75.6" y="63.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="19.8" y="69.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="26.0" y="69.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="32.2" y="69.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="57.0" y="69.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="63.2" y="69.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="69.4" y="69.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="19.8" y="75.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="44.6" y="75.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="50.8" y="75.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="69.4" y="75.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="0" x="75.6" y="75.6" width="4.6" height="4.6" rx="1.1"/>
   </g>
-  <g fill="url(#llPinL)">
-    <rect x="3" y="14.9" width="6.5" height="2.2" rx="0.8"/>
-    <rect x="3" y="22.9" width="6.5" height="2.2" rx="0.8"/>
-    <rect x="3" y="30.9" width="6.5" height="2.2" rx="0.8"/>
-    <rect x="3" y="38.9" width="6.5" height="2.2" rx="0.8"/>
-    <rect x="3" y="46.9" width="6.5" height="2.2" rx="0.8"/>
-  </g>
-  <g fill="url(#llPinR)">
-    <rect x="54.5" y="14.9" width="6.5" height="2.2" rx="0.8"/>
-    <rect x="54.5" y="22.9" width="6.5" height="2.2" rx="0.8"/>
-    <rect x="54.5" y="30.9" width="6.5" height="2.2" rx="0.8"/>
-    <rect x="54.5" y="38.9" width="6.5" height="2.2" rx="0.8"/>
-    <rect x="54.5" y="46.9" width="6.5" height="2.2" rx="0.8"/>
-  </g>
-  <rect x="9" y="9" width="46" height="46" rx="8" fill="url(#llChipBody)" stroke="url(#llChipRim)" stroke-width="2"/>
-  <rect x="11" y="11" width="42" height="42" rx="6.2" fill="none" stroke="#1b3044" stroke-width="1"/>
-  <circle cx="13.2" cy="13.2" r="1.2" fill="#7dd3fc"/>
-  <g fill="#111f2e" stroke="#1d3247" stroke-width="0.8">
-    <rect x="21.2" y="13.2" width="5.6" height="5.6" rx="1.2"/>
-    <rect x="29.2" y="13.2" width="5.6" height="5.6" rx="1.2"/>
-    <rect x="21.2" y="21.2" width="5.6" height="5.6" rx="1.2"/>
-    <rect x="37.2" y="21.2" width="5.6" height="5.6" rx="1.2"/>
-    <rect x="21.2" y="29.2" width="5.6" height="5.6" rx="1.2"/>
-    <rect x="45.2" y="29.2" width="5.6" height="5.6" rx="1.2"/>
-    <rect x="29.2" y="37.2" width="5.6" height="5.6" rx="1.2"/>
-    <rect x="37.2" y="37.2" width="5.6" height="5.6" rx="1.2"/>
-    <rect x="45.2" y="45.2" width="5.6" height="5.6" rx="1.2"/>
-  </g>
-  <g filter="url(#llGlow)">
-    <rect x="13.2" y="13.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
-    <rect x="37.2" y="13.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
-    <rect x="45.2" y="13.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedC)"/>
-    <rect x="13.2" y="21.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
-    <rect x="29.2" y="21.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
-    <rect x="45.2" y="21.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
-    <rect x="13.2" y="29.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
-    <rect x="29.2" y="29.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedC)"/>
-    <rect x="37.2" y="29.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
-    <rect x="13.2" y="37.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
-    <rect x="21.2" y="37.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
-    <rect x="45.2" y="37.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
-    <rect x="13.2" y="45.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedC)"/>
-    <rect x="21.2" y="45.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
-    <rect x="29.2" y="45.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
-    <rect x="37.2" y="45.2" width="5.6" height="5.6" rx="1.2" fill="url(#llLedG)"/>
+  <g fill="url(#llLedOn)" filter="url(#llGlow)">
+    <rect data-bit="1" x="19.8" y="19.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="26.0" y="19.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="38.4" y="19.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="44.6" y="19.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="63.2" y="19.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="69.4" y="19.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="19.8" y="26.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="26.0" y="26.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="32.2" y="26.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="38.4" y="26.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="44.6" y="26.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="50.8" y="26.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="57.0" y="26.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="69.4" y="26.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="75.6" y="26.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="19.8" y="32.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="32.2" y="32.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="44.6" y="32.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="50.8" y="32.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="63.2" y="32.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="69.4" y="32.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="75.6" y="32.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="26.0" y="38.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="32.2" y="38.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="50.8" y="38.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="57.0" y="38.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="75.6" y="38.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="26.0" y="44.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="32.2" y="44.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="38.4" y="44.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="44.6" y="44.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="57.0" y="44.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="63.2" y="44.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="75.6" y="44.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="19.8" y="50.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="38.4" y="50.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="50.8" y="50.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="57.0" y="50.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="63.2" y="50.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="75.6" y="50.8" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="19.8" y="57.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="44.6" y="57.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="57.0" y="57.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="63.2" y="57.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="75.6" y="57.0" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="19.8" y="63.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="26.0" y="63.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="38.4" y="63.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="44.6" y="63.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="63.2" y="63.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="69.4" y="63.2" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="38.4" y="69.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="44.6" y="69.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="50.8" y="69.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="75.6" y="69.4" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="26.0" y="75.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="32.2" y="75.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="38.4" y="75.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="57.0" y="75.6" width="4.6" height="4.6" rx="1.1"/>
+    <rect data-bit="1" x="63.2" y="75.6" width="4.6" height="4.6" rx="1.1"/>
   </g>
 </svg>
