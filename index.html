@@ -1066,20 +1066,26 @@
       .nav-tabs {
         width: 100%;
         flex-wrap: wrap;
-        gap: 6px;
+        gap: 5px 4px;
       }
       .nav-divider { display: none; }
       .nav-utils {
         width: 100%;
         display: flex;
         flex-wrap: wrap;
-        gap: 6px;
+        gap: 5px;
+        margin-top: 2px;
+      }
+      .nav-utils .btn {
+        flex: 1 0 auto;
+        justify-content: center;
       }
       .nav-btn {
-        flex-shrink: 0;
+        flex: 1 0 auto;
+        text-align: center;
         white-space: nowrap;
-        padding: 7px 10px;
-        font-size: 0.74rem;
+        padding: 6px 6px;
+        font-size: 0.69rem;
       }
       .hero-scan, .card { padding: 14px; }
       .scan-bar { flex-direction: column; align-items: stretch; gap: 8px; }
