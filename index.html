@@ -1823,6 +1823,69 @@
       font-size: 0.76rem;
       color: var(--muted);
     }
+    .portal-map {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin: 4px 0 22px;
+    }
+    @media (max-width: 780px) {
+      .portal-map { grid-template-columns: 1fr; gap: 12px; margin-bottom: 18px; }
+    }
+    .pillar-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-top: 2px solid var(--accent);
+      border-radius: 12px;
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      transition: border-color 0.16s ease, transform 0.16s ease;
+    }
+    .pillar-card:hover { transform: translateY(-1px); border-color: rgba(148, 163, 184, 0.45); }
+    .pillar-audit { border-top-color: #38bdf8; }
+    .pillar-labs { border-top-color: #10b981; }
+    .pillar-research { border-top-color: #f59e0b; }
+    .pillar-kicker {
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .pillar-audit .pillar-kicker { color: #7dd3fc; }
+    .pillar-labs .pillar-kicker { color: #6ee7b7; }
+    .pillar-research .pillar-kicker { color: #fcd34d; }
+    .pillar-title {
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: #f8fafc;
+      margin: 0 0 6px;
+      line-height: 1.25;
+    }
+    .pillar-desc {
+      font-size: 0.82rem;
+      color: #cbd5e1;
+      line-height: 1.48;
+      margin: 0;
+    }
+    .pillar-links { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+    .home-kicker {
+      font-family: var(--mono);
+      font-size: 0.67rem;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 26px 2px 8px;
+    }
+    .labs-section-wrap { margin-top: 26px; scroll-margin-top: 64px; }
+    .labs-section-card { margin-top: 0; }
+    #audit-scanner { scroll-margin-top: 64px; }
   </style>
   <script src="/assets/red-ops.js" defer></script>
 </head>
@@ -2012,8 +2075,8 @@
         <div>
           <h1>
             <span>LOW-LEVEL-LABS</span>
-            <span class="badge amber u-hidden" id="hdrModeBadge">LOCAL</span>
-            <span class="badge muted" id="hdrStatsBadge">v3.3</span>
+            <span class="badge amber u-hidden" id="hdrModeBadge" aria-hidden="true"></span>
+            <span class="badge muted" id="hdrStatsBadge">Audit Engine</span>
           </h1>
           <div class="sub">Web perimeter audit, raw TLS/H2/QUIC wire dissector, and config hardening.</div>
         </div>
@@ -2062,13 +2125,50 @@
 
     <!-- VIEW 1: PASSIVE PERIMETER AUDIT -->
     <section class="view-section active" id="viewAudit">
-      <div class="hero-scan">
+      <section class="portal-map" aria-label="Portal overview">
+        <div class="pillar-card pillar-audit">
+          <div>
+            <div class="pillar-kicker">01 &bull; Tool</div>
+            <h2 class="pillar-title">Perimeter Audit</h2>
+            <p class="pillar-desc">Passive HTTP, TLS, DNS, and raw wire telemetry scanner with ready-to-apply hardening diffs. Open-source Python stdlib (MIT).</p>
+          </div>
+          <div class="pillar-links">
+            <a class="btn sm primary" href="#audit-scanner">Run Audit &darr;</a>
+            <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">m4rba4s/scope-scan ↗</a>
+          </div>
+        </div>
+        <div class="pillar-card pillar-labs">
+          <div>
+            <div class="pillar-kicker">02 &bull; Sandbox</div>
+            <h2 class="pillar-title">Interactive Labs</h2>
+            <p class="pillar-desc">17 browser-sandboxed challenges covering userland ASLR, Linux KASLR mitigations, and eBPF verifier / XDP filters.</p>
+          </div>
+          <div class="pillar-links">
+            <a class="btn sm primary" href="#interactive-labs">Explore Labs &darr;</a>
+            <a class="btn sm" href="/labs/ebpf/">eBPF Lab ↗</a>
+          </div>
+        </div>
+        <div class="pillar-card pillar-research">
+          <div>
+            <div class="pillar-kicker">03 &bull; Notes</div>
+            <h2 class="pillar-title">Kernel &amp; Wire Research</h2>
+            <p class="pillar-desc">Differential fuzzing a BigInt eBPF verifier against Linux 7.3.9 and dissecting raw ML-KEM TLS handshakes.</p>
+          </div>
+          <div class="pillar-links">
+            <a class="btn sm primary" href="/research/">Research Log &rarr;</a>
+            <a class="btn sm" href="/writeups/tls-serverhello/">TLS Writeup &rarr;</a>
+          </div>
+        </div>
+      </section>
+
+      <div class="home-kicker">01 &bull; Perimeter Audit</div>
+      <div class="hero-scan" id="audit-scanner">
         <div class="section-title sx-01">
-          <span>Passive Perimeter Audit (OWASP OSHP &bull; Mozilla TLS &bull; RFC 7208/7489/9116)</span>
-          <span class="badge" title="Single-resolve IP pinning, RFC1918/loopback/CGNAT/metadata blocklist, canonical same-root redirects only — verified by unit tests">SSRF-Hardened</span>
+          <span>Passive Perimeter Audit</span>
+          <span class="badge muted">Passive &bull; Read-Only</span>
         </div>
         <div class="sx-02">
-          Check HTTP headers, TLS handshake/cipher posture, cookies/CORS, DNS email policy, and wire telemetry for any public domain.
+          Inspect HTTP headers, TLS handshake posture, cookies/CORS, DNS email policy, and wire telemetry for any public domain.
         </div>
         <div class="scan-bar">
           <div class="kbd-wrap">
@@ -2112,109 +2212,112 @@
         </div>
       </div>
 
-      <div class="card sx-06" id="labsShowcase">
-        <div class="section-title">
-          <span>Low-Level Exploit &amp; Defense Training Labs (Browser Sandbox)</span>
-          <span class="badge green" id="showcaseTotalBadge">0/17 Missions Cleared</span>
-        </div>
-        <div class="sx-07">
-          Hands-on ASLR, Linux Kernel KASLR, and eBPF Verifier / XDP interactive labs built by <strong>the 0utspoken</strong> &mdash; 100% client-side with zero server execution and strict CSP.
-        </div>
-        <div class="lab-grid">
-          <div class="lab-card aslr">
-            <div>
-              <div class="sx-08">
-                <strong class="sx-09">ASLR Bypass Simulator</strong>
-                <span class="badge">Userland &bull; 5 Levels</span>
-              </div>
-              <div class="sx-10">
-                BigInt virtual address spaces to practice format string leaks, 12-bit partial overwrites, heap sprays, and GOT + ROP chain construction.
-              </div>
-              <div class="mod-chips sx-11">
-                <span class="badge muted">%n$p Leak</span>
-                <span class="badge muted">Partial Overwrite</span>
-                <span class="badge muted">Heap Spray</span>
-                <span class="badge muted">ROP Chain</span>
-              </div>
-              <div class="lab-prog-wrap">
-                <div class="lab-prog-meta">
-                  <span>Progress</span>
-                  <span id="aslrLabProgText">0/5 completed (0%)</span>
-                </div>
-                <progress class="lab-progress" id="aslrLabProgFill" max="100" value="0" aria-label="ASLR lab progress"></progress>
-              </div>
-            </div>
-            <div class="sx-12">
-              <a class="btn sm primary" id="aslrLabCta" href="/labs/aslr/">Launch ASLR Lab ↗</a>
-              <a class="btn sm" href="https://github.com/m4rba4s/ASLR-bypass-simulation" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
-            </div>
+      <section class="labs-section-wrap" id="interactive-labs" aria-label="Interactive security labs">
+        <div class="home-kicker">02 &bull; Interactive Browser Labs</div>
+        <div class="card sx-06 labs-section-card" id="labsShowcase">
+          <div class="section-title">
+            <span>Interactive Exploit &amp; Defense Labs</span>
+            <span class="badge green" id="showcaseTotalBadge">0/17 Missions Cleared</span>
           </div>
+          <div class="sx-07">
+            Hands-on ASLR, Linux KASLR, and eBPF verifier challenges running entirely in your browser with zero server execution.
+          </div>
+          <div class="lab-grid">
+            <div class="lab-card aslr">
+              <div>
+                <div class="sx-08">
+                  <strong class="sx-09">ASLR Bypass Simulator</strong>
+                  <span class="badge">Userland &bull; 5 Levels</span>
+                </div>
+                <div class="sx-10">
+                  Practice binary memory leaks and address-randomization bypasses in a safe browser sandbox.
+                </div>
+                <div class="mod-chips sx-11">
+                  <span class="badge muted">%n$p Leak</span>
+                  <span class="badge muted">Partial Overwrite</span>
+                  <span class="badge muted">Heap Spray</span>
+                  <span class="badge muted">ROP Chain</span>
+                </div>
+                <div class="lab-prog-wrap">
+                  <div class="lab-prog-meta">
+                    <span>Progress</span>
+                    <span id="aslrLabProgText">0/5 completed (0%)</span>
+                  </div>
+                  <progress class="lab-progress" id="aslrLabProgFill" max="100" value="0" aria-label="ASLR lab progress"></progress>
+                </div>
+              </div>
+              <div class="sx-12">
+                <a class="btn sm primary" id="aslrLabCta" href="/labs/aslr/">Launch ASLR Lab ↗</a>
+                <a class="btn sm" href="https://github.com/m4rba4s/ASLR-bypass-simulation" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+              </div>
+            </div>
 
-          <div class="lab-card kaslr">
-            <div>
-              <div class="sx-08">
-                <strong class="sx-13">Kernel Hunter: KASLR Adventures</strong>
-                <span class="badge red">Linux Kernel &bull; 6 Levels</span>
-              </div>
-              <div class="sx-10">
-                Linux kernel address space challenges covering <code>kptr_restrict</code>, <code>dmesg</code> leaks, Prefetch timing side-channels, Spectre v1, and eBPF verifier traps.
-              </div>
-              <div class="mod-chips sx-11">
-                <span class="badge muted">/proc/kallsyms</span>
-                <span class="badge muted">Timing Channel</span>
-                <span class="badge muted">Spectre v1</span>
-                <span class="badge muted">eBPF Verifier</span>
-              </div>
-              <div class="lab-prog-wrap">
-                <div class="lab-prog-meta">
-                  <span>Progress</span>
-                  <span id="kaslrLabProgText">0/6 completed (0%)</span>
+            <div class="lab-card kaslr">
+              <div>
+                <div class="sx-08">
+                  <strong class="sx-13">Kernel Hunter: KASLR Adventures</strong>
+                  <span class="badge red">Linux Kernel &bull; 6 Levels</span>
                 </div>
-                <progress class="lab-progress kaslr" id="kaslrLabProgFill" max="100" value="0" aria-label="KASLR lab progress"></progress>
+                <div class="sx-10">
+                  Explore how Linux kernel address randomization breaks and how modern mitigations harden it.
+                </div>
+                <div class="mod-chips sx-11">
+                  <span class="badge muted">/proc/kallsyms</span>
+                  <span class="badge muted">Timing Channel</span>
+                  <span class="badge muted">Spectre v1</span>
+                  <span class="badge muted">eBPF Verifier</span>
+                </div>
+                <div class="lab-prog-wrap">
+                  <div class="lab-prog-meta">
+                    <span>Progress</span>
+                    <span id="kaslrLabProgText">0/6 completed (0%)</span>
+                  </div>
+                  <progress class="lab-progress kaslr" id="kaslrLabProgFill" max="100" value="0" aria-label="KASLR lab progress"></progress>
+                </div>
+              </div>
+              <div class="sx-12">
+                <a class="btn sm primary" id="kaslrLabCta" href="/labs/kaslr/">Launch KASLR Lab ↗</a>
+                <a class="btn sm" href="https://github.com/m4rba4s/KASLR-adventures" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
               </div>
             </div>
-            <div class="sx-12">
-              <a class="btn sm primary" id="kaslrLabCta" href="/labs/kaslr/">Launch KASLR Lab ↗</a>
-              <a class="btn sm" href="https://github.com/m4rba4s/KASLR-advantures" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
-            </div>
-          </div>
 
-          <div class="lab-card ebpf">
-            <div>
-              <div class="sx-08">
-                <strong class="sx-ebpf-title">eBPF Verifier &amp; XDP Lab</strong>
-                <span class="badge green">eBPF &bull; 6 Missions</span>
-              </div>
-              <div class="sx-10">
-                BigInt abstract-interpretation simulator for R0-R10 bounds, tnum tracking, ALU32/ALU64 traps, helper clobbering, and verified L2/L3/L4 XDP packet filters.
-              </div>
-              <div class="mod-chips sx-11">
-                <span class="badge muted">R0-R10 Ranges</span>
-                <span class="badge muted">ALU32/64 Trap</span>
-                <span class="badge muted">data/data_end</span>
-                <span class="badge muted">XDP Filter</span>
-              </div>
-              <div class="lab-prog-wrap">
-                <div class="lab-prog-meta">
-                  <span>Progress</span>
-                  <span id="ebpfLabProgText">0/6 completed (0%)</span>
+            <div class="lab-card ebpf">
+              <div>
+                <div class="sx-08">
+                  <strong class="sx-ebpf-title">eBPF Verifier &amp; XDP Lab</strong>
+                  <span class="badge green">eBPF &bull; 6 Missions</span>
                 </div>
-                <progress class="lab-progress ebpf" id="ebpfLabProgFill" max="100" value="0" aria-label="eBPF lab progress"></progress>
+                <div class="sx-10">
+                  Write XDP packet filters and step through why the Linux eBPF verifier accepts or rejects each instruction.
+                </div>
+                <div class="mod-chips sx-11">
+                  <span class="badge muted">R0-R10 Ranges</span>
+                  <span class="badge muted">ALU32/64 Trap</span>
+                  <span class="badge muted">data/data_end</span>
+                  <span class="badge muted">XDP Filter</span>
+                </div>
+                <div class="lab-prog-wrap">
+                  <div class="lab-prog-meta">
+                    <span>Progress</span>
+                    <span id="ebpfLabProgText">0/6 completed (0%)</span>
+                  </div>
+                  <progress class="lab-progress ebpf" id="ebpfLabProgFill" max="100" value="0" aria-label="eBPF lab progress"></progress>
+                </div>
               </div>
-            </div>
-            <div class="sx-12">
-              <a class="btn sm primary" id="ebpfLabCta" href="/labs/ebpf/">Launch eBPF Lab ↗</a>
-              <a class="btn sm" href="https://github.com/m4rba4s/scope-scan/blob/main/assets/ebpf-engine.js" target="_blank" rel="noopener noreferrer">Source ↗</a>
+              <div class="sx-12">
+                <a class="btn sm primary" id="ebpfLabCta" href="/labs/ebpf/">Launch eBPF Lab ↗</a>
+                <a class="btn sm" href="https://github.com/m4rba4s/scope-scan/blob/main/assets/ebpf-engine.js" target="_blank" rel="noopener noreferrer">Source ↗</a>
+              </div>
             </div>
           </div>
+          <div class="labs-extra-row">
+            <span>Training resources:</span>
+            <button type="button" class="btn sm" data-action="set-view" data-arg="guide">Red Team Field Guide</button>
+            <button type="button" class="btn sm" data-action="set-view" data-arg="sim">Nginx Path-Resolution Simulator</button>
+            <a class="btn sm" href="/writeups/tls-serverhello/">Writeup: Raw TLS ServerHello</a>
+          </div>
         </div>
-        <div class="labs-extra-row">
-          <span>Training resources:</span>
-          <button type="button" class="btn sm" data-action="set-view" data-arg="guide">Red Team Field Guide</button>
-          <button type="button" class="btn sm" data-action="set-view" data-arg="sim">Nginx Path-Resolution Simulator</button>
-          <a class="btn sm" href="/writeups/tls-serverhello/">Writeup: Raw TLS ServerHello</a>
-        </div>
-      </div>
+      </section>
     </section>
 
     <!-- VIEW 2: VERIFIED-OWNER DEEP CONFIG AUDIT (LEVEL 2 SAAS) -->
@@ -2302,7 +2405,7 @@
           <div class="about-sub">Protocol analysis, Linux kernel/eBPF internals, and defensive tooling. Open to Senior Security / Systems roles &amp; focused consulting.</div>
         </div>
         <div class="about-actions">
-          <a class="btn sm primary" href="mailto:funcybot@gmail.com">funcybot@gmail.com</a>
+          <!--email_off--><a class="btn sm primary" href="mailto:funcybot@gmail.com">funcybot@gmail.com</a><!--/email_off-->
           <button class="btn sm" type="button" data-action="copy-contact-email">Copy Email</button>
           <a class="btn sm" href="https://medium.com/@funcybot" target="_blank" rel="noopener noreferrer">Medium (@funcybot) ↗</a>
           <a class="btn sm" href="https://github.com/m4rba4s" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
@@ -2322,7 +2425,7 @@
           Building zero-dependency network telemetry tools, defensive hardening automation, and browser-sandboxed binary/kernel exploitation labs. Reach out for security engineering roles, architecture audits, or vulnerability disclosure:
         </div>
         <div class="sx-36">
-          <a class="btn sm primary" href="mailto:funcybot@gmail.com">Email: funcybot@gmail.com</a>
+          <!--email_off--><a class="btn sm primary" href="mailto:funcybot@gmail.com">Email: funcybot@gmail.com</a><!--/email_off-->
           <button class="btn sm" type="button" data-action="copy-contact-email">Copy Email</button>
           <a class="btn sm" href="https://medium.com/@funcybot" target="_blank" rel="noopener noreferrer">Medium (@funcybot) ↗</a>
           <a class="btn sm" href="https://github.com/m4rba4s" target="_blank" rel="noopener noreferrer">GitHub (@m4rba4s) ↗</a>
@@ -2334,7 +2437,7 @@
       <div class="card sx-06">
         <div class="section-title">
           <span>Research Notes &amp; Writeups</span>
-          <span class="badge muted">Zero-JS &bull; SHA-256 CSP</span>
+          <span class="badge muted">Static HTML &bull; Zero-JS</span>
         </div>
         <div class="sx-36">
           <a class="btn sm primary" href="/research/">Research &amp; Fuzz Log</a>
@@ -2366,7 +2469,7 @@
               <a class="cve-link" href="/labs/aslr/">Open ASLR Lab</a>
               <a class="cve-link" href="/labs/kaslr/">Open KASLR Lab</a>
               <a class="cve-link" href="/labs/ebpf/">Open eBPF &amp; XDP Lab</a>
-              <a class="cve-link" href="https://github.com/m4rba4s/KASLR-advantures" target="_blank" rel="noopener noreferrer">Repos ↗</a>
+              <a class="cve-link" href="https://github.com/m4rba4s/KASLR-adventures" target="_blank" rel="noopener noreferrer">Repos ↗</a>
             </div>
           </div>
         </div>
@@ -2375,8 +2478,8 @@
 
     <footer class="site-footer">
       <div>
-        <strong>LOW-LEVEL-LABS v3.3</strong> &bull; <span class="brand-handle">the 0utspoken</span> &bull;
-        Python stdlib &bull; TLS/JA4S &amp; ML-KEM &bull; HTTP/2 &amp; QUIC &bull; Linux TCP_INFO &bull; SHA-256 CSP
+        <strong>LOW-LEVEL-LABS</strong> &bull; <span class="brand-handle">the 0utspoken</span> &bull;
+        Python stdlib &bull; TLS/JA4S &amp; ML-KEM &bull; HTTP/2 &amp; QUIC &bull; Linux TCP_INFO
       </div>
       <div class="footer-links">
         <button class="btn sm green" data-action="audit-self-portal">Audit This Portal</button>
@@ -2417,7 +2520,7 @@
                 <span class="badge" id="aslrModalBadge">Userland &bull; 0/5</span>
               </div>
               <div class="sx-10">
-                Hands-on memory layout &amp; address leak simulator using BigInt virtual address spaces. Practice bypassing Address Space Layout Randomization without touching real binaries.
+                Practice binary memory leaks and address-randomization bypasses in a safe browser sandbox.
               </div>
               <div class="mod-chips sx-11">
                 <span class="badge muted">Format Strings</span>
@@ -2439,7 +2542,7 @@
                 <span class="badge red" id="kaslrModalBadge">Kernel &bull; 0/6</span>
               </div>
               <div class="sx-10">
-                Browser-based Linux kernel exploitation &amp; defense lab covering kernel base leaks, CPU timing side-channels, speculative cache probes, and verifier hardening.
+                Explore how Linux kernel address randomization breaks and how modern mitigations harden it.
               </div>
               <div class="mod-chips sx-11">
                 <span class="badge muted">/proc/kallsyms</span>
@@ -2450,7 +2553,7 @@
             </div>
             <div class="sx-12">
               <a class="btn sm primary" href="/labs/kaslr/">Launch KASLR Lab ↗</a>
-              <a class="btn sm" href="https://github.com/m4rba4s/KASLR-advantures" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+              <a class="btn sm" href="https://github.com/m4rba4s/KASLR-adventures" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
             </div>
           </div>
 
@@ -2461,7 +2564,7 @@
                 <span class="badge green" id="ebpfModalBadge">eBPF &bull; 0/6</span>
               </div>
               <div class="sx-10">
-                Standalone Linux eBPF verifier &amp; XDP packet simulator with R0-R10 BigInt interval tracking, tnum masks, ALU32/64 traps, and real L2/L3/L4 packet tests.
+                Write XDP packet filters and step through why the Linux eBPF verifier accepts or rejects each instruction.
               </div>
               <div class="mod-chips sx-11">
                 <span class="badge muted">R0-R10 Ranges</span>
@@ -2502,9 +2605,8 @@
           </div>
         </div>
         <div class="sx-26">
-          <span class="badge green">Zero Core Deps</span>
-          <span class="badge">SSRF-Hardened</span>
-          <span class="badge green">SHA-256 CSP</span>
+          <span class="badge green">Python Stdlib</span>
+          <span class="badge">Open Source (MIT)</span>
         </div>
       </div>
       <div class="modal-body">
@@ -2520,7 +2622,7 @@
             <li><strong>SSRF-Hardened &amp; IP-Pinned:</strong> Single-resolve public-routable IP validation blocking RFC1918, loopback, CGNAT, NAT64, and cloud metadata (<code>169.254.169.254</code>), pinning HTTP &amp; TLS sockets directly to the validated IP, and allowing only canonical same-root HTTPS redirects.</li>
             <li><strong>Zero-Leak SaaS OPSEC &amp; Capability URLs:</strong> Cross-tenant feeds (<code>/api/scans</code>, <code>/api/history</code>), local CLI reports (<code>/api/reports</code>), and manual KEV sync (<code>/api/cves/sync</code>) are disabled in public SaaS mode. Passive share links use 128-bit unguessable <code>/r/&lt;token&gt;</code> IDs with <code>X-Robots-Tag: noindex, nofollow</code>; Level 2 active audits are never published on <code>/r/</code>.</li>
             <li><strong>Abuse Controls &amp; Hardened Host:</strong> SQLite cross-worker sliding-window rate limits, per-target cooldowns, hourly target caps, <code>.gov/.mil</code> &amp; <code>optout.txt</code> blocklists, Nginx <code>limit_req</code>, SHA-256 CSP, <code>HSTS preload</code>, <code>COOP/CORP</code>, unprivileged <code>scopescan</code> user with <code>ProtectHome=yes</code>, and cgroup limits.</li>
-            <li><strong>Hardened Multi-Feed Intel &amp; Dossier Sanitization:</strong> Daily <code>scopescan-cve-sync.timer</code> (<code>systemd-analyze security 1.2 OK</code>) merges CISA KEV, FIRST EPSS, and NVD API 2.0 strictly over host-allowlisted HTTPS with bounded gzip decompression and sanity thresholds. Dossier query parameters enforce strict hostname/character validation to prevent reflected shell/Markdown injection; zero PoC code is ever fetched or executed.</li>
+            <li><strong>Hardened Multi-Feed Intel &amp; Dossier Sanitization:</strong> Daily <code>scopescan-cve-sync.timer</code> merges CISA KEV, FIRST EPSS, and NVD API 2.0 strictly over host-allowlisted HTTPS with bounded gzip decompression and sanity thresholds. Dossier query parameters enforce strict hostname/character validation to prevent reflected shell/Markdown injection; zero PoC code is ever fetched or executed.</li>
             <li><strong>Quality Gate:</strong> Zero-dependency stdlib AST guard, strict SHA-256 CSP (zero <code>'unsafe-inline'</code>), zero unsafe DOM sinks or inline styles across frontend bundles, 46+ offline unit/integration tests (QUIC/UDP, TLS framing, Dual-Stack drift, 3-Canary SimHash, Singleflight, multi-branch CVEs, cross-tenant badge isolation, Node.js Red Ops + eBPF harnesses), and concurrent TCP stress gate.</li>
           </ul>
         </div>
@@ -2535,9 +2637,9 @@
         <div class="dossier-step">
           <strong>Measured Accuracy &amp; Verification</strong>
           <ul class="sx-33">
-            <li><strong>Detection Precision &amp; FP/FN Controls:</strong> Multi-branch semver range matching (<code>affected_ranges</code>: 0 FN on Tomcat 10.1/11.0, 0 FP on PHP 8.2.25 / nginx 1.24.1 / Next.js 14.2.25); 3-Canary SimHash Soft-404 suppression for SPA catch-all responses; explicit <code>PATCH STATUS: UNKNOWN</code> when server versions are hidden.</li>
-            <li><strong>Security &amp; Failure-Mode Test Suite:</strong> <strong>46+</strong> offline unit/integration tests under <code>-W error::ResourceWarning</code> (SSRF pinning, zip-bomb bounds, fragmented TLS <code>ServerHello</code>, HTTP/2 <code>SETTINGS ACK</code>, SSE <code>Singleflight</code> &amp; semaphore ownership, cross-tenant <code>/badge/</code> isolation, HTTPS-only <code>.well-known</code> proof, <code>fish -n</code> syntax validation) + strict SHA-256 CSP and zero-unsafe-DOM CI guards.</li>
-            <li><strong>Host Isolation &amp; Load Stability:</strong> <code>systemd-analyze security</code> scores <strong>1.2 OK</strong> (<code>scopescan-cve-sync.service</code>) / <strong>1.4 OK</strong> (<code>scopescan.service</code>); two-tier bounded thread pools inside <code>TasksMax</code>; 1,000-request stress gate (<code>0</code> 5xx, <code>PRAGMA integrity_check = ok</code>); full 3-feed KEV+EPSS+NVD sync (<code>1,872</code> CVEs) in <code>5.89s</code> at <code>146.1 MiB</code> peak RSS.</li>
+            <li><strong>Offline Semver Regression Tests:</strong> Multi-branch <code>affected_ranges</code> verified by offline regression cases covering Tomcat 10.1/11.0 and patched PHP 8.2.25 / nginx 1.24.1 / Next.js 14.2.25 baselines; 3-Canary SimHash Soft-404 suppression for SPA catch-all responses; explicit <code>PATCH STATUS: UNKNOWN</code> when server versions are hidden.</li>
+            <li><strong>Security &amp; Failure-Mode Test Suite:</strong> <strong>49</strong> offline unit/integration tests under <code>-W error::ResourceWarning</code> (SSRF pinning, zip-bomb bounds, fragmented TLS <code>ServerHello</code>, HTTP/2 <code>SETTINGS ACK</code>, SSE <code>Singleflight</code> &amp; semaphore ownership, cross-tenant <code>/badge/</code> isolation, HTTPS-only <code>.well-known</code> proof, <code>fish -n</code> syntax validation) + strict CSP and zero-unsafe-DOM CI guards.</li>
+            <li><strong>Host Isolation &amp; Load Stability:</strong> Hardened systemd unit sandboxing, bounded two-tier thread pools inside <code>TasksMax</code>, 1,000-request local load test (<code>0</code> 5xx, SQLite <code>PRAGMA integrity_check = ok</code>), and full KEV+EPSS+NVD feed sync under <code>6s</code>.</li>
           </ul>
         </div>
       </div>
@@ -2574,7 +2676,7 @@
             Building zero-dependency network telemetry tools, defensive hardening automation, and browser-sandboxed binary/kernel exploitation labs. Reach out for security engineering roles, architecture audits, or vulnerability disclosure:
           </div>
           <div class="sx-36">
-            <a class="btn sm primary" href="mailto:funcybot@gmail.com">Email: funcybot@gmail.com</a>
+            <!--email_off--><a class="btn sm primary" href="mailto:funcybot@gmail.com">Email: funcybot@gmail.com</a><!--/email_off-->
             <button class="btn sm" type="button" data-action="copy-contact-email">Copy Email</button>
             <a class="btn sm" href="https://medium.com/@funcybot" target="_blank" rel="noopener noreferrer">Medium (@funcybot) ↗</a>
             <a class="btn sm" href="https://github.com/m4rba4s" target="_blank" rel="noopener noreferrer">GitHub (@m4rba4s) ↗</a>
@@ -2601,7 +2703,7 @@
                 <a class="cve-link" href="/labs/aslr/">Open ASLR Lab</a>
                 <a class="cve-link" href="/labs/kaslr/">Open KASLR Lab</a>
                 <a class="cve-link" href="/labs/ebpf/">Open eBPF &amp; XDP Lab</a>
-                <a class="cve-link" href="https://github.com/m4rba4s/KASLR-advantures" target="_blank" rel="noopener noreferrer">Repos ↗</a>
+                <a class="cve-link" href="https://github.com/m4rba4s/KASLR-adventures" target="_blank" rel="noopener noreferrer">Repos ↗</a>
               </div>
             </div>
           </div>
@@ -3016,8 +3118,11 @@
         if (state.serverMode === 'local') {
           modeBadge.textContent = 'LOCAL MODE';
           modeBadge.className = 'badge amber';
+          modeBadge.removeAttribute('aria-hidden');
         } else {
+          modeBadge.textContent = '';
           modeBadge.className = 'badge amber u-hidden';
+          modeBadge.setAttribute('aria-hidden', 'true');
         }
       }
       const cvesCount = Number(state.stats.cve_count || 0);

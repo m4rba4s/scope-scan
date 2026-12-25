@@ -6,6 +6,16 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';" />
   <title>Research Notes &amp; Break My Simulator — Low-Level Labs</title>
   <meta name="description" content="Differential fuzzing notes comparing ScopeScan's browser eBPF verifier abstract interpreter against real Linux 7.3.9 BPF_PROG_LOAD, plus the public Break My Simulator divergence tracker." />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Low-Level Labs" />
+  <meta property="og:title" content="Research Notes &amp; Break My Simulator — Low-Level Labs" />
+  <meta property="og:description" content="Differential fuzzing notes comparing ScopeScan's browser eBPF verifier abstract interpreter against real Linux 7.3.9 BPF_PROG_LOAD, plus the public Break My Simulator divergence tracker." />
+  <meta property="og:url" content="https://low-level-labs.org/research/" />
+  <meta property="og:image" content="https://low-level-labs.org/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://low-level-labs.org/og-card.png" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <style>
     :root {
@@ -309,7 +319,6 @@
       <span>Low-Level Labs &middot; Research Log</span>
       <span>Author: the 0utspoken</span>
       <span>No JS on this page</span>
-      <span>SHA-256 CSP</span>
     </div>
 
     <h1>Research Notes &amp; Public Verifier Divergence Tracker</h1>
@@ -321,7 +330,7 @@
 
     <div class="actions">
       <a class="btn primary" href="#note-02">Note #02: Linux 7.3.9 Diff Fuzz</a>
-      <a class="btn" href="#break-my-simulator">Break My Simulator (11 entries)</a>
+      <a class="btn" href="#break-my-simulator">Break My Simulator (12 entries)</a>
       <a class="btn" href="#note-01">Note #01: Raw TLS / ML-KEM</a>
       <a class="btn" href="https://medium.com/@funcybot" target="_blank" rel="noopener noreferrer">Medium (@funcybot) ↗</a>
       <a class="btn" href="https://github.com/m4rba4s/scope-scan/blob/main/research/ebpf_diff_fuzzer.py" target="_blank" rel="noopener noreferrer">Fuzzer Source ↗</a>
@@ -501,7 +510,7 @@
               <td class="num">92</td>
               <td class="num">2,572</td>
               <td class="num">2,572</td>
-              <td><code>fp-16</code> load (1,574) + uninit map key <code>[r10-8]</code> (998) allowed by <code>CAP_BPF</code> (<code>allow_ptr_leaks</code>) &mdash; <span class="badge muted">INTENTIONAL (EBPF-005)</span></td>
+              <td><code>fp-16</code> load (1,574) + uninit map key <code>[r10-8]</code> (998) allowed under <code>CAP_PERFMON</code> (<code>allow_uninit_stack</code> / <code>allow_ptr_leaks</code>) &mdash; <span class="badge muted">INTENTIONAL (EBPF-005)</span></td>
             </tr>
             <tr>
               <td>Reg-vs-reg scalar branch</td>
@@ -543,7 +552,7 @@
       <ul>
         <li><strong><code>EACCES</code> vs <code>EPERM</code> in <code>bpf()</code>:</strong> Our first kernel run aborted assuming <code>EACCES</code> meant missing <code>CAP_BPF</code>. In reality Linux returns <code>EPERM</code> when capability checks fail and <code>EACCES</code> when the verifier (<code>bpf_check()</code>) rejects bytecode. Fixed in <code>de67c7f</code>.</li>
         <li><strong>Dangling EOF labels during delta-minimization:</strong> Stripping the final instruction after <code>drop:</code> left <code>labels["drop"] == len(slot_offsets)</code>, triggering <code>IndexError</code> instead of <code>AssemblyError</code>. Fixed in <code>f01a7c3</code>.</li>
-        <li><strong>Delta-minimization slippage into unrelated bugs:</strong> In the baseline run, <code>minimize_program()</code> checked only <code>cls == target_class</code> rather than pinning the original <code>(sim_bucket, kern_bucket)</code> signature. As a result, 189 of the 304 <code>CLASS_B_IMPRECISION</code> hits collapsed down to <code>add r0, r3</code> on an unchecked <code>map_value_or_null</code> (which privileged <code>CAP_BPF</code> allows because <code>allow_ptr_leaks</code> permits pointer math on <code>NULL</code>-able pointers before dereference). Both the minimizer and the Linux 6.x/7.x chained scalar bound parser (<code>smin=umin=smin32=umin32=16</code>) were fixed alongside the simulator bugs below.</li>
+        <li><strong>Delta-minimization slippage into unrelated bugs:</strong> In the baseline run, <code>minimize_program()</code> checked only <code>cls == target_class</code> rather than pinning the original <code>(sim_bucket, kern_bucket)</code> signature. As a result, 189 of the 304 <code>CLASS_B_IMPRECISION</code> hits collapsed down to <code>add r0, r3</code> after <code>bpf_map_lookup_elem</code>. Linux removed pointer arithmetic on <code>PTR_MAYBE_NULL</code> back in 2017 (<code>adjust_ptr_min_max_vals()</code> rejects any <code>PTR_MAYBE_NULL</code> with <code>-EACCES</code> regardless of <code>allow_ptr_leaks</code>). Checking the baseline witnesses in <code>results_linux_7.3.9.json</code> and the Exhibit F <code>W2</code> <code>log_level=2</code> trace shows the actual reason Linux accepted all 189: each stored a constant in-bounds key (<code>stxw [r10 - 4], 0</code>) for a <code>BPF_MAP_TYPE_ARRAY</code> lookup, so the kernel verifier elided <code>PTR_MAYBE_NULL</code> directly (<code>R0=map_value(ks=4,vs=64)</code>), whereas our browser simulator conservatively models <code>bpf_map_lookup_elem</code> as always returning <code>map_value_or_null</code> (now tracked as <code>EBPF-012</code>). Both the minimizer and the Linux 6.x/7.x chained scalar bound parser (<code>smin=umin=smin32=umin32=16</code>) were fixed alongside the simulator bugs below.</li>
       </ul>
 
       <h3>Real Linux 7.3.9 Exhibits (Verbatim Baseline Logs)</h3>
@@ -614,9 +623,11 @@ At: insn 3</pre>
       <h4>Exhibit C &middot; Strict <code>jge</code> / <code>jle</code> Packet Bounds Off-by-One (19 <code>CLASS_B_IMPRECISION</code> hits)</h4>
       <p>
         When a program checks <code>if (data + 14 &gt;= data_end) goto drop;</code>, the fallthrough guarantees
-        <code>data + 14 &lt; data_end</code> — strictly <strong>15</strong> readable bytes, not 14. Our simulator
-        lumped <code>jge</code> together with <code>jgt</code> (and <code>jle</code> with <code>jlt</code> when
-        operands were swapped), rejecting valid <code>ldxw [r2 + 11]</code> and <code>ldxh [r5 + 14]</code> reads.
+        <code>data + 14 &lt; data_end</code> — strictly <strong>15</strong> readable bytes (making
+        <code>ldxw [r2 + 11]</code> valid; 18 hits). Likewise, a swapped guard
+        <code>if (data_end &lt;= data + 15) goto drop;</code> proves <strong>16</strong> readable bytes (making
+        <code>ldxh [r5 + 14]</code> valid; 1 hit). Our simulator previously lumped <code>jge</code> with
+        <code>jgt</code> (and <code>jle</code> with <code>jlt</code>), losing that extra byte on both forms.
       </p>
       <div class="exhibit-grid">
         <div class="exhibit-col">
@@ -674,11 +685,16 @@ ldxb r4, [r0 + 0]</pre>
       <h4>Exhibit E &middot; <code>imm32</code> Sign-Extension on Non-<code>mov64</code> ALU/JMP Immediates (Final 2 <code>CLASS_A_UNSOUND</code> hits)</h4>
       <p>
         Re-running seed <code>1337</code> after fixing <code>EBPF-001</code>&ndash;<code>EBPF-004</code> dropped
-        <code>CLASS_A_UNSOUND</code> from <strong>21 &rarr; 2</strong> and exposed a subtle ISA mismatch: in real
-        <code>struct bpf_insn</code>, only <code>mov</code>/<code>mov64</code> uses 2-slot <code>LD_IMM64</code>.
-        Every other ALU/JMP immediate is a signed 32-bit int sign-extended to 64 bits, so
-        <code>and r3, 9223372036854775807</code> lowers to <code>(57) r3 &amp;= -1</code> (a no-op mask!), leaving
-        <code>smin</code> negative on Linux while the JS simulator previously masked with the full 64-bit value.
+        <code>CLASS_A_UNSOUND</code> from <strong>21 &rarr; 2</strong> and exposed a subtle ISA mismatch: in the
+        native eBPF ISA, <code>BPF_ALU64 | BPF_MOV | BPF_K</code> (<code>mov64</code>) also takes a sign-extended
+        <code>imm32</code>; loading a full 64-bit constant requires the separate 2-slot <code>LD_IMM64</code>
+        (<code>0x18</code> / <code>lddw</code>) instruction. Our DSL assembler
+        (<code>research/ebpf_diff_fuzzer.py</code>) automatically lowers <code>mov</code> immediates outside signed
+        32-bit range (and map FDs) into <code>LD_IMM64</code>, while encoding every other ALU/JMP immediate
+        (<code>and</code>, <code>or</code>, <code>xor</code>, <code>add</code>, <code>jgt</code>, etc.) directly as a
+        sign-extended <code>imm32</code>. That means <code>and r3, 9223372036854775807</code> lowers to
+        <code>(57) r3 &amp;= -1</code> (a no-op mask!), leaving <code>smin</code> negative on Linux while the JS
+        simulator previously masked with the full 64-bit value.
       </p>
       <div class="exhibit-grid">
         <div class="exhibit-col">
@@ -824,12 +840,12 @@ math between map_value pointer and -4294967296 is not allowed</pre>
               <td><code>EBPF-005</code></td>
               <td><span class="badge muted">MODEL_DIFF</span></td>
               <td>
-                Uninitialized stack key <code>[r10 - 4]</code> &amp; <code>map_value_or_null</code> ALU<br />
+                Uninitialized stack reads (<code>fp-16</code> load &amp; uninit map key <code>[r10 - 4]</code> / <code>[r10 - 8]</code>)<br />
                 <a class="btn" href="/labs/ebpf/#code=bW92IHIxLCAxCm1vdiByMiwgcjEwCmFkZCByMiwgLTQKY2FsbCBicGZfbWFwX2xvb2t1cF9lbGVtCmV4aXQ">Open in Lab →</a>
               </td>
-              <td>Sim: REJECT (enforces unprivileged safety)<br />Kernel (<code>CAP_BPF</code>): ACCEPT (<code>allow_ptr_leaks</code>)</td>
+              <td>Sim: REJECT (enforces unprivileged safety)<br />Kernel (<code>CAP_PERFMON</code>): ACCEPT (<code>allow_uninit_stack</code> / <code>allow_ptr_leaks</code>)</td>
               <td><span class="badge muted">INTENTIONAL</span></td>
-              <td>By design (lab enforces strict stack init &amp; NULL check)</td>
+              <td>By design (lab enforces unprivileged stack initialization)</td>
             </tr>
             <tr>
               <td><code>EBPF-006</code></td>
@@ -897,6 +913,17 @@ math between map_value pointer and -4294967296 is not allowed</pre>
               <td><span class="badge amber">OPEN</span></td>
               <td>50k post-tnum sweep (4 hits)</td>
             </tr>
+            <tr>
+              <td><code>EBPF-012</code></td>
+              <td><span class="badge muted">MODEL_DIFF</span></td>
+              <td>
+                <code>stxw [r10 - 4], 0; call bpf_map_lookup_elem; add r0, r3</code> (no NULL check)<br />
+                <a class="btn" href="/labs/ebpf/#code=bGR4dyByNiwgW3IxICsgMF0KbGR4dyByNywgW3IxICsgNF0KbW92IHIzLCByNgphZGQgcjMsIDI0CmpndCByMywgcjcsIGRyb3AKc3R4dyBbcjEwIC0gNF0sIDAKbW92IHIxLCAxCm1vdiByMiwgcjEwCmFkZCByMiwgLTQKY2FsbCBicGZfbWFwX2xvb2t1cF9lbGVtCmxkeGIgcjMsIFtyNiArIDE0XQphZGQgcjAsIHIzCmRyb3A6Cm1vdiByMCwgWERQX0RST1AKZXhpdA">Open in Lab →</a>
+              </td>
+              <td>Sim: REJECT (always returns <code>map_value_or_null</code>)<br />Kernel: ACCEPT (constant in-bounds <code>key=0</code> on <code>BPF_MAP_TYPE_ARRAY</code> elides <code>PTR_MAYBE_NULL</code>)</td>
+              <td><span class="badge amber">OPEN</span></td>
+              <td>Baseline minimizer audit (189 collapsed hits; see Exhibit F W2)</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -904,7 +931,7 @@ math between map_value pointer and -4294967296 is not allowed</pre>
       <div class="callout">
         <strong>Submit a divergence:</strong> Email a minimal DSL witness, kernel version (<code>uname -r</code>), and
         <code>BPF_PROG_LOAD</code> verifier log (<code>log_level=2</code>) to
-        <a class="link-accent" href="mailto:funcybot@gmail.com">funcybot@gmail.com</a>, or reproduce directly with
+        <!--email_off--><a class="link-accent" href="mailto:funcybot@gmail.com">funcybot@gmail.com</a><!--/email_off-->, or reproduce directly with
         <a class="link-accent" href="https://github.com/m4rba4s/scope-scan/blob/main/research/ebpf_diff_fuzzer.py" target="_blank" rel="noopener noreferrer">research/ebpf_diff_fuzzer.py ↗</a>.
         Accepted witnesses are added above with credit and regression tests.
       </div>
@@ -934,7 +961,7 @@ math between map_value pointer and -4294967296 is not allowed</pre>
   </main>
 
   <footer class="site-footer">
-    <span>Low-Level Labs &middot; Written by <strong>the 0utspoken</strong> &middot; Pure HTML/CSS, zero JavaScript, SHA-256 CSP</span>
+    <span>Low-Level Labs &middot; Written by <strong>the 0utspoken</strong> &middot; Pure HTML/CSS, zero JavaScript</span>
     <div class="footer-links">
       <a class="btn" href="/">Audit Engine</a>
       <a class="btn" href="/labs/aslr/">ASLR Lab</a>

@@ -6,6 +6,16 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';" />
   <title>Parsing Raw TLS 1.3 ServerHello &amp; ML-KEM Key Shares in Pure Python Stdlib — Low-Level Labs</title>
   <meta name="description" content="Field notes on building a zero-dependency RFC 8446 TLS ServerHello, JA4S, and X25519MLKEM768 wire parser in pure Python stdlib: byte layout, FIPS 203 modulus traps, fragmentation, cipher order drift, and IP pinning." />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Low-Level Labs" />
+  <meta property="og:title" content="Parsing Raw TLS 1.3 ServerHello &amp; ML-KEM Key Shares in Pure Python Stdlib — Low-Level Labs" />
+  <meta property="og:description" content="Field notes on building a zero-dependency RFC 8446 TLS ServerHello, JA4S, and X25519MLKEM768 wire parser in pure Python stdlib: byte layout, FIPS 203 modulus traps, fragmentation, cipher order drift, and IP pinning." />
+  <meta property="og:url" content="https://low-level-labs.org/writeups/tls-serverhello/" />
+  <meta property="og:image" content="https://low-level-labs.org/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://low-level-labs.org/og-card.png" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <style>
     :root {
@@ -391,7 +401,7 @@
   </main>
 
   <footer class="site-footer">
-    <span>Low-Level Labs &middot; Written by <strong>the 0utspoken</strong> &middot; Pure HTML/CSS, zero JavaScript, SHA-256 CSP</span>
+    <span>Low-Level Labs &middot; Written by <strong>the 0utspoken</strong> &middot; Pure HTML/CSS, zero JavaScript</span>
     <div class="footer-links">
       <a class="btn" href="/">Audit Engine</a>
       <a class="btn" href="/labs/aslr/">ASLR Lab</a>

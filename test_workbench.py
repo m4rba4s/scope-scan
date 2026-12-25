@@ -1882,13 +1882,19 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertNotIn('data-arg="cloudflare.com"', html)
         self.assertIn("SSRF-Hardened", html)
         self.assertIn("/abuse", html)
+        self.assertNotIn("KASLR-advantures", html)
+        self.assertNotIn('id="hdrModeBadge">LOCAL<', html)
+        self.assertIn("<!--email_off-->", html)
+        self.assertIn("portal-map", html)
         self.assertEqual(_decode_qfp_ascii(html), ("low-level-labs", "00"))
 
-        # Verify canonical suite-bar links & author label across all 4 served HTML pages
+        # Verify canonical suite-bar links, author label & OG tags across all 4 served HTML pages
         for route in ("/", "/labs/ebpf/", "/research/", "/writeups/tls-serverhello/"):
             st_p, _, raw_p = _wsgi_call(self.app, "GET", route)
             self.assertEqual(st_p, 200, route)
             page_html = raw_p.decode("utf-8")
+            self.assertIn('property="og:image"', page_html, route)
+            self.assertIn("https://low-level-labs.org/og-card.png", page_html, route)
             m_bar = re.search(r'<div class="suite-bar".*?</div>\s*(?:<header|<main|</div>)', page_html, re.DOTALL)
             self.assertIsNotNone(m_bar, f"Missing suite-bar on {route}")
             bar_html = m_bar.group(0)
@@ -2945,7 +2951,7 @@ console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.
                 ui_html,
             )
         self.assertIn("function setModalOpen(", ui_html)
-        self.assertIn("Standalone Linux eBPF verifier", ui_html)
+        self.assertIn("Write XDP packet filters and step through why the Linux eBPF verifier", ui_html)
         self.assertNotIn("Interactive in-tab Linux eBPF verifier", ui_html)
         self.assertIn("PATCH STATUS: UNKNOWN", ui_html)
         self.assertIn("NO CATALOG MATCH", ui_html)
@@ -3576,6 +3582,12 @@ assert(w19.ok, 'Expected tnumIntersect to accept lsh r3, 31; jgt r3, 64 witness,
 const jgtStep = w19.steps.find(s => s.text === 'jgt r3, 64, drop');
 assert(jgtStep && jgtStep.regsAfter[3].umin === '0' && jgtStep.regsAfter[3].umax === '0', 'Expected R3=0 via tnumIntersect');
 
+// EBPF-012: constant-key array map lookup still modeled as map_value_or_null in browser sim
+const w12 = eng.verifyProgram(
+  'ldxw r6, [r1 + 0]\nldxw r7, [r1 + 4]\nmov r3, r6\nadd r3, 24\njgt r3, r7, drop\nstxw [r10 - 4], 0\nmov r1, 1\nmov r2, r10\nadd r2, -4\ncall bpf_map_lookup_elem\nldxb r3, [r6 + 14]\nadd r0, r3\ndrop:\nmov r0, XDP_DROP\nexit'
+);
+assert(!w12.ok && /map_value_or_null/.test(w12.error), 'Expected EBPF-012 witness reject on map_value_or_null, got: ' + JSON.stringify(w12));
+
 // All 6 built-in missions remain accurate
 for (const m of eng.EBPF_MISSIONS) {
   assert(!eng.verifyProgram(m.starterCode, { mapSize: m.mapSize }).ok, m.code + ' starter passed');
@@ -3617,6 +3629,13 @@ console.log('EBPF_LINUX_739_FIXES_OK');
         self.assertIn("EBPF-009", r_html)
         self.assertIn("EBPF-010", r_html)
         self.assertIn("EBPF-011", r_html)
+        self.assertIn("EBPF-012", r_html)
+        self.assertIn("CAP_PERFMON", r_html)
+        self.assertIn("BPF_MAP_TYPE_ARRAY", r_html)
+        self.assertIn("lddw", r_html)
+        self.assertIn("data + 15", r_html)
+        self.assertIn("<!--email_off-->", r_html)
+        self.assertNotIn("allow_ptr_leaks permits pointer math on", r_html)
         self.assertIn("unreachable dead paths", r_html)
         self.assertIn("What we did", r_html)
         self.assertIn("<details", r_html)
@@ -3633,7 +3652,7 @@ console.log('EBPF_LINUX_739_FIXES_OK');
         self.assertIn("https://medium.com/@funcybot", r_html)
 
         hashes = re.findall(r'href="/labs/ebpf/(#code=[A-Za-z0-9_-]+)"', r_html)
-        self.assertEqual(len(hashes), 11)
+        self.assertEqual(len(hashes), 12)
         import base64 as _b64
 
         for h in hashes:
