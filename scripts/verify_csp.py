@@ -49,7 +49,7 @@ def _check_html(html_path: Path) -> tuple[list[str], int, str]:
 
 def main() -> int:
     errors: list[str] = []
-    for html_path in (ROOT / "index.html", ROOT / "assets" / "ebpf.html"):
+    for html_path in (ROOT / "index.html", ROOT / "assets" / "ebpf.html", ROOT / "assets" / "fwlab.html"):
         if not html_path.is_file():
             errors.append(f"Missing expected HTML asset: {html_path}")
             continue
@@ -80,7 +80,7 @@ def main() -> int:
             print(f"OK: {name} zero-JS CSP hash-locked & verified ({len(rendered_bytes)} bytes).")
             print(f"  {http_csp}")
 
-    for js_name in ("ebpf-engine.js", "ebpf-lab.js", "red-ops.js"):
+    for js_name in ("ebpf-engine.js", "ebpf-lab.js", "fwlab-data.js", "fwlab-lab.js", "red-ops.js"):
         js_path = ROOT / "assets" / js_name
         if js_path.is_file():
             js_src = js_path.read_text(encoding="utf-8")

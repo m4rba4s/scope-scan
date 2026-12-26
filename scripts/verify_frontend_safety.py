@@ -47,10 +47,13 @@ def main() -> int:
     targets = [
         ROOT / "index.html",
         ROOT / "assets" / "ebpf.html",
+        ROOT / "assets" / "fwlab.html",
         ROOT / "assets" / "writeup-tls.html",
         ROOT / "assets" / "research.html",
         ROOT / "assets" / "ebpf-engine.js",
         ROOT / "assets" / "ebpf-lab.js",
+        ROOT / "assets" / "fwlab-data.js",
+        ROOT / "assets" / "fwlab-lab.js",
         ROOT / "assets" / "red-ops.js",
     ]
     errors: list[str] = []

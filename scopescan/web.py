@@ -129,12 +129,19 @@ class ScopeScanWSGIApp:
         self._og_png_bytes = (assets_dir / "og-card.png").read_bytes() if (assets_dir / "og-card.png").is_file() else b""
         self._ebpf_engine_bytes = (assets_dir / "ebpf-engine.js").read_bytes() if (assets_dir / "ebpf-engine.js").is_file() else b""
         self._ebpf_lab_bytes = (assets_dir / "ebpf-lab.js").read_bytes() if (assets_dir / "ebpf-lab.js").is_file() else b""
+        self._fwlab_data_bytes = (assets_dir / "fwlab-data.js").read_bytes() if (assets_dir / "fwlab-data.js").is_file() else b""
+        self._fwlab_lab_bytes = (assets_dir / "fwlab-lab.js").read_bytes() if (assets_dir / "fwlab-lab.js").is_file() else b""
         self._red_ops_bytes = (assets_dir / "red-ops.js").read_bytes() if (assets_dir / "red-ops.js").is_file() else b""
         ebpf_html_path = assets_dir / "ebpf.html"
         if ebpf_html_path.is_file():
             self._ebpf_html_bytes, self._ebpf_http_csp = self._load_html(ebpf_html_path)
         else:
             self._ebpf_html_bytes, self._ebpf_http_csp = b"", self._http_csp
+        fwlab_html_path = assets_dir / "fwlab.html"
+        if fwlab_html_path.is_file():
+            self._fwlab_html_bytes, self._fwlab_http_csp = self._load_html(fwlab_html_path)
+        else:
+            self._fwlab_html_bytes, self._fwlab_http_csp = b"", self._http_csp
         writeup_tls_path = assets_dir / "writeup-tls.html"
         if writeup_tls_path.is_file():
             self._writeup_tls_bytes, self._writeup_tls_http_csp = self._load_static_html(writeup_tls_path)
@@ -565,6 +572,28 @@ class ScopeScanWSGIApp:
                 req_id=req_id,
             )
 
+        if path == "/labs/fwlab":
+            return self._respond(
+                start_response,
+                "301 Moved Permanently",
+                "text/plain; charset=utf-8",
+                b"Redirecting to /labs/fwlab/",
+                extra_headers=[("Location", "/labs/fwlab/")],
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path in {"/labs/fwlab/", "/labs/fwlab/index.html"} and self._fwlab_html_bytes:
+            return self._respond(
+                start_response,
+                "200 OK",
+                "text/html; charset=utf-8",
+                self._fwlab_html_bytes,
+                csp_override=self._fwlab_http_csp,
+                head_only=head_only,
+                req_id=req_id,
+            )
+
         if path == "/writeups/tls-serverhello" and self._writeup_tls_bytes:
             return self._respond(
                 start_response,
@@ -656,6 +685,30 @@ class ScopeScanWSGIApp:
                 req_id=req_id,
             )
 
+        if path == "/assets/fwlab-data.js" and self._fwlab_data_bytes:
+            return self._respond(
+                start_response,
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                self._fwlab_data_bytes,
+                cache_control="public, max-age=3600",
+                corp="same-origin",
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path == "/assets/fwlab-lab.js" and self._fwlab_lab_bytes:
+            return self._respond(
+                start_response,
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                self._fwlab_lab_bytes,
+                cache_control="public, max-age=3600",
+                corp="same-origin",
+                head_only=head_only,
+                req_id=req_id,
+            )
+
         if path == "/assets/red-ops.js" and self._red_ops_bytes:
             return self._respond(
                 start_response,
@@ -675,6 +728,7 @@ class ScopeScanWSGIApp:
                 "Allow: /labs/aslr/\n"
                 "Allow: /labs/kaslr/\n"
                 "Allow: /labs/ebpf/\n"
+                "Allow: /labs/fwlab/\n"
                 "Allow: /writeups/\n"
                 "Allow: /research/\n"
                 "Disallow: /r/\n"

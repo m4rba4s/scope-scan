@@ -6,18 +6,18 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <meta name="theme-color" content="#060a10" />
-  <meta name="description" content="Real-time web perimeter posture audit, raw TLS/JA4S &amp; ML-KEM wire inspector, CISA KEV CVE triage, and interactive ASLR/KASLR/eBPF XDP security labs by the 0utspoken." />
+  <meta name="description" content="Real-time web perimeter posture audit, raw TLS/JA4S &amp; ML-KEM wire inspector, CISA KEV CVE triage, and interactive ASLR/KASLR/eBPF XDP/UEFI firmware security labs by the 0utspoken." />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Low-Level Labs" />
   <meta property="og:title" content="LOW-LEVEL-LABS — Perimeter Audit, Wire Telemetry &amp; Security Labs" />
-  <meta property="og:description" content="Zero-dep Python stdlib perimeter audit engine, TLS/JA4S + ML-KEM wire inspector, CISA KEV CVE triage, and browser-sandboxed ASLR/KASLR/eBPF XDP training labs." />
+  <meta property="og:description" content="Zero-dep Python stdlib perimeter audit engine, TLS/JA4S + ML-KEM wire inspector, CISA KEV CVE triage, and browser-sandboxed ASLR/KASLR/eBPF XDP/UEFI TPM2 forensics labs." />
   <meta property="og:url" content="https://low-level-labs.org/" />
   <meta property="og:image" content="https://low-level-labs.org/og-card.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="LOW-LEVEL-LABS — Perimeter Audit, Wire Telemetry &amp; Security Labs" />
-  <meta name="twitter:description" content="Real-time perimeter audit, raw TLS/JA4S &amp; ML-KEM wire telemetry, and ASLR/KASLR/eBPF XDP labs." />
+  <meta name="twitter:description" content="Real-time perimeter audit, raw TLS/JA4S &amp; ML-KEM wire telemetry, and ASLR/KASLR/eBPF XDP/UEFI firmware labs." />
   <meta name="twitter:image" content="https://low-level-labs.org/og-card.png" />
   <title>LOW-LEVEL-LABS — Perimeter Audit, Wire Dissector &amp; Security Labs</title>
   <style>
@@ -482,11 +482,11 @@
 
     .lab-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 14px;
       margin-top: 6px;
     }
-    @media (max-width: 1020px) {
+    @media (max-width: 900px) {
       .lab-grid { grid-template-columns: 1fr; }
     }
 
@@ -508,6 +508,8 @@
     .lab-card.kaslr:hover { border-color: rgba(244, 63, 94, 0.85); box-shadow: 0 10px 28px rgba(244, 63, 94, 0.12); }
     .lab-card.ebpf { border-top: 2px solid rgba(16, 185, 129, 0.75); }
     .lab-card.ebpf:hover { border-color: rgba(16, 185, 129, 0.9); box-shadow: 0 10px 28px rgba(16, 185, 129, 0.14); }
+    .lab-card.fwlab { border-top: 2px solid rgba(245, 158, 11, 0.8); }
+    .lab-card.fwlab:hover { border-color: rgba(245, 158, 11, 0.95); box-shadow: 0 10px 28px rgba(245, 158, 11, 0.14); }
 
     .lab-prog-wrap { margin-top: 6px; }
     .lab-prog-meta {
@@ -1147,12 +1149,15 @@
     .lab-progress.kaslr::-moz-progress-bar { background: linear-gradient(90deg, #f43f5e, #fb923c); }
     .lab-progress.ebpf::-webkit-progress-value { background: linear-gradient(90deg, #10b981, #38bdf8); }
     .lab-progress.ebpf::-moz-progress-bar { background: linear-gradient(90deg, #10b981, #38bdf8); }
+    .lab-progress.fwlab::-webkit-progress-value { background: linear-gradient(90deg, #f59e0b, #fbbf24, #38bdf8); }
+    .lab-progress.fwlab::-moz-progress-bar { background: linear-gradient(90deg, #f59e0b, #fbbf24, #38bdf8); }
     .nav-btn.ebpf-tab.active {
       border-color: rgba(16, 185, 129, 0.65);
       background: rgba(16, 185, 129, 0.16);
       color: #a7f3d0;
     }
     .sx-ebpf-title { color:#6ee7b7;font-size:0.96rem; }
+    .sx-fwlab-title { color:#fde68a;font-size:0.96rem; }
     .ebpf-hero { border-top: 2px solid rgba(16, 185, 129, 0.75); margin-bottom: 14px; }
     .ebpf-lead { font-size: 0.83rem; color: #cbd5e1; margin-bottom: 8px; line-height: 1.5; }
     .ebpf-missions {
@@ -1901,6 +1906,7 @@
         <a class="suite-link" href="/labs/aslr/">ASLR Lab</a>
         <a class="suite-link" href="/labs/kaslr/">KASLR Lab</a>
         <a class="suite-link" id="suiteEbpf" href="/labs/ebpf/">eBPF &amp; XDP Lab</a>
+        <a class="suite-link" id="suiteFwlab" href="/labs/fwlab/">Firmware Lab</a>
         <a class="suite-link" href="/research/">Research</a>
         <a class="suite-link" href="/writeups/tls-serverhello/">Writeup</a>
       </div>
@@ -2141,11 +2147,11 @@
           <div>
             <div class="pillar-kicker">02 &bull; Sandbox</div>
             <h2 class="pillar-title">Interactive Labs</h2>
-            <p class="pillar-desc">17 browser-sandboxed challenges covering userland ASLR, Linux KASLR mitigations, and eBPF verifier / XDP filters.</p>
+            <p class="pillar-desc">26 browser-sandboxed challenges covering userland ASLR, Linux KASLR, eBPF/XDP, and UEFI/TPM 2.0 firmware forensics.</p>
           </div>
           <div class="pillar-links">
             <a class="btn sm primary" href="#interactive-labs">Explore Labs &darr;</a>
-            <a class="btn sm" href="/labs/ebpf/">eBPF Lab ↗</a>
+            <a class="btn sm" href="/labs/fwlab/">Firmware Lab ↗</a>
           </div>
         </div>
         <div class="pillar-card pillar-research">
@@ -2217,10 +2223,10 @@
         <div class="card sx-06 labs-section-card" id="labsShowcase">
           <div class="section-title">
             <span>Interactive Exploit &amp; Defense Labs</span>
-            <span class="badge green" id="showcaseTotalBadge">0/17 Missions Cleared</span>
+            <span class="badge green" id="showcaseTotalBadge">0/26 Missions Cleared</span>
           </div>
           <div class="sx-07">
-            Hands-on ASLR, Linux KASLR, and eBPF verifier challenges running entirely in your browser with zero server execution.
+            Hands-on ASLR, Linux KASLR, eBPF verifier, and UEFI/TPM 2.0 firmware forensics challenges running entirely in your browser with zero server execution.
           </div>
           <div class="lab-grid">
             <div class="lab-card aslr">
@@ -2307,6 +2313,35 @@
               <div class="sx-12">
                 <a class="btn sm primary" id="ebpfLabCta" href="/labs/ebpf/">Launch eBPF Lab ↗</a>
                 <a class="btn sm" href="https://github.com/m4rba4s/scope-scan/blob/main/assets/ebpf-engine.js" target="_blank" rel="noopener noreferrer">Source ↗</a>
+              </div>
+            </div>
+
+            <div class="lab-card fwlab">
+              <div>
+                <div class="sx-08">
+                  <strong class="sx-fwlab-title">Firmware &amp; Measured Boot Lab</strong>
+                  <span class="badge amber">UEFI &bull; 9 Scenarios</span>
+                </div>
+                <div class="sx-10">
+                  Investigate real QEMU/OVMF + TPM 2.0 captures (S0–S5c), replay PCR[0..7] via WebCrypto SHA-256, and simulate CA-2023 dbx revocation.
+                </div>
+                <div class="mod-chips sx-11">
+                  <span class="badge muted">DXEFV / PCR[0]</span>
+                  <span class="badge muted">NVRAM / PCR[1]</span>
+                  <span class="badge muted">dbx / PCR[7]</span>
+                  <span class="badge muted">Blind Drill</span>
+                </div>
+                <div class="lab-prog-wrap">
+                  <div class="lab-prog-meta">
+                    <span>Progress</span>
+                    <span id="fwlabLabProgText">0/9 completed (0%)</span>
+                  </div>
+                  <progress class="lab-progress fwlab" id="fwlabLabProgFill" max="100" value="0" aria-label="Firmware lab progress"></progress>
+                </div>
+              </div>
+              <div class="sx-12">
+                <a class="btn sm primary" id="fwlabLabCta" href="/labs/fwlab/">Launch Firmware Lab ↗</a>
+                <a class="btn sm" href="https://github.com/m4rba4s/fwlab" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
               </div>
             </div>
           </div>
@@ -2576,6 +2611,28 @@
             <div class="sx-12">
               <a class="btn sm primary" href="/labs/ebpf/">Launch eBPF Lab ↗</a>
               <a class="btn sm" href="https://github.com/m4rba4s/scope-scan/blob/main/assets/ebpf-engine.js" target="_blank" rel="noopener noreferrer">Source ↗</a>
+            </div>
+          </div>
+
+          <div class="dossier-step sx-27">
+            <div>
+              <div class="sx-08">
+                <strong class="sx-fwlab-title">Firmware &amp; Measured Boot Lab</strong>
+                <span class="badge amber" id="fwlabModalBadge">UEFI &bull; 0/9</span>
+              </div>
+              <div class="sx-10">
+                Inspect real OVMF/TPM 2.0 captures (S0–S5c), replay PCR[0..7] in WebCrypto, simulate dbx revocation, and run blind drills.
+              </div>
+              <div class="mod-chips sx-11">
+                <span class="badge muted">DXEFV / PCR[0]</span>
+                <span class="badge muted">BootOrder / PCR[1]</span>
+                <span class="badge muted">dbx / PCR[7]</span>
+                <span class="badge muted">Blind Drill</span>
+              </div>
+            </div>
+            <div class="sx-12">
+              <a class="btn sm primary" href="/labs/fwlab/">Launch Firmware Lab ↗</a>
+              <a class="btn sm" href="https://github.com/m4rba4s/fwlab" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
             </div>
           </div>
         </div>
@@ -3215,6 +3272,7 @@
       let aslrDone = 0;
       let kaslrDone = 0;
       let ebpfDone = 0;
+      let fwlabDone = 0;
       try {
         const rawAslr = localStorage.getItem('aslr-simulator-progress');
         if (rawAslr) {
@@ -3253,16 +3311,31 @@
           }
         }
       } catch (_err) { /* ignore corrupt storage */ }
-      return { aslrDone, aslrTotal: 5, kaslrDone, kaslrTotal: 6, ebpfDone, ebpfTotal: 6 };
+      try {
+        const rawFw = localStorage.getItem('fwlab-forensics-progress');
+        if (rawFw) {
+          const parsed = JSON.parse(rawFw);
+          if (parsed && typeof parsed === 'object' && Array.isArray(parsed.completed)) {
+            const validFw = new Set(['S1', 'S2', 'S3', 'S3b', 'S4', 'S4b', 'S5', 'S5b', 'S5c']);
+            const uniq = new Set();
+            parsed.completed.forEach(v => {
+              if (typeof v === 'string' && validFw.has(v)) uniq.add(v);
+            });
+            fwlabDone = uniq.size;
+          }
+        }
+      } catch (_err) { /* ignore corrupt storage */ }
+      return { aslrDone, aslrTotal: 5, kaslrDone, kaslrTotal: 6, ebpfDone, ebpfTotal: 6, fwlabDone, fwlabTotal: 9 };
     }
 
     function renderLabsProgress() {
       const p = readLabProgress();
-      const totalDone = p.aslrDone + p.kaslrDone + p.ebpfDone;
-      const totalAll = p.aslrTotal + p.kaslrTotal + p.ebpfTotal;
+      const totalDone = p.aslrDone + p.kaslrDone + p.ebpfDone + p.fwlabDone;
+      const totalAll = p.aslrTotal + p.kaslrTotal + p.ebpfTotal + p.fwlabTotal;
       const aslrPct = Math.round((p.aslrDone / p.aslrTotal) * 100);
       const kaslrPct = Math.round((p.kaslrDone / p.kaslrTotal) * 100);
       const ebpfPct = Math.round((p.ebpfDone / p.ebpfTotal) * 100);
+      const fwlabPct = Math.round((p.fwlabDone / p.fwlabTotal) * 100);
 
       const navBtn = document.getElementById('navLabsBtn');
       if (navBtn) navBtn.textContent = `Labs • ${totalDone}/${totalAll}`;
@@ -3299,6 +3372,15 @@
       if (ebpfFill) ebpfFill.value = ebpfPct;
       if (ebpfCta) ebpfCta.textContent = p.ebpfDone > 0 && p.ebpfDone < p.ebpfTotal ? 'Continue eBPF Lab ↗' : (p.ebpfDone === p.ebpfTotal ? 'Replay eBPF Lab ↗' : 'Launch eBPF Lab ↗');
       if (ebpfModal) ebpfModal.textContent = `eBPF • ${p.ebpfDone}/${p.ebpfTotal}`;
+
+      const fwTxt = document.getElementById('fwlabLabProgText');
+      const fwFill = document.getElementById('fwlabLabProgFill');
+      const fwCta = document.getElementById('fwlabLabCta');
+      const fwModal = document.getElementById('fwlabModalBadge');
+      if (fwTxt) fwTxt.textContent = `${p.fwlabDone}/${p.fwlabTotal} completed (${fwlabPct}%)`;
+      if (fwFill) fwFill.value = fwlabPct;
+      if (fwCta) fwCta.textContent = p.fwlabDone > 0 && p.fwlabDone < p.fwlabTotal ? 'Continue Firmware Lab ↗' : (p.fwlabDone === p.fwlabTotal ? 'Replay Firmware Lab ↗' : 'Launch Firmware Lab ↗');
+      if (fwModal) fwModal.textContent = `UEFI • ${p.fwlabDone}/${p.fwlabTotal}`;
     }
 
     function openLabsModal() {

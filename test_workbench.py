@@ -65,6 +65,9 @@ class FrontendIntegrityTests(unittest.TestCase):
             REPO_DIR / "index.html",
             REPO_DIR / "assets" / "ebpf-engine.js",
             REPO_DIR / "assets" / "ebpf-lab.js",
+            REPO_DIR / "assets" / "fwlab.html",
+            REPO_DIR / "assets" / "fwlab-data.js",
+            REPO_DIR / "assets" / "fwlab-lab.js",
             REPO_DIR / "assets" / "red-ops.js",
             REPO_DIR / "server.py",
             REPO_DIR / "README.md",
@@ -120,8 +123,10 @@ class FrontendIntegrityTests(unittest.TestCase):
             "/labs/aslr/",
             "/labs/kaslr/",
             "/labs/ebpf/",
+            "/labs/fwlab/",
             "suiteScopeScan",
             "suiteEbpf",
+            "suiteFwlab",
             "diffModal",
             "cicdModal",
             "inspect-live-wire-demo",
@@ -1888,8 +1893,8 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertIn("portal-map", html)
         self.assertEqual(_decode_qfp_ascii(html), ("low-level-labs", "00"))
 
-        # Verify canonical suite-bar links, author label & OG tags across all 4 served HTML pages
-        for route in ("/", "/labs/ebpf/", "/research/", "/writeups/tls-serverhello/"):
+        # Verify canonical suite-bar links, author label & OG tags across all 5 served HTML pages
+        for route in ("/", "/labs/ebpf/", "/labs/fwlab/", "/research/", "/writeups/tls-serverhello/"):
             st_p, _, raw_p = _wsgi_call(self.app, "GET", route)
             self.assertEqual(st_p, 200, route)
             page_html = raw_p.decode("utf-8")
@@ -1903,6 +1908,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
                 "ASLR Lab",
                 "KASLR Lab",
                 "eBPF &amp; XDP Lab",
+                "Firmware Lab",
                 "Research",
                 "Writeup",
                 "by <strong>the 0utspoken</strong>",
@@ -3680,8 +3686,163 @@ console.log('EBPF_LINUX_739_FIXES_OK');
         self.assertEqual(ms["summary"]["ASSEMBLY_ERROR"], 0)
 
         # 7) Medium link present across standalone lab & writeup footers
-        for asset in ("assets/ebpf.html", "assets/writeup-tls.html"):
+        for asset in ("assets/ebpf.html", "assets/fwlab.html", "assets/writeup-tls.html"):
             self.assertIn("https://medium.com/@funcybot", (REPO_DIR / asset).read_text(encoding="utf-8"))
+
+    def test_standalone_fwlab_page_csp_and_runtime(self) -> None:
+        from html.parser import HTMLParser
+
+        st_redir, hdrs_redir, _ = _wsgi_call(self.app, "GET", "/labs/fwlab")
+        self.assertEqual(st_redir, 301)
+        self.assertEqual(hdrs_redir.get("location"), "/labs/fwlab/")
+
+        st, hdrs, raw = _wsgi_call(self.app, "GET", "/labs/fwlab/")
+        self.assertEqual(st, 200)
+        csp = hdrs.get("content-security-policy", "")
+        self.assertIn("script-src 'sha256-", csp)
+        self.assertIn("style-src 'sha256-", csp)
+        self.assertIn("'self'", csp)
+        self.assertNotIn("'unsafe-inline'", csp)
+        self.assertNotIn("style-src-attr", csp)
+
+        html = raw.decode("utf-8")
+        self.assertIn("fwlabRoot", html)
+        self.assertIn("/assets/fwlab-data.js", html)
+        self.assertIn("/assets/fwlab-lab.js", html)
+        self.assertIn("https://github.com/m4rba4s/fwlab", html)
+        self.assertIsNone(re.search(r"[\u0400-\u04FF]", html))
+
+        class _Bal(HTMLParser):
+            void = frozenset({"meta", "input", "br", "hr", "img", "link"})
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.stack: list[str] = []
+
+            def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+                if tag not in self.void:
+                    self.stack.append(tag)
+
+            def handle_endtag(self, tag: str) -> None:
+                if tag not in self.void:
+                    assert self.stack and self.stack[-1] == tag, f"Mismatched </{tag}>; stack={self.stack}"
+                    self.stack.pop()
+
+        checker = _Bal()
+        checker.feed(html)
+        self.assertEqual(checker.stack, [])
+
+        for asset in ("/assets/fwlab-data.js", "/assets/fwlab-lab.js"):
+            st_a, hdrs_a, body_a = _wsgi_call(self.app, "GET", asset)
+            self.assertEqual(st_a, 200, asset)
+            self.assertEqual(hdrs_a.get("content-type"), "application/javascript; charset=utf-8")
+            self.assertEqual(hdrs_a.get("x-content-type-options"), "nosniff")
+            self.assertEqual(hdrs_a.get("cross-origin-resource-policy"), "same-origin")
+            self.assertNotIn(b"/home/", body_a)
+            self.assertNotIn(b"outspoken", body_a)
+            self.assertGreater(len(body_a), 5000)
+
+        st_rob, _, rob_body = _wsgi_call(self.app, "GET", "/robots.txt")
+        self.assertEqual(st_rob, 200)
+        self.assertIn(b"Allow: /labs/fwlab/", rob_body)
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        for js_name in ("fwlab-data.js", "fwlab-lab.js"):
+            chk = subprocess.run([node, "--check", str(REPO_DIR / "assets" / js_name)], text=True, capture_output=True, check=False)
+            self.assertEqual(chk.returncode, 0, f"{js_name}: {chk.stderr}")
+
+        driver = r"""
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const data = require('./assets/fwlab-data.js');
+const fw = require('./assets/fwlab-lab.js');
+
+assert.equal(data.scenarios.length, 10);
+const ids = data.scenarios.map(s => s.id);
+assert.deepEqual(ids, ['S0', 'S1', 'S2', 'S3', 'S3b', 'S4', 'S4b', 'S5', 'S5b', 'S5c']);
+
+const sha256 = (bytes) => new Uint8Array(crypto.createHash('sha256').update(bytes).digest());
+
+(async () => {
+  // 1) Exact SHA-256 PCR[0..7] replay on S0, S1, S5
+  for (const sid of ['S0', 'S1', 'S5']) {
+    const scen = data.scenarios.find(s => s.id === sid);
+    const rep = await fw.replayPcrsSha256(scen.events_pcr0_7, sha256, -1);
+    for (let p = 0; p < 8; p += 1) {
+      assert.equal(rep.pcrs[String(p)], scen.pcr_current_sha256[String(p)], `${sid} PCR[${p}] mismatch`);
+    }
+  }
+
+  // 2) 1-bit tamper in Event #3 cascades into PCR[0] mismatch on S1
+  const s1 = data.scenarios.find(s => s.id === 'S1');
+  const tamp = await fw.replayPcrsSha256(s1.events_pcr0_7, sha256, 3);
+  assert.equal(tamp.tampered, true);
+  assert.notEqual(tamp.pcrs['0'], s1.pcr_current_sha256['0']);
+
+  // 3) CA-2011 -> CA-2023 & dbx simulator matches audit_2023 semantics
+  const mS5 = fw.evaluateMigrationPolicy({ secureBootEnabled: true, has2023Ca: true, has2011Ca: true, dbxRevokesLegacy: false, espLoader: 'legacy_2011' }, data);
+  assert.equal(mS5.bootOutcome, 'BOOTS_LEGACY_RISK');
+  assert.equal(mS5.readyFor2023Only, false);
+  assert.equal(mS5.dbxRealCount, 0);
+
+  const mS5b = fw.evaluateMigrationPolicy({ secureBootEnabled: true, has2023Ca: true, has2011Ca: true, dbxRevokesLegacy: true, espLoader: 'legacy_2011' }, data);
+  assert.equal(mS5b.bootOutcome, 'BLOCKED_BY_DBX');
+  assert.equal(mS5b.dbxRealCount, 1);
+
+  const mS5c = fw.evaluateMigrationPolicy({ secureBootEnabled: true, has2023Ca: true, has2011Ca: true, dbxRevokesLegacy: true, espLoader: 'modern_2023' }, data);
+  assert.equal(mS5c.bootOutcome, 'BOOTS');
+  assert.equal(mS5c.readyFor2023Only, true);
+
+  const mRogue = fw.evaluateMigrationPolicy({ secureBootEnabled: true, has2023Ca: true, has2011Ca: false, dbxRevokesLegacy: false, espLoader: 'rogue_signed' }, data);
+  assert.equal(mRogue.bootOutcome, 'BLOCKED_BY_SECURE_BOOT');
+  assert.equal(mRogue.binaries[0].currentState, 'UNTRUSTED_SIGNER');
+
+  // 4) Blind drill 100-pt rubric scorer
+  const s4 = data.scenarios.find(s => s.id === 'S4');
+  assert.equal(fw.scoreBlindVerdict(s4, { compromised: true, scenarioId: 'S4', pcrs: [7], fixText: 'Remove rogue attacker CA from db.' }).score, 100);
+  const junk = fw.scoreBlindVerdict(s4, { compromised: true, scenarioId: 'S4', pcrs: [7], fixText: 'x' });
+  assert.equal(junk.score, 90);
+  assert.equal(junk.breakdown.remediation, '0/10');
+  const fn = fw.scoreBlindVerdict(s4, { compromised: false, scenarioId: 'S0', pcrs: [], fixText: '' });
+  assert.equal(fn.outcome, 'FALSE_NEGATIVE');
+  assert.equal(fn.score, 0);
+
+  // 5) Mock DOM mount smoke test
+  const makeNode = (tag) => ({
+    tag, className: '', textContent: '', children: [], attrs: {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    addEventListener() {},
+    appendChild(c) { this.children.push(c); },
+    removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); },
+    get firstChild() { return this.children[0] || null; },
+  });
+  const mockRoot = makeNode('div');
+  const sandbox = {
+    console, Math, JSON, Date, Set, Array, Object, Number, String, Boolean, Uint8Array, parseInt,
+    FWLabData: data,
+    localStorage: { getItem: () => null, setItem: () => {} },
+    document: {
+      createElement: makeNode,
+      createTextNode: (t) => ({ text: t }),
+      getElementById: (id) => (id === 'fwlabRoot' ? mockRoot : null),
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(fs.readFileSync('assets/fwlab-lab.js', 'utf8'), sandbox, { filename: 'fwlab-lab.js' });
+  sandbox.ScopeScanFwLab.mount(data);
+  assert.ok(mockRoot.children.length >= 3, 'Expected hero + scenario strip + inspector + boundaries mounted');
+  console.log('FWLAB_RUNTIME_OK');
+})().catch(err => { console.error(err); process.exit(1); });
+"""
+        proc = subprocess.run([node, "-e", driver], cwd=str(REPO_DIR), text=True, capture_output=True, check=False)
+        self.assertEqual(proc.returncode, 0, f"{proc.stdout}\n{proc.stderr}")
+        self.assertIn("FWLAB_RUNTIME_OK", proc.stdout)
 
 
 if __name__ == "__main__":
