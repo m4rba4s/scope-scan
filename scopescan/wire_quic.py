@@ -7,6 +7,7 @@ to elicit a cleartext Version Negotiation packet without requiring AES-GCM in st
 from __future__ import annotations
 
 import base64
+import ipaddress
 import os
 import re
 import socket
@@ -286,13 +287,42 @@ def probe_quic_udp(
     alt_lower = alt_svc.lower()
     alt_svc_h3 = "h3=" in alt_lower or "h3-29=" in alt_lower
 
+    cleaned_ip = str(pinned_ip or "").strip()
+    if not cleaned_ip or "%" in cleaned_ip:
+        return {
+            "ok": False,
+            "udp_reachable": False,
+            "reason": "invalid-pinned-ip",
+            "alt_svc_h3": alt_svc_h3,
+            "https_rr": https_rr,
+        }
+    try:
+        addr = ipaddress.ip_address(cleaned_ip)
+    except ValueError:
+        return {
+            "ok": False,
+            "udp_reachable": False,
+            "reason": "invalid-pinned-ip",
+            "alt_svc_h3": alt_svc_h3,
+            "https_rr": https_rr,
+        }
+    if isinstance(addr, ipaddress.IPv6Address) and addr.scope_id is not None:
+        return {
+            "ok": False,
+            "udp_reachable": False,
+            "reason": "invalid-pinned-ip",
+            "alt_svc_h3": alt_svc_h3,
+            "https_rr": https_rr,
+        }
+
     packet, dcid, scid = build_quic_version_negotiation_probe()
-    family = socket.AF_INET6 if ":" in pinned_ip else socket.AF_INET
+    family = socket.AF_INET6 if addr.version == 6 else socket.AF_INET
+    udp_target: tuple[Any, ...] = (addr.compressed, 443, 0, 0) if addr.version == 6 else (addr.compressed, 443)
     t0 = time.perf_counter()
     try:
         with socket.socket(family, socket.SOCK_DGRAM) as sock:
             sock.settimeout(bounded)
-            sock.connect((pinned_ip, 443))
+            sock.connect(udp_target)
             sock.send(packet)
             data = sock.recv(2048)
         rtt_us = int((time.perf_counter() - t0) * 1_000_000)

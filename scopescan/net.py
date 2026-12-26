@@ -11,6 +11,7 @@ Key security invariant:
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import ipaddress
 import json
@@ -46,6 +47,28 @@ _SYS_DNS_DEGRADED_MAX = 128
 _CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
 _METADATA_NET = ipaddress.ip_network("169.254.0.0/16")
 _NAT64_NET = ipaddress.ip_network("64:ff9b::/96")
+_NAT64_LOCAL_NET = ipaddress.ip_network("64:ff9b:1::/48")
+_IPV4_MAPPED_V6_NET = ipaddress.ip_network("::ffff:0:0/96")
+_IPV4_TRANSLATED_V6_NET = ipaddress.ip_network("::ffff:0:0:0/96")
+_SITE_LOCAL_V6_NET = ipaddress.ip_network("fec0::/10")
+_ORCHID_V2_NET = ipaddress.ip_network("2001:20::/28")
+_DOC_RFC9637_V6_NET = ipaddress.ip_network("3fff::/20")
+_SRV6_RFC9602_V6_NET = ipaddress.ip_network("5f00::/16")
+_DISCARD_V6_NET = ipaddress.ip_network("100::/64")
+_BLOCKED_V6_NETS: tuple[ipaddress.IPv6Network, ...] = (
+    _NAT64_NET,
+    _NAT64_LOCAL_NET,
+    _IPV4_MAPPED_V6_NET,
+    _IPV4_TRANSLATED_V6_NET,
+    _SITE_LOCAL_V6_NET,
+    _ORCHID_V2_NET,
+    _DOC_RFC9637_V6_NET,
+    _SRV6_RFC9602_V6_NET,
+    _DISCARD_V6_NET,
+)
+_IPV6_EGRESS_LOCK = threading.Lock()
+_IPV6_EGRESS_CACHE: tuple[float, dict[str, Any]] | None = None
+_IPV6_EGRESS_TTL_SEC = 60.0
 
 _MAX_RESPONSE_HEADERS = 128
 _MAX_HEADER_VALUE_LEN = 4096
@@ -253,18 +276,88 @@ def root_domain(domain: str) -> str:
 
 
 def is_public_routable_ip(addr_text: str) -> bool:
-    """Return True strictly for globally routable unicast IP addresses (unwraps IPv4-mapped IPv6)."""
-    addr = ipaddress.ip_address(addr_text)
+    """Return True strictly for globally routable unicast IP addresses (fail-closed on IPv6 traps)."""
+    cleaned = str(addr_text or "").strip()
+    if not cleaned or "%" in cleaned:
+        # Reject IPv6 zone/scope IDs (e.g. fe80::1%eno1, 2606:4700::1%eth0)
+        return False
+    addr = ipaddress.ip_address(cleaned)
     if isinstance(addr, ipaddress.IPv6Address):
-        if addr.ipv4_mapped is not None:
-            addr = addr.ipv4_mapped
-        elif addr in _NAT64_NET:
+        if addr.scope_id is not None or addr.ipv4_mapped is not None or addr.is_site_local:
+            return False
+        if any(addr in blocked for blocked in _BLOCKED_V6_NETS):
             return False
     if not addr.is_global or addr.is_private or addr.is_loopback or addr.is_link_local:
         return False
     if addr.is_multicast or addr.is_reserved or addr.is_unspecified:
         return False
     return not (isinstance(addr, ipaddress.IPv4Address) and (addr in _CGNAT_NET or addr in _METADATA_NET))
+
+
+def connect_pinned_tcp(pinned_ip: str, port: int, timeout: float) -> socket.socket:
+    """Open a numeric AF_INET/AF_INET6 TCP socket directly without invoking DNS getaddrinfo()."""
+    cleaned = str(pinned_ip or "").strip()
+    if not cleaned or "%" in cleaned:
+        raise OSError("IPv6 scope/zone IDs are not permitted")
+    try:
+        addr = ipaddress.ip_address(cleaned)
+    except ValueError as exc:
+        raise OSError(f"Pinned target is not a valid IP literal: {cleaned!r}") from exc
+    if isinstance(addr, ipaddress.IPv6Address) and addr.scope_id is not None:
+        raise OSError("IPv6 scope/zone IDs are not permitted")
+    family = socket.AF_INET6 if addr.version == 6 else socket.AF_INET
+    target: tuple[Any, ...] = (addr.compressed, int(port), 0, 0) if addr.version == 6 else (addr.compressed, int(port))
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        sock.connect(target)
+    except Exception:
+        sock.close()
+        raise
+    return sock
+
+
+def detect_ipv6_egress(*, force_refresh: bool = False) -> dict[str, Any]:
+    """Check whether the host kernel has a globally routable IPv6 egress path (zero packets sent)."""
+    override = os.environ.get("SCOPESCAN_IPV6_EGRESS", "").strip().lower()
+    if override in {"on", "1", "true", "operational"}:
+        return {"status": "operational", "available": True, "source": "env-override", "local_ip": ""}
+    if override in {"off", "0", "false", "planned"}:
+        return {"status": "planned", "available": False, "source": "env-override", "local_ip": ""}
+
+    global _IPV6_EGRESS_CACHE
+    now = time.monotonic()
+    if not force_refresh:
+        with _IPV6_EGRESS_LOCK:
+            if _IPV6_EGRESS_CACHE is not None and (now - _IPV6_EGRESS_CACHE[0]) < _IPV6_EGRESS_TTL_SEC:
+                return dict(_IPV6_EGRESS_CACHE[1])
+
+    local_ip = ""
+    available = False
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as sock:
+            # Pure kernel FIB lookup — UDP connect() emits zero packets on the wire.
+            sock.connect(("2606:4700:4700::1111", 443, 0, 0))
+            local_ip = str(sock.getsockname()[0])
+            available = is_public_routable_ip(local_ip)
+    except OSError:
+        available = False
+        local_ip = ""
+
+    result = {
+        "status": "operational" if available else "planned",
+        "available": available,
+        "source": "kernel-fib",
+        "local_ip": local_ip if available else "",
+    }
+    with _IPV6_EGRESS_LOCK:
+        _IPV6_EGRESS_CACHE = (now, dict(result))
+    return result
+
+
+def has_ipv6_egress(*, force_refresh: bool = False) -> bool:
+    """Boolean convenience wrapper over detect_ipv6_egress()."""
+    return bool(detect_ipv6_egress(force_refresh=force_refresh)["available"])
 
 
 @dataclass(slots=True)
@@ -577,7 +670,7 @@ class _PinnedHTTPConnection(http.client.HTTPConnection):
         self._pinned_ip = pinned_ip
 
     def connect(self) -> None:
-        self.sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
+        self.sock = connect_pinned_tcp(self._pinned_ip, self.port, self.timeout)
 
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
@@ -597,7 +690,7 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         self._ssl_ctx = context
 
     def connect(self) -> None:
-        raw_sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
+        raw_sock = connect_pinned_tcp(self._pinned_ip, self.port, self.timeout)
         try:
             self.sock = self._ssl_ctx.wrap_socket(raw_sock, server_hostname=self._sni_host)
         except Exception:
@@ -690,11 +783,12 @@ def pinned_tls_probe(host: str, pinned_ip: str, timeout: float = 6.0) -> dict[st
     ctx = ssl.create_default_context()
     try:
         with (
-            socket.create_connection((pinned_ip, 443), timeout=timeout) as raw_sock,
+            connect_pinned_tcp(pinned_ip, 443, timeout) as raw_sock,
             ctx.wrap_socket(raw_sock, server_hostname=host) as tls_sock,
         ):
             cert = tls_sock.getpeercert() or {}
             der_bytes = tls_sock.getpeercert(binary_form=True) or b""
+            cert_sha256 = hashlib.sha256(der_bytes).hexdigest() if der_bytes else ""
             # RFC 6962 SignedCertificateTimestampList X.509v3 extension OID 1.3.6.1.4.1.11129.2.4.2
             sct_present = b"\x06\x0a\x2b\x06\x01\x04\x01\xd6\x79\x02\x04\x02" in der_bytes
             protocol = tls_sock.version() or "unknown"
@@ -758,6 +852,7 @@ def pinned_tls_probe(host: str, pinned_ip: str, timeout: float = 6.0) -> dict[st
                 "ocsp": ocsp_urls,
                 "serial_number": serial_number,
                 "cert_version": cert_version,
+                "cert_sha256": cert_sha256,
                 "sct_present": sct_present,
                 "not_before": not_before_raw or "(unknown)",
                 "not_after": not_after_raw or "(unknown)",
@@ -781,6 +876,7 @@ def pinned_tls_probe(host: str, pinned_ip: str, timeout: float = 6.0) -> dict[st
             "ocsp": [],
             "serial_number": "",
             "cert_version": 0,
+            "cert_sha256": "",
             "sct_present": False,
             "not_before": "",
             "not_after": "",

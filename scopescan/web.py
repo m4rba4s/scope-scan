@@ -42,6 +42,7 @@ from .net import (
     add_domain_to_scope,
     check_ip_blocklist,
     check_optout_blocklist,
+    detect_ipv6_egress,
     normalize_domain,
 )
 from .ownership import run_verified_config_audit, verify_domain_ownership
@@ -808,7 +809,7 @@ class ScopeScanWSGIApp:
                     "uptime_sec": max(0, int(time.monotonic() - self._started_monotonic)),
                     "capabilities": {
                         "ipv4_egress": "operational",
-                        "ipv6_egress": "planned",
+                        "ipv6_egress": detect_ipv6_egress()["status"],
                         "sarif_version": "2.1.0",
                     },
                     "stats": self.storage.get_stats(),

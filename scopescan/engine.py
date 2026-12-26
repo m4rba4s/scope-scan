@@ -24,6 +24,7 @@ from .net import (
     Scope,
     ScopeError,
     dig_records,
+    has_ipv6_egress,
     is_public_routable_ip,
     normalize_domain,
     pinned_http_request,
@@ -506,6 +507,7 @@ def _probe_dual_stack_parity(
     dns_a: list[str] | None = None,
     dns_aaaa: list[str] | None = None,
     scope: Scope | None = None,
+    ipv6_egress_available: bool | None = None,
 ) -> dict[str, Any]:
     """Compare IPv4 and IPv6 edge posture, clearly separating DNS advertisement from L3/L4 reachability."""
     ipv4_list = list(dict.fromkeys([a for a in addresses if "." in a] + [a for a in (dns_a or []) if "." in a]))
@@ -547,6 +549,20 @@ def _probe_dual_stack_parity(
     v6_tls = f_v6_tls.result()
 
     if not v6_http.get("reachable") and not v6_tls.get("reachable"):
+        egress_ok = has_ipv6_egress() if ipv6_egress_available is None else bool(ipv6_egress_available)
+        if egress_ok:
+            return {
+                "checked": True,
+                "status": "ipv6-unreachable",
+                "reason": "target-ipv6-unreachable",
+                "dns_dual_stack": True,
+                "dns_ipv4": ipv4_list[:2],
+                "dns_ipv6": ipv6_list[:2],
+                "ipv4": v4_ip,
+                "ipv6": v6_ip,
+                "v6_http_error": v6_http.get("error"),
+                "v6_tls_error": v6_tls.get("error"),
+            }
         return {
             "checked": False,
             "status": "ipv6-egress-unavailable",
@@ -604,6 +620,8 @@ def _probe_dual_stack_parity(
         "hsts_match": hsts_match,
         "csp_match": csp_match,
         "cert_match": cert_match,
+        "v4_cert_sha256": v4_fp,
+        "v6_cert_sha256": v6_fp,
         "drifts": drifts,
         "origin_leak": origin_leak,
     }
@@ -1584,6 +1602,24 @@ def run_passive_audit(
                 -6,
                 f"Detected IPv4/IPv6 discrepancy: {'; '.join(dual_stack_info.get('drifts') or [])}.",
                 "RFC 8305 / Origin Shielding",
+                "tls",
+            )
+        )
+    elif dual_stack_info.get("status") == "ipv6-unreachable":
+        score -= 4
+        checks.append(
+            _check(
+                "dual-stack-ipv6-unreachable",
+                "wire",
+                "Dual-Stack IPv6 Endpoint Unreachable (Lame AAAA)",
+                "warn",
+                "medium",
+                -4,
+                (
+                    f"DNS advertises AAAA ({dual_stack_info.get('ipv6')}) alongside IPv4 ({dual_stack_info.get('ipv4')}), "
+                    "but IPv6 TCP/TLS 443 failed from an IPv6-capable scanner."
+                ),
+                "RFC 8305 / Dual-Stack Operations",
                 "tls",
             )
         )

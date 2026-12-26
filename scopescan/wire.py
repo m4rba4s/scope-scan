@@ -23,6 +23,8 @@ import sys
 import time
 from typing import Any
 
+from .net import connect_pinned_tcp
+
 # RFC 8446 / IANA TLS Cipher Suites (common modern & legacy)
 TLS_CIPHERS: dict[int, str] = {
     0x1301: "TLS_AES_128_GCM_SHA256",
@@ -593,7 +595,7 @@ def _raw_tls_handshake_probe(host: str, pinned_ip: str, timeout: float, *, negot
     for include_pqc in (True, False):
         hello = build_tls_client_hello(host, include_pqc=include_pqc)
         try:
-            with socket.create_connection((pinned_ip, 443), timeout=timeout) as sock:
+            with connect_pinned_tcp(pinned_ip, 443, timeout) as sock:
                 sock.settimeout(timeout)
                 sock.sendall(hello)
                 raw = _recv_bounded(sock, max_bytes=4096, mode="tls")
@@ -619,7 +621,7 @@ def probe_wire_telemetry(host: str, pinned_ip: str, *, timeout: float = 5.0) -> 
     # Phase 1: Pinned TCP connect + Kernel TCP_INFO + TLS ALPN + HTTP/2 binary SETTINGS frame
     t0 = time.perf_counter()
     try:
-        with socket.create_connection((pinned_ip, 443), timeout=bounded) as raw_sock:
+        with connect_pinned_tcp(pinned_ip, 443, bounded) as raw_sock:
             t_tcp = time.perf_counter()
             timings["tcp_connect_ms"] = round((t_tcp - t0) * 1000.0, 2)
             raw_sock.settimeout(bounded)

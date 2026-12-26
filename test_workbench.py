@@ -2183,10 +2183,11 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             ds_ok = engine._probe_dual_stack_parity("dual.example", ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"], v4_hdrs, v4_tls, "cloudflare", 3.0)
         self.assertEqual(ds_ok["status"], "parity")
 
-        # Case 3: IPv6 unreachable -> honest ipv6-egress-unavailable (no penalty, preserves dns_dual_stack)
+        # Case 3: IPv6 unreachable on IPv4-only host -> honest ipv6-egress-unavailable (no penalty, preserves dns_dual_stack)
         with (
             patch.object(engine, "pinned_http_request", return_value={"reachable": False, "headers": {}, "status": 0}),
             patch.object(engine, "pinned_tls_probe", return_value={"reachable": False}),
+            patch.object(engine, "has_ipv6_egress", return_value=False),
         ):
             ds_un = engine._probe_dual_stack_parity("dual.example", ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"], v4_hdrs, v4_tls, "cloudflare", 3.0)
         self.assertEqual(ds_un["status"], "ipv6-egress-unavailable")
@@ -2197,6 +2198,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         with (
             patch.object(engine, "pinned_http_request", return_value={"reachable": False, "headers": {}, "status": 0}),
             patch.object(engine, "pinned_tls_probe", return_value={"reachable": False}),
+            patch.object(engine, "has_ipv6_egress", return_value=False),
         ):
             ds_dns = engine._probe_dual_stack_parity(
                 "dual.example",
@@ -2211,6 +2213,228 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(ds_dns["status"], "ipv6-egress-unavailable")
         self.assertTrue(ds_dns["dns_dual_stack"])
         self.assertIn("2606:4700:3034::6815:4984", ds_dns["dns_ipv6"])
+
+        # Case 5: IPv6-capable scanner + unreachable AAAA -> real finding ipv6-unreachable (lame AAAA)
+        with (
+            patch.object(engine, "pinned_http_request", return_value={"reachable": False, "headers": {}, "status": 0, "error": "OSError: refused"}),
+            patch.object(engine, "pinned_tls_probe", return_value={"reachable": False, "error": "OSError: refused"}),
+        ):
+            ds_lame = engine._probe_dual_stack_parity(
+                "dual.example",
+                ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"],
+                v4_hdrs,
+                v4_tls,
+                "cloudflare",
+                3.0,
+                ipv6_egress_available=True,
+            )
+        self.assertTrue(ds_lame["checked"])
+        self.assertEqual(ds_lame["status"], "ipv6-unreachable")
+        self.assertEqual(ds_lame["reason"], "target-ipv6-unreachable")
+        self.assertTrue(ds_lame["dns_dual_stack"])
+
+        # Case 6: cert_sha256 mismatch despite identical issuer & not_after -> drift (cert-mismatch)
+        v4_tls_fp = {**v4_tls, "cert_sha256": "aa" * 32}
+        v6_tls_fp = {**v4_tls, "cert_sha256": "bb" * 32}
+        with (
+            patch.object(engine, "pinned_http_request", return_value={"reachable": True, "headers": v4_hdrs, "status": 200}),
+            patch.object(engine, "pinned_tls_probe", return_value=v6_tls_fp),
+        ):
+            ds_cert = engine._probe_dual_stack_parity(
+                "dual.example",
+                ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"],
+                v4_hdrs,
+                v4_tls_fp,
+                "cloudflare",
+                3.0,
+            )
+        self.assertEqual(ds_cert["status"], "drift")
+        self.assertFalse(ds_cert["cert_match"])
+        self.assertIn("cert-mismatch", ds_cert["drifts"])
+        self.assertEqual(ds_cert["v4_cert_sha256"], "aa" * 32)
+        self.assertEqual(ds_cert["v6_cert_sha256"], "bb" * 32)
+
+    def test_ipv6_ssrf_exhaustive_matrix(self) -> None:
+        import socket
+        from scopescan import net
+
+        blocked_v6 = (
+            "::1",
+            "::",
+            "fe80::1",
+            "fe80::1%eno1",
+            "2606:4700:4700::1111%eno1",
+            "2001:4860:4860::8888%lo",
+            "fc00::1",
+            "fd12:3456:789a::1",
+            "fec0::1",
+            "fec0::abcd",
+            "ff02::1",
+            "ff05::1:3",
+            "100::1",
+            "2001:db8::1",
+            "2001:2::1",
+            "2001:10::1",
+            "2001:20::1",
+            "2001::1",
+            "2002:7f00:1::1",
+            "3fff::1",
+            "5f00::1",
+            "::ffff:8.8.8.8",
+            "::ffff:127.0.0.1",
+            "::ffff:10.0.0.1",
+            "::ffff:169.254.169.254",
+            "::ffff:100.64.0.1",
+            "::ffff:0:127.0.0.1",
+            "64:ff9b::127.0.0.1",
+            "64:ff9b::8.8.8.8",
+            "64:ff9b:1::10.0.0.1",
+        )
+        for bad_ip in blocked_v6:
+            self.assertFalse(net.is_public_routable_ip(bad_ip), f"IPv6 SSRF vector must be blocked: {bad_ip}")
+            fake_info = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", (bad_ip, 0, 0, 0))]
+            with patch("socket.getaddrinfo", return_value=fake_info), self.assertRaises(net.ScopeError):
+                net.resolve_and_validate("v6-ssrf.example")
+
+        for good_ip in ("2606:4700:4700::1111", "2001:4860:4860::8888", "2606:2800:220:1:248:1893:25c8:1946"):
+            self.assertTrue(net.is_public_routable_ip(good_ip), f"Valid global IPv6 should pass: {good_ip}")
+
+        with self.assertRaises(OSError):
+            net.connect_pinned_tcp("2606:4700:4700::1111%eno1", 443, 1.0)
+        with self.assertRaises(OSError):
+            net.connect_pinned_tcp("example.com", 443, 1.0)
+
+        from scopescan import wire_quic
+
+        q_zone = wire_quic.probe_quic_udp("example.com", "2606:4700:4700::1111%eno1", timeout=1.0)
+        self.assertFalse(q_zone["ok"])
+        self.assertEqual(q_zone["reason"], "invalid-pinned-ip")
+
+    def test_ipv6_egress_detection_and_health_capability(self) -> None:
+        import os
+        from scopescan import net
+
+        class _FakeSock:
+            def __init__(self, local_addr: str | None = None, fail: bool = False) -> None:
+                self._local = local_addr
+                self._fail = fail
+
+            def __enter__(self) -> "_FakeSock":
+                return self
+
+            def __exit__(self, *_: object) -> bool:
+                return False
+
+            def connect(self, _addr: object) -> None:
+                if self._fail:
+                    raise OSError("Network unreachable")
+
+            def getsockname(self) -> tuple[str, int]:
+                return (self._local or "::1", 12345)
+
+        with patch.dict(os.environ, {"SCOPESCAN_IPV6_EGRESS": "on"}, clear=False):
+            self.assertEqual(net.detect_ipv6_egress(force_refresh=True)["status"], "operational")
+            status, _, raw = _wsgi_call(self.app, "GET", "/api/health")
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw.decode())["capabilities"]["ipv6_egress"], "operational")
+
+        with patch.dict(os.environ, {"SCOPESCAN_IPV6_EGRESS": "off"}, clear=False):
+            self.assertEqual(net.detect_ipv6_egress(force_refresh=True)["status"], "planned")
+            status, _, raw = _wsgi_call(self.app, "GET", "/api/health")
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw.decode())["capabilities"]["ipv6_egress"], "planned")
+
+        with patch.dict(os.environ, {"SCOPESCAN_IPV6_EGRESS": "auto"}, clear=False):
+            with patch("socket.socket", return_value=_FakeSock("2001:db8::1")):
+                self.assertEqual(net.detect_ipv6_egress(force_refresh=True)["status"], "planned")
+            with patch("socket.socket", return_value=_FakeSock("fd00::1")):
+                self.assertEqual(net.detect_ipv6_egress(force_refresh=True)["status"], "planned")
+            with patch("socket.socket", return_value=_FakeSock(fail=True)):
+                self.assertEqual(net.detect_ipv6_egress(force_refresh=True)["status"], "planned")
+            with patch("socket.socket", return_value=_FakeSock("2606:4700:4700::2")):
+                det = net.detect_ipv6_egress(force_refresh=True)
+                self.assertEqual(det["status"], "operational")
+                self.assertTrue(det["available"])
+                self.assertEqual(det["local_ip"], "2606:4700:4700::2")
+        # Restore host-accurate cache state
+        net.detect_ipv6_egress(force_refresh=True)
+
+    def test_run_passive_scan_dual_stack_ipv6_unreachable_vs_unavailable(self) -> None:
+        base_hdrs = {
+            "strict-transport-security": "max-age=31536000; includeSubDomains; preload",
+            "content-security-policy": "default-src 'none'",
+            "x-content-type-options": "nosniff",
+            "x-frame-options": "DENY",
+            "referrer-policy": "no-referrer",
+            "permissions-policy": "geolocation=()",
+            "cross-origin-opener-policy": "same-origin",
+            "cross-origin-resource-policy": "same-origin",
+            "cross-origin-embedder-policy": "require-corp",
+        }
+        v4_ok = {"reachable": True, "status": 200, "headers": base_hdrs, "cookies": [], "error": None}
+        v6_fail = {"reachable": False, "status": 0, "headers": {}, "cookies": [], "error": "OSError: refused"}
+        fake_dns = {
+            "available": True,
+            "root": "dual.example",
+            "a": ["93.184.216.34"],
+            "aaaa": ["2606:4700:4700::10"],
+            "spf": ["v=spf1 -all"],
+            "dmarc": ["v=DMARC1; p=reject"],
+            "caa": ['0 issue "letsencrypt.org"'],
+            "mx": [],
+            "mta_sts": [],
+            "https_rr": [],
+        }
+
+        def _fake_http(_host: str, ip: str, scheme: str, **_kw: object) -> dict[str, object]:
+            if ":" in ip:
+                return v6_fail
+            return v4_ok if scheme == "https" else {"reachable": True, "status": 301, "headers": {"location": "https://dual.example/"}, "cookies": [], "error": None}
+
+        def _fake_tls(_host: str, ip: str, _timeout: float = 6.0) -> dict[str, object]:
+            if ":" in ip:
+                return {"reachable": False, "error": "OSError: refused"}
+            return {
+                "reachable": True,
+                "protocol": "TLSv1.3",
+                "cipher": "TLS_AES_256_GCM_SHA384",
+                "cipher_bits": 256,
+                "days_left": 60,
+                "san_count": 1,
+                "issuer": "organizationName=Test CA",
+                "not_after": "Dec 31 00:00:00 2027 GMT",
+                "cert_sha256": "aa" * 32,
+                "sans": ["dual.example"],
+            }
+
+        with (
+            patch.object(engine, "resolve_and_validate", return_value=["93.184.216.34", "2606:4700:4700::10"]),
+            patch.object(engine, "pinned_http_request", side_effect=_fake_http),
+            patch.object(engine, "pinned_tls_probe", side_effect=_fake_tls),
+            patch.object(engine, "_passive_dns_probe", return_value=fake_dns),
+            patch.object(engine, "probe_wire_telemetry", return_value={"reachable": True, "tls_wire": {"ok": False}, "http2": {"ok": False}, "tcp_info": {"available": False}}),
+            patch.object(engine, "probe_quic_udp", return_value={"ok": False, "udp_reachable": False}),
+            patch.object(engine, "has_ipv6_egress", return_value=True),
+        ):
+            res_lame = engine.run_passive_audit("dual.example", modules=["headers", "tls", "dns", "wire"])
+
+        lame_chk = next((c for c in res_lame["checks"] if c["id"] == "dual-stack-ipv6-unreachable"), None)
+        self.assertIsNotNone(lame_chk)
+        self.assertEqual(lame_chk["delta"], -4)
+
+        with (
+            patch.object(engine, "resolve_and_validate", return_value=["93.184.216.34", "2606:4700:4700::10"]),
+            patch.object(engine, "pinned_http_request", side_effect=_fake_http),
+            patch.object(engine, "pinned_tls_probe", side_effect=_fake_tls),
+            patch.object(engine, "_passive_dns_probe", return_value=fake_dns),
+            patch.object(engine, "probe_wire_telemetry", return_value={"reachable": True, "tls_wire": {"ok": False}, "http2": {"ok": False}, "tcp_info": {"available": False}}),
+            patch.object(engine, "probe_quic_udp", return_value={"ok": False, "udp_reachable": False}),
+            patch.object(engine, "has_ipv6_egress", return_value=False),
+        ):
+            res_v4only = engine.run_passive_audit("dual.example", modules=["headers", "tls", "dns", "wire"])
+
+        self.assertIsNone(next((c for c in res_v4only["checks"] if c["id"] == "dual-stack-ipv6-unreachable"), None))
+        self.assertEqual(res_v4only["security_score"], res_lame["security_score"] + 4)
 
     def test_decompression_bomb_guard_and_sanitize_evidence(self) -> None:
         import gzip

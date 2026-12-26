@@ -2757,7 +2757,7 @@
     <footer class="site-footer">
       <div class="status-strip" id="statusStrip" aria-label="System status and roadmap">
         <span class="st-item"><span class="st-dot ok" aria-hidden="true"></span><span class="st-muted">IPv4 Egress:</span><strong>Operational</strong></span>
-        <span class="st-item" title="Dual-stack AAAA discovery is live; dedicated IPv6 egress node on roadmap"><span class="st-dot plan" aria-hidden="true"></span><span class="st-muted">IPv6 Egress:</span><strong>Planned</strong></span>
+        <span class="st-item" id="stIpv6Item" title="Dual-stack AAAA discovery is live; dedicated IPv6 egress node on roadmap"><span class="st-dot plan" id="stIpv6Dot" aria-hidden="true"></span><span class="st-muted">IPv6 Egress:</span><strong id="stIpv6Text">Planned</strong></span>
         <span class="st-item"><span class="st-dot info" aria-hidden="true"></span><span class="st-muted">CVE Feed:</span><strong id="stCveFeed">Synced</strong></span>
         <span class="st-item"><span class="st-muted">Scan p50/p95:</span><strong id="stLatency">—</strong></span>
         <span class="st-item"><span class="st-muted">Uptime:</span><strong id="stUptime">—</strong></span>
@@ -3305,6 +3305,7 @@
     const state = {
       activeView: 'audit',
       serverMode: 'saas',
+      capabilities: { ipv4_egress: 'operational', ipv6_egress: 'planned' },
       stats: { total_scans: 0, unique_domains: 0, verified_domains: 0, cve_count: 0, kev_count: 0, curated_count: 0 },
       domain: 'example.com',
       modules: { headers: true, tls: true, dns: true, hygiene: true, wire: true },
@@ -4009,18 +4010,26 @@
         ? 'DNS A+AAAA • IPv6 Verified (Parity)'
         : wireDs.status === 'drift'
           ? 'DNS A+AAAA • IPv6 Drift Detected'
-          : wireDs.status === 'ipv6-egress-unavailable'
-            ? 'DNS A+AAAA Advertised • IPv6 Unverified'
-            : wireDs.status === 'blocked-non-public-v6'
-              ? 'DNS A+AAAA Blocked (Non-Public)'
-              : 'Single-Stack (No AAAA in DNS)';
+          : wireDs.status === 'ipv6-unreachable'
+            ? 'DNS A+AAAA • IPv6 Unreachable (Lame AAAA)'
+            : wireDs.status === 'ipv6-egress-unavailable'
+              ? 'DNS A+AAAA Advertised • IPv6 Unverified'
+              : wireDs.status === 'blocked-non-public-v6'
+                ? 'DNS A+AAAA Blocked (Non-Public)'
+                : (!wireDs.ipv4 && (wireDs.dns_ipv6 || []).length)
+                  ? 'Single-Stack IPv6-Only (AAAA)'
+                  : 'Single-Stack (No AAAA in DNS)';
       const dsDetail = wireDs.status === 'drift'
         ? (wireDs.drifts || []).join('; ')
-        : wireDs.status === 'ipv6-egress-unavailable'
-          ? `DNS advertises A + AAAA (${(wireDs.dns_ipv6 || [])[0] || wireDs.ipv6 || 'v6'}); IPv6 connectivity unverified (scanner host is IPv4-only).`
-          : wireDs.ipv6
-            ? `${wireDs.ipv4 || ''} ↔ ${wireDs.ipv6}`
-            : 'Only IPv4 (A) record advertised in DNS';
+        : wireDs.status === 'ipv6-unreachable'
+          ? `DNS advertises A + AAAA (${(wireDs.dns_ipv6 || [])[0] || wireDs.ipv6 || 'v6'}); IPv6 TCP/TLS 443 failed from an IPv6-capable scanner.`
+          : wireDs.status === 'ipv6-egress-unavailable'
+            ? `DNS advertises A + AAAA (${(wireDs.dns_ipv6 || [])[0] || wireDs.ipv6 || 'v6'}); IPv6 connectivity unverified (scanner host is IPv4-only).`
+            : wireDs.ipv6
+              ? `${wireDs.ipv4 || ''} ↔ ${wireDs.ipv6}`
+              : (!wireDs.ipv4 && (wireDs.dns_ipv6 || []).length)
+                ? `Only IPv6 (${(wireDs.dns_ipv6 || [])[0]}) advertised in DNS`
+                : 'Only IPv4 (A) record advertised in DNS';
 
       const metaGrid = el('div', { class: 'meta-grid' },
         el('div', { class: 'meta-box' },
@@ -5481,6 +5490,19 @@
       if (stLat) stLat.textContent = latText;
       const stUp = document.getElementById('stUptime');
       if (stUp) stUp.textContent = upText;
+
+      const v6State = String((state.capabilities && state.capabilities.ipv6_egress) || 'planned').toLowerCase();
+      const v6Op = v6State === 'operational';
+      const stV6Dot = document.getElementById('stIpv6Dot');
+      if (stV6Dot) stV6Dot.className = `st-dot ${v6Op ? 'ok' : 'plan'}`;
+      const stV6Text = document.getElementById('stIpv6Text');
+      if (stV6Text) stV6Text.textContent = v6Op ? 'Operational' : 'Planned';
+      const stV6Item = document.getElementById('stIpv6Item');
+      if (stV6Item) {
+        stV6Item.title = v6Op
+          ? 'Global IPv6 egress route detected; live dual-stack parity checks active'
+          : 'Dual-stack AAAA discovery is live; dedicated IPv6 egress node on roadmap';
+      }
     }
 
     function renderPrGatePreview() {
@@ -5561,6 +5583,7 @@
         if (!resp.ok) return;
         const data = await resp.json();
         state.serverMode = data.mode || 'saas';
+        state.capabilities = data.capabilities || state.capabilities;
         state.stats = data.stats || state.stats;
         if (typeof data.uptime_sec === 'number') state.uptimeSec = data.uptime_sec;
         renderHeaderAndChips();
