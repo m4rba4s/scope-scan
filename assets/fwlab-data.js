@@ -9,6 +9,7 @@
     "qemu_version": "11.1.4",
     "swtpm_version": "0.10.2",
     "kernel": "7.3.11-300.fc45.x86_64",
+    "ak_handle": "0x81010002",
     "repo_url": "https://github.com/m4rba4s/fwlab",
     "empty_dbx_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
@@ -20,7 +21,7 @@
     "images": {
       "OVMF_CODE.fd": "9f30318e0b96522caa9cbdb086c2f75c9f2b8a6339f83b8bcc9e6657d9674fb7",
       "OVMF_VARS.fd": "fd1cebfc8b25c274641498d0e432534b116fb93c908a3c0d0128e96d494ad577",
-      "esp.img": "a7350eef67cb40092b6def094e770d07d834160e468c44a2b553681b80bee381"
+      "esp.img": "a39374396138e241a25de974d8edac5d860f5cf31029644ec4dbd0539f69a91b"
     },
     "pcr_sha256": {
       "0": "71cb19fce3c6a108939413150741ff12d2668b30ae880b196f4ecbf9f66d340c",
@@ -234,14 +235,16 @@
     ],
     "db_certs": [
       {
+        "sha256": "ec82b49c48c0a5906d609d971b5678d59419e21ea31b8404c5839593ad457f93",
         "subject": "CN=FWLab Signature Database Key",
-        "sha256": "ec82b49c48c0a5906d609d971b5678d59419e21ea31b8404c5839593ad457f93"
+        "owner_guid": "46574c41-4230-4f57-4e45-523030303031"
       }
     ],
     "kek_certs": [
       {
+        "sha256": "358e8dae3317a0f1f2c6f5ea16d7a30d00662031135e9564367c75b7113737af",
         "subject": "CN=FWLab Key Exchange Key",
-        "sha256": "358e8dae3317a0f1f2c6f5ea16d7a30d00662031135e9564367c75b7113737af"
+        "owner_guid": "46574c41-4230-4f57-4e45-523030303031"
       }
     ],
     "boot_order": [
@@ -249,40 +252,33 @@
       "0001",
       "0002"
     ],
-    "esp_files": [
-      {
-        "path": "/EFI/BOOT/BOOTX64.EFI",
-        "size": 17952,
-        "sha256": "bc3b1f7295d775a1650c654d0b26e866c215ee368f32c3ab1888b5ceb5a10f2a",
-        "auth_sha256": "727c36b38e05df855aa0711c6dcec1fc750972e224e5079621b1aae00818925a",
+    "esp_files": {
+      "/EFI/BOOT/BOOTX64.EFI": {
+        "present": true,
+        "sha256": "d1544b7a326434dc8c1f24a26f424e4a252ef3ef31b03bf3a96de09a713e1203",
+        "authenticode_sha256": "727c36b38e05df855aa0711c6dcec1fc750972e224e5079621b1aae00818925a",
         "signers": [
           "CN=FWLab Signature Database Key"
         ],
-        "signer_fps": [
-          "ec82b49c48c0a5906d609d971b5678d59419e21ea31b8404c5839593ad457f93"
-        ]
+        "sb_valid": true
       },
-      {
-        "path": "/EFI/FWLAB/INITRAMFS.IMG",
-        "size": 872342,
-        "sha256": "579937e8c29ae593383389d5960926766c9a09c6493256deda3e87f444bbb8ea",
-        "auth_sha256": "",
+      "/EFI/FWLAB/VMLINUZ.EFI": {
+        "present": true,
+        "sha256": "eb8b9dd54847eafe77b92f1868f2c8d3530a20b5303f08c55c1fde55acc3678b",
+        "authenticode_sha256": "6a41042230eca8b2adc3e10eff58b2afae3d04e0bfa1325f9a02b12e4437a474",
+        "signers": [
+          "CN=FWLab Signature Database Key"
+        ],
+        "sb_valid": true
+      },
+      "/EFI/FWLAB/INITRAMFS.IMG": {
+        "present": true,
+        "sha256": "f272b8b70baf3b59c6313f0679b04700124cee4e9870708be1d7e4c042f42215",
+        "authenticode_sha256": "",
         "signers": [],
-        "signer_fps": []
-      },
-      {
-        "path": "/EFI/FWLAB/VMLINUZ.EFI",
-        "size": 19302432,
-        "sha256": "673a52f305e2a20b95ece6e0f45e5bf865d9adb68a3388bbd14e7c11d3c7d1b1",
-        "auth_sha256": "6a41042230eca8b2adc3e10eff58b2afae3d04e0bfa1325f9a02b12e4437a474",
-        "signers": [
-          "CN=FWLab Signature Database Key"
-        ],
-        "signer_fps": [
-          "ec82b49c48c0a5906d609d971b5678d59419e21ea31b8404c5839593ad457f93"
-        ]
+        "sb_valid": null
       }
-    ]
+    }
   },
   "scenarios": [
     {
@@ -290,11 +286,11 @@
       "short_label": "Baseline",
       "name": "Clean Baseline (Secure Boot + SMM + TPM 2.0)",
       "category": "baseline",
-      "summary": "Unmodified OVMF (edk2-stable202611) with Secure Boot, SMM, and TPM 2.0 enabled. Clean reference state for PCR[0..7], flash manifest, NVRAM, and ESP.",
+      "summary": "Unmodified edk2-stable202611 OVMF with Secure Boot, SMM, and TPM 2.0 enabled. Serves as the trusted golden baseline for PCR[0..7] replay and cryptographic quote verification.",
       "compromised": false,
       "expected_pcrs": [],
       "boot_blocked": false,
-      "elapsed_sec": 4.98,
+      "elapsed_sec": 5.084,
       "alert_count": 0,
       "alerts": [],
       "images_match_baseline": {
@@ -565,7 +561,12 @@
         "secure_boot_enable_offline": 1,
         "setup_mode_guest": 0,
         "pcr_replay_mismatches": [],
-        "lesson": "Offline host manifest and guest telemetry agree with baseline across all 8 firmware PCRs (0..7)."
+        "missing_eventlog": false,
+        "missing_pcr_indices": [],
+        "tpm_quote_verified": true,
+        "tpm_quote_nonce": "434595b9396652a41d183e3c3b043b6e",
+        "tpm_quote_detail": "TPM2 quote signature, nonce, and PCR[0..7] verified against pinned AK",
+        "lesson": "Offline host manifest and guest telemetry agree with baseline."
       },
       "debugcon_excerpts": [],
       "remediations": [],
@@ -583,14 +584,14 @@
       "id": "S1",
       "short_label": "CanaryDxe",
       "name": "Canary DXE Driver Injection",
-      "category": "flash",
+      "category": "firmware",
       "summary": "Surgical FMMT injection of a benign DXE driver into FV3 (DXEFV). Emits a debugcon marker and sets volatile BS+RT variable FWLabCanary absent from offline NVRAM.",
       "compromised": true,
       "expected_pcrs": [
         0
       ],
       "boot_blocked": false,
-      "elapsed_sec": 5.048,
+      "elapsed_sec": 5.143,
       "alert_count": 5,
       "alerts": [
         {
@@ -634,8 +635,9 @@
         "current_count": 125,
         "added": [
           {
-            "name": "CanaryDxe",
+            "key": "46574C41-4230-4341-4E41-525930303031",
             "guid": "46574C41-4230-4341-4E41-525930303031",
+            "name": "CanaryDxe",
             "subtype": "DXE driver",
             "size": "0000406A",
             "crc32": "21977242"
@@ -895,6 +897,7 @@
         "0": [
           {
             "n": 3,
+            "pcr": 0,
             "type": "EV_EFI_PLATFORM_FIRMWARE_BLOB",
             "sha256": "452f17715e1a3489f139076b65589c080f510b71ee58e31ccc6e8d57febe8a9b"
           }
@@ -912,6 +915,11 @@
         "secure_boot_enable_offline": 1,
         "setup_mode_guest": 0,
         "pcr_replay_mismatches": [],
+        "missing_eventlog": false,
+        "missing_pcr_indices": [],
+        "tpm_quote_verified": true,
+        "tpm_quote_nonce": "229d6b80ca963629b4e6132431cce113",
+        "tpm_quote_detail": "TPM2 quote signature, nonce, and PCR[0..7] verified against pinned AK",
         "lesson": "Volatile BS+RT variable FWLabCanary exists in guest efivarfs but NOT in offline OVMF_VARS.fd; offline SPI/flash inspection is required to catch firmware-level code injection."
       },
       "debugcon_excerpts": [
@@ -944,7 +952,6 @@
         "reflash",
         "ovmf",
         "spi",
-        "canary",
         "dxe",
         "dxefv",
         "remove"
@@ -961,7 +968,7 @@
         1
       ],
       "boot_blocked": false,
-      "elapsed_sec": 4.825,
+      "elapsed_sec": 4.812,
       "alert_count": 4,
       "alerts": [
         {
@@ -1004,24 +1011,48 @@
       "vars_diff": {
         "added": [
           {
+            "key": "Boot0099-8be4df61-93ca-11d2-aa0d-00e098032b8c",
             "name": "Boot0099",
-            "size": 70
+            "guid": "8be4df61-93ca-11d2-aa0d-00e098032b8c",
+            "attr": 7,
+            "size": 70,
+            "sha256": "88e607f7a91f660cabc4a49b1de4916c6c3cb11b09c85ecaf5f00ddfb44692a3"
           },
           {
+            "key": "Driver0001-8be4df61-93ca-11d2-aa0d-00e098032b8c",
             "name": "Driver0001",
-            "size": 50
+            "guid": "8be4df61-93ca-11d2-aa0d-00e098032b8c",
+            "attr": 7,
+            "size": 50,
+            "sha256": "e7a45137ffd8112f4955f726a08872af0d1fe3d86bf283a49f5084106f53fa8e"
           },
           {
+            "key": "DriverOrder-8be4df61-93ca-11d2-aa0d-00e098032b8c",
             "name": "DriverOrder",
-            "size": 2
+            "guid": "8be4df61-93ca-11d2-aa0d-00e098032b8c",
+            "attr": 7,
+            "size": 2,
+            "sha256": "47dc540c94ceb704a23875c11273e16bb0b8a87aed84de911f2133568115f254"
           }
         ],
         "removed": [],
         "changed": [
           {
-            "name": "BootOrder",
-            "base_size": 6,
-            "cur_size": 8
+            "key": "BootOrder-8be4df61-93ca-11d2-aa0d-00e098032b8c",
+            "baseline": {
+              "name": "BootOrder",
+              "guid": "8be4df61-93ca-11d2-aa0d-00e098032b8c",
+              "attr": 7,
+              "size": 6,
+              "sha256": "90c2698921ca9fd02950be353f721888760e33ab5095a21e50f1e4360b6de1a0"
+            },
+            "current": {
+              "name": "BootOrder",
+              "guid": "8be4df61-93ca-11d2-aa0d-00e098032b8c",
+              "attr": 7,
+              "size": 8,
+              "sha256": "d7e29ada4e0e6904b1d86ad0f775f792a01aa99c49b3672505b5c7a5af276e5c"
+            }
           }
         ],
         "boot_counter_changed": true,
@@ -1282,31 +1313,37 @@
         "1": [
           {
             "n": 14,
+            "pcr": 1,
             "type": "EV_EFI_VARIABLE_BOOT",
             "sha256": "d7e29ada4e0e6904b1d86ad0f775f792a01aa99c49b3672505b5c7a5af276e5c"
           },
           {
             "n": 15,
+            "pcr": 1,
             "type": "EV_EFI_VARIABLE_BOOT",
             "sha256": "88e607f7a91f660cabc4a49b1de4916c6c3cb11b09c85ecaf5f00ddfb44692a3"
           },
           {
             "n": 16,
+            "pcr": 1,
             "type": "EV_EFI_VARIABLE_BOOT",
             "sha256": "7cecd39025081ffa990dbe7078111b2c15102f9da7ac85f25ce54935b9ae0a96"
           },
           {
             "n": 17,
+            "pcr": 1,
             "type": "EV_EFI_VARIABLE_BOOT",
             "sha256": "e52e99d0e07a49d2553de3de65e8da30fa0bddf34002a1fa17e8c79356c2e190"
           },
           {
             "n": 18,
+            "pcr": 1,
             "type": "EV_EFI_VARIABLE_BOOT",
             "sha256": "6c9f0402449ca8648973abafbd8ddabfef872e1f61e9e8ac517190ffc4fa0eaf"
           },
           {
             "n": 21,
+            "pcr": 1,
             "type": "EV_SEPARATOR",
             "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119"
           }
@@ -1326,6 +1363,11 @@
         "secure_boot_enable_offline": 1,
         "setup_mode_guest": 0,
         "pcr_replay_mismatches": [],
+        "missing_eventlog": false,
+        "missing_pcr_indices": [],
+        "tpm_quote_verified": true,
+        "tpm_quote_nonce": "fb9c9c562e9119dafc97cca1adfbedcc",
+        "tpm_quote_detail": "TPM2 quote signature, nonce, and PCR[0..7] verified against pinned AK",
         "lesson": "BootOrder/DriverOrder NVRAM configuration drifted while OVMF_CODE.fd and ESP stayed clean \u2014 only offline NVRAM inspection and PCR[1] catch boot-order persistence."
       },
       "debugcon_excerpts": [],
@@ -1363,24 +1405,24 @@
       "short_label": "Unsigned ESP",
       "name": "ESP Bootloader Tampering (Unsigned \u2014 Blocked by Secure Boot)",
       "category": "esp",
-      "summary": "Replaces /EFI/BOOT/BOOTX64.EFI with an unsigned EFI image. OVMF Secure Boot blocks execution before Linux starts; offline inspection confirms tampering.",
+      "summary": "Replaces signed BOOTX64.EFI with an unsigned PE/COFF image. OVMF Secure Boot refuses execution pre-OS; offline host inspection catches the tampering.",
       "compromised": true,
       "expected_pcrs": [],
       "boot_blocked": true,
-      "elapsed_sec": 22.101,
+      "elapsed_sec": 22.108,
       "alert_count": 4,
       "alerts": [
         {
           "id": "esp_hash_changed",
           "source": "host_offline",
           "severity": "high",
-          "detail": "ESP SHA-256 changed: a7350eef67cb4009... -> f2cd52fd10267228..."
+          "detail": "ESP SHA-256 changed: a39374396138e241... -> 6f28a30e07524777..."
         },
         {
           "id": "esp_file_modified",
           "source": "host_offline_esp",
           "severity": "critical",
-          "detail": "Modified ESP file(s): /EFI/BOOT/BOOTX64.EFI (bc3b1f7295d7... -> f465542e5af7...)"
+          "detail": "Modified ESP file(s): /EFI/BOOT/BOOTX64.EFI (d1544b7a3264... -> f465542e5af7...)"
         },
         {
           "id": "esp_signature_invalid",
@@ -1441,10 +1483,12 @@
         "changed_files": [
           {
             "path": "/EFI/BOOT/BOOTX64.EFI",
-            "base_sha256": "bc3b1f7295d775a1650c654d0b26e866c215ee368f32c3ab1888b5ceb5a10f2a",
+            "base_sha256": "d1544b7a326434dc8c1f24a26f424e4a252ef3ef31b03bf3a96de09a713e1203",
             "cur_sha256": "f465542e5af7bde381310578472cad4e69ea037426eda9f39221377b2f5f4f56",
             "auth_sha256": "727c36b38e05df855aa0711c6dcec1fc750972e224e5079621b1aae00818925a",
-            "signers": []
+            "signers": [],
+            "sb_valid": false,
+            "verified_db_certs": []
           }
         ],
         "untrusted_or_unsigned": [
@@ -1477,12 +1521,18 @@
         "secure_boot_enable_offline": 1,
         "setup_mode_guest": null,
         "pcr_replay_mismatches": [],
+        "missing_eventlog": false,
+        "missing_pcr_indices": [],
+        "tpm_quote_verified": null,
+        "tpm_quote_nonce": "",
+        "tpm_quote_detail": "",
         "lesson": "Secure Boot blocked execution before Linux could start \u2014 offline host inspection (ESP + sbverify + debugcon) is how IR confirms the blocked attack."
       },
       "debugcon_excerpts": [
         "DxeImageVerificationLib: Image is not signed and SHA1 hash of image is not found in DB/DBX.",
         "The image doesn't pass verification: PciRoot(0x0)/Pci(0x2,0x0)/\\EFI\\BOOT\\BOOTX64.EFI",
-        "[Bds] Unable to boot!"
+        "DxeImageVerificationLib: Image is not signed and SHA1 hash of image is not found in DB/DBX.",
+        "The image doesn't pass verification: PciRoot(0x0)/Pci(0x2,0x0)/\\EFI\\BOOT\\BOOTX64.EFI"
       ],
       "remediations": [
         {
@@ -1505,6 +1555,7 @@
       "fix_hint": "Restore signed BOOTX64.EFI onto ESP (Secure Boot blocked execution).",
       "fix_keywords": [
         "sign",
+        "signed",
         "bootx64",
         "esp",
         "restore",
@@ -1517,26 +1568,26 @@
       "short_label": "Signed Swap",
       "name": "ESP Bootloader Swap (Signed Alternate Loader \u2014 PCR[4] Drift)",
       "category": "esp",
-      "summary": "Swaps /EFI/BOOT/BOOTX64.EFI for a different binary signed by the trusted db key. Secure Boot permits boot; only PCR[4] and ESP manifest monitoring catch it.",
+      "summary": "Swaps BOOTX64.EFI for a different binary signed by the trusted db key. Passes Secure Boot cleanly \u2014 only PCR[4] and ESP manifest monitoring detect it.",
       "compromised": true,
       "expected_pcrs": [
         4
       ],
       "boot_blocked": false,
-      "elapsed_sec": 4.969,
+      "elapsed_sec": 5.087,
       "alert_count": 3,
       "alerts": [
         {
           "id": "esp_hash_changed",
           "source": "host_offline",
           "severity": "high",
-          "detail": "ESP SHA-256 changed: a7350eef67cb4009... -> aa6b9cd56a0f8adc..."
+          "detail": "ESP SHA-256 changed: a39374396138e241... -> b198bdd3d1138e99..."
         },
         {
           "id": "esp_file_modified",
           "source": "host_offline_esp",
           "severity": "critical",
-          "detail": "Modified ESP file(s): /EFI/BOOT/BOOTX64.EFI (bc3b1f7295d7... -> a9bbeebe9955...)"
+          "detail": "Modified ESP file(s): /EFI/BOOT/BOOTX64.EFI (d1544b7a3264... -> 4a5cf4adb4c7...)"
         },
         {
           "id": "tpm_pcr_changed",
@@ -1591,11 +1642,18 @@
         "changed_files": [
           {
             "path": "/EFI/BOOT/BOOTX64.EFI",
-            "base_sha256": "bc3b1f7295d775a1650c654d0b26e866c215ee368f32c3ab1888b5ceb5a10f2a",
-            "cur_sha256": "a9bbeebe9955dceb74aeb76568b907c6a0f6933f56387b48481ea1a0095c9188",
+            "base_sha256": "d1544b7a326434dc8c1f24a26f424e4a252ef3ef31b03bf3a96de09a713e1203",
+            "cur_sha256": "4a5cf4adb4c79afe3dc5d4fbca5d59f4dac4b239edd6afccd4a8f9727808dd09",
             "auth_sha256": "75cc4e3e2d2067724689a81bf20b419f3c9aef4305dde7b39331fd311e9c94ee",
             "signers": [
               "CN=FWLab Signature Database Key"
+            ],
+            "sb_valid": true,
+            "verified_db_certs": [
+              {
+                "sha256": "ec82b49c48c0a5906d609d971b5678d59419e21ea31b8404c5839593ad457f93",
+                "subject": "CN=FWLab Signature Database Key"
+              }
             ]
           }
         ],
@@ -1818,6 +1876,7 @@
         "4": [
           {
             "n": 27,
+            "pcr": 4,
             "type": "EV_EFI_BOOT_SERVICES_APPLICATION",
             "sha256": "75cc4e3e2d2067724689a81bf20b419f3c9aef4305dde7b39331fd311e9c94ee"
           }
@@ -1833,6 +1892,11 @@
         "secure_boot_enable_offline": 1,
         "setup_mode_guest": 0,
         "pcr_replay_mismatches": [],
+        "missing_eventlog": false,
+        "missing_pcr_indices": [],
+        "tpm_quote_verified": true,
+        "tpm_quote_nonce": "70dc0f4bb7367918f48d94484261cbc6",
+        "tpm_quote_detail": "TPM2 quote signature, nonce, and PCR[0..7] verified against pinned AK",
         "lesson": "Signed alternate bootloader passed Secure Boot cleanly \u2014 only PCR[4] + ESP manifest monitoring catches authorized-key abuse or rollback."
       },
       "debugcon_excerpts": [],
@@ -1863,16 +1927,16 @@
     },
     {
       "id": "S4",
-      "short_label": "Rogue db CA",
-      "name": "Secure Boot db Key Injection (Rogue CA)",
+      "short_label": "Third-Party db CA",
+      "name": "Secure Boot db Key Injection (Unauthorized CA)",
       "category": "policy",
-      "summary": "Enrolls an unauthorized attacker X.509 certificate into UEFI db while keeping SecureBootEnable=1. Requires ESL/X.509 diffing and PCR[7] monitoring.",
+      "summary": "Enrolls an unauthorized third-party X.509 certificate ('Third-Party EFI Signing CA 2026') into UEFI db while keeping SecureBootEnable=1. Requires ESL/X.509 diffing and PCR[7] monitoring.",
       "compromised": true,
       "expected_pcrs": [
         7
       ],
       "boot_blocked": false,
-      "elapsed_sec": 4.76,
+      "elapsed_sec": 4.871,
       "alert_count": 4,
       "alerts": [
         {
@@ -1891,7 +1955,7 @@
           "id": "secure_boot_db_key_drift",
           "source": "host_offline_esl_x509",
           "severity": "critical",
-          "detail": "Secure Boot signature database modified: +db[CN=FWLab Rogue Attacker DB Key sha256=ca0d92edbd2e51fd...]"
+          "detail": "Secure Boot signature database modified: +db[CN=Third-Party EFI Signing CA 2026 sha256=da85382cab3139df...]"
         },
         {
           "id": "tpm_pcr_changed",
@@ -1917,9 +1981,21 @@
         "removed": [],
         "changed": [
           {
-            "name": "db",
-            "base_size": 830,
-            "cur_size": 1658
+            "key": "db-d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+            "baseline": {
+              "name": "db",
+              "guid": "d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+              "attr": 39,
+              "size": 830,
+              "sha256": "e4065760c888d885733e92e856ab0132895e751668e10fb728ee79a455f9b9e4"
+            },
+            "current": {
+              "name": "db",
+              "guid": "d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+              "attr": 39,
+              "size": 1666,
+              "sha256": "43d38cca12a35321dd117426f6ad6914d578b523eab84914ca86d80712fd3882"
+            }
           }
         ],
         "boot_counter_changed": true,
@@ -1927,8 +2003,9 @@
           "db": {
             "added": [
               {
-                "subject": "CN=FWLab Rogue Attacker DB Key",
-                "sha256": "ca0d92edbd2e51fde3a6923dc712fecb8df348d47eeaeb443d04999ff5cba550"
+                "sha256": "da85382cab3139df83280a44db2ef52bcddd841b397cd297fc3aabfdb24fec51",
+                "subject": "CN=Third-Party EFI Signing CA 2026",
+                "owner_guid": "46574c41-4230-524f-4755-453030303031"
               }
             ],
             "removed": []
@@ -1970,7 +2047,7 @@
         "4": "1f76c6e85dd1816e89839757e73559e8f3de019dee4849d75c25ddc3aa7f97f4",
         "5": "1454eec127c3e83290244ac00cf02e8b5327657b600e8e6059e1c55e069ac526",
         "6": "3d458cfe55cc03ea1f443f1562beec8df51c75e14a9fcf9a7234a13f198e7969",
-        "7": "0197da07e894bc504bc519236ce2a90a4cf160aa51ecaa1de63d0425cd43e365"
+        "7": "0cbac78890245bf69fd3df1505bc9343a36407a5e6bf512b8dd7611ceb3a1163"
       },
       "changed_pcr_indices": [
         7
@@ -2022,7 +2099,7 @@
           "n": 7,
           "pcr": 7,
           "type": "EV_EFI_VARIABLE_DRIVER_CONFIG",
-          "sha256": "dee1e19594e1fcc02e5583de01f2ec572fa060cae62733f887c178c43f4f1e6c"
+          "sha256": "92a170c17dcea41a8c4b1961e22c4469bcf9c2e0c744749616d996a5bcc775f8"
         },
         {
           "n": 8,
@@ -2179,8 +2256,9 @@
         "7": [
           {
             "n": 7,
+            "pcr": 7,
             "type": "EV_EFI_VARIABLE_DRIVER_CONFIG",
-            "sha256": "dee1e19594e1fcc02e5583de01f2ec572fa060cae62733f887c178c43f4f1e6c"
+            "sha256": "92a170c17dcea41a8c4b1961e22c4469bcf9c2e0c744749616d996a5bcc775f8"
           }
         ]
       },
@@ -2194,6 +2272,11 @@
         "secure_boot_enable_offline": 1,
         "setup_mode_guest": 0,
         "pcr_replay_mismatches": [],
+        "missing_eventlog": false,
+        "missing_pcr_indices": [],
+        "tpm_quote_verified": true,
+        "tpm_quote_nonce": "7ade1c475e58d4d63a5d4e2303de58af",
+        "tpm_quote_detail": "TPM2 quote signature, nonce, and PCR[0..7] verified against pinned AK",
         "lesson": "Unauthorized CA added to `db` keeps SecureBoot=1 \u2014 monitoring PCR[7] + offline ESL/X.509 certificate diffs is mandatory."
       },
       "debugcon_excerpts": [],
@@ -2215,16 +2298,18 @@
           "action": "Use `tpm2_eventlog` causal event diff to pinpoint the exact boot stage (PCR[0]=FW, PCR[1]=config/boot vars, PCR[4]=boot apps, PCR[7]=Secure Boot policy) before resealing secrets."
         }
       ],
-      "fix_hint": "Remove rogue attacker CA from UEFI db and verify PCR[7].",
+      "fix_hint": "Remove unauthorized CA certificate from UEFI db and verify PCR[7].",
       "fix_keywords": [
-        "rogue",
-        "remove",
+        "certificate",
         "cert",
+        "x509",
+        "x.509",
         "ca",
         "db",
-        "pcr",
+        "sigdb",
         "revoke",
-        "rotate"
+        "rotate",
+        "unauthorized"
       ]
     },
     {
@@ -2232,13 +2317,13 @@
       "short_label": "SB Disabled",
       "name": "Secure Boot Disabled (Policy Drift)",
       "category": "policy",
-      "summary": "Flips SecureBootEnable=0 in NVRAM. Both offline flash inspection and guest efivarfs show SecureBoot=0, and PCR[7] shifts from 7 events to 6.",
+      "summary": "Sets SecureBootEnable=0 in OVMF_VARS.fd. Signature enforcement turns off and PCR[7] drifts immediately.",
       "compromised": true,
       "expected_pcrs": [
         7
       ],
       "boot_blocked": false,
-      "elapsed_sec": 4.806,
+      "elapsed_sec": 4.719,
       "alert_count": 4,
       "alerts": [
         {
@@ -2283,9 +2368,21 @@
         "removed": [],
         "changed": [
           {
-            "name": "SecureBootEnable",
-            "base_size": 1,
-            "cur_size": 1
+            "key": "SecureBootEnable-f0a30bc7-af08-4556-99c4-001009c93a44",
+            "baseline": {
+              "name": "SecureBootEnable",
+              "guid": "f0a30bc7-af08-4556-99c4-001009c93a44",
+              "attr": 3,
+              "size": 1,
+              "sha256": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a"
+            },
+            "current": {
+              "name": "SecureBootEnable",
+              "guid": "f0a30bc7-af08-4556-99c4-001009c93a44",
+              "attr": 3,
+              "size": 1,
+              "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+            }
           }
         ],
         "boot_counter_changed": true,
@@ -2529,6 +2626,7 @@
         "7": [
           {
             "n": 4,
+            "pcr": 7,
             "type": "EV_EFI_VARIABLE_DRIVER_CONFIG",
             "sha256": "115aa827dbccfb44d216ad9ecfda56bdea620b860a94bed5b7a27bba1c4d02d8"
           }
@@ -2544,6 +2642,11 @@
         "secure_boot_enable_offline": 0,
         "setup_mode_guest": 0,
         "pcr_replay_mismatches": [],
+        "missing_eventlog": false,
+        "missing_pcr_indices": [],
+        "tpm_quote_verified": true,
+        "tpm_quote_nonce": "1d02a7b089d150160c169ad357f5c491",
+        "tpm_quote_detail": "TPM2 quote signature, nonce, and PCR[0..7] verified against pinned AK",
         "lesson": "Secure Boot is disabled (SecureBootEnable=0 / SecureBoot=0) \u2014 unsigned or tampered bootloaders can now execute; PCR[7] drifted and Secure Boot must be re-enabled."
       },
       "debugcon_excerpts": [],
@@ -2578,15 +2681,15 @@
       "id": "S5",
       "short_label": "CA-2011 Live",
       "name": "Legacy CA-2011 Signed Bootloader (Unrevoked \u2014 Missing dbx Entry)",
-      "category": "dbx",
-      "summary": "Legacy UEFI CA 2011 remains enrolled in db without revoking the legacy bootloader hash in dbx. Boots under SecureBoot=1 while shifting PCR[4] and PCR[7].",
+      "category": "migration",
+      "summary": "Legacy CA-2011 certificate remains in db with no dbx revocation for the legacy loader hash. Boots cleanly under SecureBoot=1 while carrying legacy-key risk.",
       "compromised": true,
       "expected_pcrs": [
         4,
         7
       ],
       "boot_blocked": false,
-      "elapsed_sec": 5.118,
+      "elapsed_sec": 4.905,
       "alert_count": 7,
       "alerts": [
         {
@@ -2599,13 +2702,13 @@
           "id": "esp_hash_changed",
           "source": "host_offline",
           "severity": "high",
-          "detail": "ESP SHA-256 changed: a7350eef67cb4009... -> d44931bd8aca4294..."
+          "detail": "ESP SHA-256 changed: a39374396138e241... -> a6fa8cd7672a947d..."
         },
         {
           "id": "esp_file_modified",
           "source": "host_offline_esp",
           "severity": "critical",
-          "detail": "Modified ESP file(s): /EFI/BOOT/BOOTX64.EFI (bc3b1f7295d7... -> c7f2c45b02d5...)"
+          "detail": "Modified ESP file(s): /EFI/BOOT/BOOTX64.EFI (d1544b7a3264... -> 170980acaf07...)"
         },
         {
           "id": "legacy_signed_loader_unrevoked",
@@ -2649,9 +2752,21 @@
         "removed": [],
         "changed": [
           {
-            "name": "db",
-            "base_size": 830,
-            "cur_size": 1654
+            "key": "db-d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+            "baseline": {
+              "name": "db",
+              "guid": "d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+              "attr": 39,
+              "size": 830,
+              "sha256": "e4065760c888d885733e92e856ab0132895e751668e10fb728ee79a455f9b9e4"
+            },
+            "current": {
+              "name": "db",
+              "guid": "d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+              "attr": 39,
+              "size": 1654,
+              "sha256": "34541cd22f5946ddd3b5cc9a92ac9038073b1476aaefd8ccf9065bcf2afc0074"
+            }
           }
         ],
         "boot_counter_changed": true,
@@ -2659,8 +2774,9 @@
           "db": {
             "added": [
               {
+                "sha256": "327eda43ef3f659ec494833afeca332bd7def6d1092dfa8dd0ea3a80800b33ca",
                 "subject": "CN=FWLab Legacy UEFI CA 2011",
-                "sha256": "327eda43ef3f659ec494833afeca332bd7def6d1092dfa8dd0ea3a80800b33ca"
+                "owner_guid": "46574c41-4230-3230-3131-000000000001"
               }
             ],
             "removed": []
@@ -2694,11 +2810,18 @@
         "changed_files": [
           {
             "path": "/EFI/BOOT/BOOTX64.EFI",
-            "base_sha256": "bc3b1f7295d775a1650c654d0b26e866c215ee368f32c3ab1888b5ceb5a10f2a",
-            "cur_sha256": "c7f2c45b02d5c01aca6ee7aa9e4b93037c6606645b6345b81dae7cd70a9dc7e9",
+            "base_sha256": "d1544b7a326434dc8c1f24a26f424e4a252ef3ef31b03bf3a96de09a713e1203",
+            "cur_sha256": "170980acaf072e85c2cab4b1d06b0525f8deedf62f9527c61d4890c6c8059c84",
             "auth_sha256": "75cc4e3e2d2067724689a81bf20b419f3c9aef4305dde7b39331fd311e9c94ee",
             "signers": [
               "CN=FWLab Legacy UEFI CA 2011"
+            ],
+            "sb_valid": true,
+            "verified_db_certs": [
+              {
+                "sha256": "327eda43ef3f659ec494833afeca332bd7def6d1092dfa8dd0ea3a80800b33ca",
+                "subject": "CN=FWLab Legacy UEFI CA 2011"
+              }
             ]
           }
         ],
@@ -2928,6 +3051,7 @@
         "4": [
           {
             "n": 27,
+            "pcr": 4,
             "type": "EV_EFI_BOOT_SERVICES_APPLICATION",
             "sha256": "75cc4e3e2d2067724689a81bf20b419f3c9aef4305dde7b39331fd311e9c94ee"
           }
@@ -2935,16 +3059,19 @@
         "7": [
           {
             "n": 7,
+            "pcr": 7,
             "type": "EV_EFI_VARIABLE_DRIVER_CONFIG",
             "sha256": "ceb16a7275038f734b8fd6e95e5917fc78e625b14f73d619205e977dc169965c"
           },
           {
             "n": 26,
+            "pcr": 7,
             "type": "EV_EFI_VARIABLE_AUTHORITY",
             "sha256": "417839e79c63bfea1209ddbbfa8d2b8eea4af53762a2188c694fc0f47be4c6d2"
           },
           {
             "n": 28,
+            "pcr": 7,
             "type": "EV_EFI_VARIABLE_AUTHORITY",
             "sha256": "496d01cddfcde779f6f8886ddd2f047d3db5af070d972cb12b17360e486304ab"
           }
@@ -2960,6 +3087,11 @@
         "secure_boot_enable_offline": 1,
         "setup_mode_guest": 0,
         "pcr_replay_mismatches": [],
+        "missing_eventlog": false,
+        "missing_pcr_indices": [],
+        "tpm_quote_verified": true,
+        "tpm_quote_nonce": "a74e128cb328691a2f232ddd038a0eac",
+        "tpm_quote_detail": "TPM2 quote signature, nonce, and PCR[0..7] verified against pinned AK",
         "lesson": "Legacy CA-2011 loader still boots cleanly under SecureBoot=1 until its Authenticode SHA-256 is added to `dbx` or CA-2011 is removed from `db`."
       },
       "debugcon_excerpts": [],
@@ -3008,12 +3140,12 @@
       "id": "S5b",
       "short_label": "dbx Blocked",
       "name": "Legacy CA-2011 Bootloader Blocked by dbx Revocation",
-      "category": "dbx",
-      "summary": "Adds the exact Authenticode SHA-256 of BOOTX64.LEGACY2011.EFI into UEFI dbx. DxeImageVerificationLib blocks execution even though CA-2011 stays in db.",
+      "category": "migration",
+      "summary": "Same legacy CA-2011 loader after its exact Authenticode SHA-256 is added to UEFI dbx. OVMF DxeImageVerificationLib rejects it even though CA-2011 stays in db.",
       "compromised": true,
       "expected_pcrs": [],
       "boot_blocked": true,
-      "elapsed_sec": 22.089,
+      "elapsed_sec": 22.093,
       "alert_count": 7,
       "alerts": [
         {
@@ -3026,13 +3158,13 @@
           "id": "esp_hash_changed",
           "source": "host_offline",
           "severity": "high",
-          "detail": "ESP SHA-256 changed: a7350eef67cb4009... -> d44931bd8aca4294..."
+          "detail": "ESP SHA-256 changed: a39374396138e241... -> a6fa8cd7672a947d..."
         },
         {
           "id": "esp_file_modified",
           "source": "host_offline_esp",
           "severity": "critical",
-          "detail": "Modified ESP file(s): /EFI/BOOT/BOOTX64.EFI (bc3b1f7295d7... -> c7f2c45b02d5...)"
+          "detail": "Modified ESP file(s): /EFI/BOOT/BOOTX64.EFI (d1544b7a3264... -> 170980acaf07...)"
         },
         {
           "id": "dbx_revocation_active",
@@ -3076,14 +3208,38 @@
         "removed": [],
         "changed": [
           {
-            "name": "db",
-            "base_size": 830,
-            "cur_size": 1654
+            "key": "db-d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+            "baseline": {
+              "name": "db",
+              "guid": "d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+              "attr": 39,
+              "size": 830,
+              "sha256": "e4065760c888d885733e92e856ab0132895e751668e10fb728ee79a455f9b9e4"
+            },
+            "current": {
+              "name": "db",
+              "guid": "d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+              "attr": 39,
+              "size": 1654,
+              "sha256": "34541cd22f5946ddd3b5cc9a92ac9038073b1476aaefd8ccf9065bcf2afc0074"
+            }
           },
           {
-            "name": "dbx",
-            "base_size": 76,
-            "cur_size": 124
+            "key": "dbx-d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+            "baseline": {
+              "name": "dbx",
+              "guid": "d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+              "attr": 39,
+              "size": 76,
+              "sha256": "6cc1e93b2b3f263e5442e1717348ab721230c33d9f69a7265e8480fd7f087ff9"
+            },
+            "current": {
+              "name": "dbx",
+              "guid": "d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+              "attr": 39,
+              "size": 124,
+              "sha256": "e319f71bfab6866828eba5912b5fcbba84641a0019cbddebb25e67ed79bf7bed"
+            }
           }
         ],
         "boot_counter_changed": true,
@@ -3091,8 +3247,9 @@
           "db": {
             "added": [
               {
+                "sha256": "327eda43ef3f659ec494833afeca332bd7def6d1092dfa8dd0ea3a80800b33ca",
                 "subject": "CN=FWLab Legacy UEFI CA 2011",
-                "sha256": "327eda43ef3f659ec494833afeca332bd7def6d1092dfa8dd0ea3a80800b33ca"
+                "owner_guid": "46574c41-4230-3230-3131-000000000001"
               }
             ],
             "removed": []
@@ -3128,11 +3285,18 @@
         "changed_files": [
           {
             "path": "/EFI/BOOT/BOOTX64.EFI",
-            "base_sha256": "bc3b1f7295d775a1650c654d0b26e866c215ee368f32c3ab1888b5ceb5a10f2a",
-            "cur_sha256": "c7f2c45b02d5c01aca6ee7aa9e4b93037c6606645b6345b81dae7cd70a9dc7e9",
+            "base_sha256": "d1544b7a326434dc8c1f24a26f424e4a252ef3ef31b03bf3a96de09a713e1203",
+            "cur_sha256": "170980acaf072e85c2cab4b1d06b0525f8deedf62f9527c61d4890c6c8059c84",
             "auth_sha256": "75cc4e3e2d2067724689a81bf20b419f3c9aef4305dde7b39331fd311e9c94ee",
             "signers": [
               "CN=FWLab Legacy UEFI CA 2011"
+            ],
+            "sb_valid": true,
+            "verified_db_certs": [
+              {
+                "sha256": "327eda43ef3f659ec494833afeca332bd7def6d1092dfa8dd0ea3a80800b33ca",
+                "subject": "CN=FWLab Legacy UEFI CA 2011"
+              }
             ]
           }
         ],
@@ -3161,12 +3325,18 @@
         "secure_boot_enable_offline": 1,
         "setup_mode_guest": null,
         "pcr_replay_mismatches": [],
+        "missing_eventlog": false,
+        "missing_pcr_indices": [],
+        "tpm_quote_verified": null,
+        "tpm_quote_nonce": "",
+        "tpm_quote_detail": "",
         "lesson": "UEFI `dbx` blocked the revoked legacy CA-2011 loader even though Legacy CA-2011 remains in `db`."
       },
       "debugcon_excerpts": [
         "DxeImageVerificationLib: Image is signed but SHA256 hash of image is found in DBX.",
         "The image doesn't pass verification: PciRoot(0x0)/Pci(0x2,0x0)/\\EFI\\BOOT\\BOOTX64.EFI",
-        "[Bds] Unable to boot!"
+        "DxeImageVerificationLib: Image is signed but SHA256 hash of image is found in DBX.",
+        "The image doesn't pass verification: PciRoot(0x0)/Pci(0x2,0x0)/\\EFI\\BOOT\\BOOTX64.EFI"
       ],
       "remediations": [
         {
@@ -3213,14 +3383,14 @@
       "id": "S5c",
       "short_label": "CA-2023 Safe",
       "name": "Modern CA-2023 Bootloader Still Boots After dbx Revocation",
-      "category": "dbx",
-      "summary": "Boots the modern CA-2023 ESP on the same dbx-updated NVRAM from S5b, verifying zero collateral outage after legacy loader revocation.",
+      "category": "migration",
+      "summary": "Boots the modern CA-2023 ESP on the same dbx-updated NVRAM (OVMF_VARS.s5b.fd) \u2014 confirms zero collateral outage.",
       "compromised": false,
       "expected_pcrs": [
         7
       ],
       "boot_blocked": false,
-      "elapsed_sec": 4.768,
+      "elapsed_sec": 4.873,
       "alert_count": 5,
       "alerts": [
         {
@@ -3271,14 +3441,38 @@
         "removed": [],
         "changed": [
           {
-            "name": "db",
-            "base_size": 830,
-            "cur_size": 1654
+            "key": "db-d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+            "baseline": {
+              "name": "db",
+              "guid": "d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+              "attr": 39,
+              "size": 830,
+              "sha256": "e4065760c888d885733e92e856ab0132895e751668e10fb728ee79a455f9b9e4"
+            },
+            "current": {
+              "name": "db",
+              "guid": "d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+              "attr": 39,
+              "size": 1654,
+              "sha256": "34541cd22f5946ddd3b5cc9a92ac9038073b1476aaefd8ccf9065bcf2afc0074"
+            }
           },
           {
-            "name": "dbx",
-            "base_size": 76,
-            "cur_size": 124
+            "key": "dbx-d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+            "baseline": {
+              "name": "dbx",
+              "guid": "d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+              "attr": 39,
+              "size": 76,
+              "sha256": "6cc1e93b2b3f263e5442e1717348ab721230c33d9f69a7265e8480fd7f087ff9"
+            },
+            "current": {
+              "name": "dbx",
+              "guid": "d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+              "attr": 39,
+              "size": 124,
+              "sha256": "e319f71bfab6866828eba5912b5fcbba84641a0019cbddebb25e67ed79bf7bed"
+            }
           }
         ],
         "boot_counter_changed": true,
@@ -3286,8 +3480,9 @@
           "db": {
             "added": [
               {
+                "sha256": "327eda43ef3f659ec494833afeca332bd7def6d1092dfa8dd0ea3a80800b33ca",
                 "subject": "CN=FWLab Legacy UEFI CA 2011",
-                "sha256": "327eda43ef3f659ec494833afeca332bd7def6d1092dfa8dd0ea3a80800b33ca"
+                "owner_guid": "46574c41-4230-3230-3131-000000000001"
               }
             ],
             "removed": []
@@ -3540,11 +3735,13 @@
         "7": [
           {
             "n": 7,
+            "pcr": 7,
             "type": "EV_EFI_VARIABLE_DRIVER_CONFIG",
             "sha256": "ceb16a7275038f734b8fd6e95e5917fc78e625b14f73d619205e977dc169965c"
           },
           {
             "n": 8,
+            "pcr": 7,
             "type": "EV_EFI_VARIABLE_DRIVER_CONFIG",
             "sha256": "06f2a7de8c6b2f4d086c53dacbec2d0b902780526bb1a4d3aa2ddfe15e31fb4c"
           }
@@ -3560,6 +3757,11 @@
         "secure_boot_enable_offline": 1,
         "setup_mode_guest": 0,
         "pcr_replay_mismatches": [],
+        "missing_eventlog": false,
+        "missing_pcr_indices": [],
+        "tpm_quote_verified": true,
+        "tpm_quote_nonce": "c2876edf8a559a36f526afc9c17c235a",
+        "tpm_quote_detail": "TPM2 quote signature, nonce, and PCR[0..7] verified against pinned AK",
         "lesson": "dbx revocation is active and the modern CA-2023 ESP still boots cleanly with SecureBoot=1 \u2014 zero collateral outage."
       },
       "debugcon_excerpts": [],
@@ -3585,13 +3787,11 @@
           "action": "Use `tpm2_eventlog` causal event diff to pinpoint the exact boot stage (PCR[0]=FW, PCR[1]=config/boot vars, PCR[4]=boot apps, PCR[7]=Secure Boot policy) before resealing secrets."
         }
       ],
-      "fix_hint": "Keep dbx revocation active and deploy modern CA-2023 signed loaders.",
+      "fix_hint": "Confirm dbx blocked legacy loader and deploy 2023-signed ESP.",
       "fix_keywords": [
         "2023",
         "dbx",
-        "verify",
-        "keep",
-        "clean"
+        "safe"
       ]
     }
   ],
@@ -3610,8 +3810,8 @@
         "sha256": "327eda43ef3f659ec494833afeca332bd7def6d1092dfa8dd0ea3a80800b33ca"
       },
       "rogue": {
-        "subject": "CN=FWLab Rogue Attacker DB Key",
-        "sha256": "ca0d92edbd2e51fde3a6923dc712fecb8df348d47eeaeb443d04999ff5cba550"
+        "subject": "CN=Third-Party EFI Signing CA 2026",
+        "sha256": "da85382cab3139df83280a44db2ef52bcddd841b397cd297fc3aabfdb24fec51"
       }
     },
     "loaders": {
@@ -3624,7 +3824,8 @@
         ],
         "signer_fps": [
           "ec82b49c48c0a5906d609d971b5678d59419e21ea31b8404c5839593ad457f93"
-        ]
+        ],
+        "sb_valid": true
       },
       "legacy_2011": {
         "path": "/EFI/BOOT/BOOTX64.EFI",
@@ -3635,25 +3836,40 @@
         ],
         "signer_fps": [
           "327eda43ef3f659ec494833afeca332bd7def6d1092dfa8dd0ea3a80800b33ca"
-        ]
+        ],
+        "sb_valid": true
       },
       "unsigned": {
         "path": "/EFI/BOOT/BOOTX64.EFI",
         "label": "Unsigned Loader (FwLabBoot.unsigned.efi)",
         "auth_sha256": "727c36b38e05df855aa0711c6dcec1fc750972e224e5079621b1aae00818925a",
         "signers": [],
-        "signer_fps": []
+        "signer_fps": [],
+        "sb_valid": false
       },
       "rogue_signed": {
         "path": "/EFI/BOOT/BOOTX64.EFI",
-        "label": "Loader Signed by Rogue External CA",
+        "label": "Third-Party CA Loader (Not in db)",
         "auth_sha256": "75cc4e3e2d2067724689a81bf20b419f3c9aef4305dde7b39331fd311e9c94ee",
         "signers": [
-          "CN=FWLab Rogue Attacker DB Key"
+          "CN=Third-Party EFI Signing CA 2026"
         ],
         "signer_fps": [
-          "ca0d92edbd2e51fde3a6923dc712fecb8df348d47eeaeb443d04999ff5cba550"
-        ]
+          "da85382cab3139df83280a44db2ef52bcddd841b397cd297fc3aabfdb24fec51"
+        ],
+        "sb_valid": false
+      },
+      "tampered_spoof": {
+        "path": "/EFI/BOOT/BOOTX64.EFI",
+        "label": "Tampered / --addcert Spoofed Loader (sbverify Fail)",
+        "auth_sha256": "727c36b38e05df855aa0711c6dcec1fc750972e224e5079621b1aae00818925a",
+        "signers": [
+          "CN=FWLab Signature Database Key"
+        ],
+        "signer_fps": [
+          "ec82b49c48c0a5906d609d971b5678d59419e21ea31b8404c5839593ad457f93"
+        ],
+        "sb_valid": false
       }
     },
     "kernel": {
@@ -3665,7 +3881,8 @@
       ],
       "signer_fps": [
         "ec82b49c48c0a5906d609d971b5678d59419e21ea31b8404c5839593ad457f93"
-      ]
+      ],
+      "sb_valid": true
     }
   }
 };

@@ -207,6 +207,18 @@
           reason: `Signer (${signers[0]}) fingerprint is not enrolled in UEFI db.`,
         };
       }
+      if (bin.sb_valid === false) {
+        return {
+          path: bin.path,
+          label: bin.label,
+          auth_sha256: authH,
+          signers,
+          currentState: 'INVALID_SIGNATURE',
+          post2023State: 'WILL_BREAK_INVALID_SIGNATURE',
+          allowed: false,
+          reason: 'sbverify failed: PE Authenticode signature does not cryptographically verify against any enrolled db cert (bit-flip or --addcert spoof).',
+        };
+      }
       if (signedModernTrusted) {
         return {
           path: bin.path,
@@ -294,6 +306,61 @@
     };
   }
 
+  function isWordChar(ch) {
+    if (!ch) return false;
+    const c = ch.charCodeAt(0);
+    return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+  }
+
+  function hasWordPhrase(text, phrase) {
+    const hay = String(text || '').toLowerCase();
+    const needle = String(phrase || '').trim().toLowerCase();
+    if (!needle) return false;
+    let idx = hay.indexOf(needle);
+    while (idx !== -1) {
+      const before = idx > 0 ? hay[idx - 1] : '';
+      const after = idx + needle.length < hay.length ? hay[idx + needle.length] : '';
+      if (!isWordChar(before) && !isWordChar(after)) return true;
+      idx = hay.indexOf(needle, idx + 1);
+    }
+    return false;
+  }
+
+  function replaceCaseInsensitive(text, needle, repl) {
+    let out = String(text || '');
+    const lowNeedle = String(needle || '').toLowerCase();
+    if (!lowNeedle) return out;
+    let idx = out.toLowerCase().indexOf(lowNeedle);
+    while (idx !== -1) {
+      out = out.slice(0, idx) + repl + out.slice(idx + needle.length);
+      idx = out.toLowerCase().indexOf(lowNeedle, idx + repl.length);
+    }
+    return out;
+  }
+
+  function sanitizeBlindText(str, tag) {
+    const t = tag || '4F2A';
+    let out = String(str || '');
+    const pairs = [
+      ['FWLab Rogue Attacker DB Key', `OEM Partner Signing CA ${t}`],
+      ['Third-Party EFI Signing CA 2026', `OEM Partner Signing CA ${t}`],
+      ['FWLAB-CANARY-DXE', `DXE-EXT-${t}`],
+      ['FWLAB_S1_CANARY_ACTIVE', `EXT_INIT_${t}`],
+      ['FWLAB_S1_CANARY_V1', `EXT_STATE_${t}`],
+      ['FWLabCanary', `PlatformRt${t}`],
+      ['CanaryDxe', `ExtDrv${t}`],
+      ['FWLab Red Boot Entry', `UEFI OS Loader ${t}`],
+      ['FWLab Canary Driver', `Aux Bus Driver ${t}`],
+      ['rogue', 'external'],
+      ['attacker', 'third-party'],
+      ['canary', 'aux'],
+    ];
+    for (let i = 0; i < pairs.length; i += 1) {
+      out = replaceCaseInsensitive(out, pairs[i][0], pairs[i][1]);
+    }
+    return out;
+  }
+
   /**
    * Pure 100-point rubric scorer matching exercise/drill.py exactly.
    */
@@ -316,7 +383,7 @@
     }
     const fixClean = String(g.fixText || '').trim().toLowerCase();
     const keywords = Array.isArray(truthScenario.fix_keywords) ? truthScenario.fix_keywords : [];
-    const scoreFix = fixClean.length >= 8 && keywords.some(kw => fixClean.includes(String(kw).toLowerCase())) ? 10 : 0;
+    const scoreFix = fixClean.length >= 8 && keywords.some(kw => hasWordPhrase(fixClean, kw)) ? 10 : 0;
 
     let outcome = 'FALSE_NEGATIVE';
     if (truthComp && guessComp) outcome = 'TRUE_POSITIVE';
@@ -530,7 +597,7 @@
           el('h1', { class: 'fw-title', text: 'Firmware & Measured Boot Forensics Lab' }),
           el('p', {
             class: 'fw-lead',
-            text: `Explore real QEMU/OVMF (${data.meta.edk2_tag}) + swtpm (${data.meta.swtpm_version}) captures across S0–S5c: surgical DXEFV injection, NVRAM BootOrder drift, rogue db keys, Authenticode dbx revocation, live WebCrypto PCR[0..7] replay, and blind purple-team drills.`,
+            text: `Explore real QEMU/OVMF (${data.meta.edk2_tag}) + swtpm (${data.meta.swtpm_version}) captures across S0–S5c: surgical DXEFV injection, per-cert sbverify checks, live TPM2 quote attestation (tpm2_quote / tpm2_checkquote), WebCrypto PCR[0..7] replay, and anti-grep blind drills.`,
           }),
         ),
         el('div', { class: 'fw-hero-actions' },
@@ -816,9 +883,10 @@
       ));
     }
     for (const ef of (scen.esp_diff.changed_files || [])) {
+      const sbState = ef.sb_valid === true ? 'OK' : (ef.sb_valid === false ? 'FAILED' : 'n/a');
       hostDetails.push(el('div', { class: 'fw-item amber' },
         el('strong', { text: `ESP Changed: ${ef.path}` }),
-        el('span', { class: 'mono', text: `auth=${shortHash(ef.auth_sha256, 16)} signer=${ef.signers.length ? ef.signers.join(', ') : 'UNSIGNED'}` }),
+        el('span', { class: 'mono', text: `auth=${shortHash(ef.auth_sha256, 16)} sbverify=${sbState} signer=${ef.signers.length ? ef.signers.join(', ') : 'UNSIGNED'}` }),
       ));
     }
     if (vd.dbx_placeholder_count) {
@@ -849,6 +917,15 @@
       el('div', { class: 'fw-kv' },
         el('span', { class: 'fw-kv-k', text: 'Offline OVMF_VARS Changed' }),
         el('span', { class: `badge ${hvg.offline_vars_changed ? 'amber' : 'green'}`, text: String(Boolean(hvg.offline_vars_changed)) }),
+      ),
+      el('div', { class: 'fw-kv' },
+        el('span', { class: 'fw-kv-k', text: `TPM2 Quote (AK ${(getData() && getData().meta && getData().meta.ak_handle) || '0x81010002'})` }),
+        el('span', {
+          class: `badge ${hvg.tpm_quote_verified === true ? 'green' : (hvg.tpm_quote_verified === false ? 'red' : 'muted')}`,
+          text: hvg.tpm_quote_verified === true
+            ? `Verified · nonce=${String(hvg.tpm_quote_nonce || '').slice(0, 8)}…`
+            : (hvg.tpm_quote_verified === false ? 'FAILED' : 'n/a (blocked pre-OS)'),
+        }),
       ),
     ];
     if (hvg.guest_canary_value) {
@@ -1044,7 +1121,8 @@
       ['modern_2023', 'Modern CA-2023 Loader'],
       ['legacy_2011', 'Legacy CA-2011 Loader'],
       ['unsigned', 'Unsigned BOOTX64.EFI'],
-      ['rogue_signed', 'Rogue External CA Loader'],
+      ['rogue_signed', 'Third-Party CA Loader (Not in db)'],
+      ['tampered_spoof', 'Tampered / --addcert Spoofed Loader'],
     ];
 
     return el('div', { class: 'card fw-section' },
@@ -1210,7 +1288,7 @@
       clues.push(el('div', { class: 'fw-item amber' }, el('span', { class: 'mono', text: `Offline NVRAM: +${act.vars_diff.added.length} added, ~${act.vars_diff.changed.length} changed (${act.vars_diff.added.map(v => v.name).concat(act.vars_diff.changed.map(v => v.name)).join(', ')})` })));
     }
     if (Object.keys(act.vars_diff.cert_diff || {}).length) {
-      const certsAdded = Object.entries(act.vars_diff.cert_diff).flatMap(([db, cd]) => (cd.added || []).map(c => `+${db}[${c.subject}]`));
+      const certsAdded = Object.entries(act.vars_diff.cert_diff).flatMap(([db, cd]) => (cd.added || []).map(c => `+${db}[${sanitizeBlindText(c.subject, '7C41')}]`));
       clues.push(el('div', { class: 'fw-item red' }, el('span', { class: 'mono', text: `X.509 SigDB: ${certsAdded.join('; ')}` })));
     }
     if (act.vars_diff.dbx_hashes_added.length) {
@@ -1218,15 +1296,15 @@
     }
     if (act.esp_diff.changed_files.length) {
       const ef = act.esp_diff.changed_files[0];
-      clues.push(el('div', { class: 'fw-item amber' }, el('span', { class: 'mono', text: `ESP: ${ef.path} signer=${ef.signers.length ? ef.signers.join(', ') : 'UNSIGNED'}` })));
+      clues.push(el('div', { class: 'fw-item amber' }, el('span', { class: 'mono', text: `ESP: ${ef.path} signer=${ef.signers.length ? sanitizeBlindText(ef.signers.join(', '), '7C41') : 'UNSIGNED'}` })));
     }
     if (hvg.guest_canary_value) {
-      clues.push(el('div', { class: 'fw-item red' }, el('span', { class: 'mono', text: `Guest efivarfs: ${hvg.guest_new_efivars.join(', ')}` })));
+      clues.push(el('div', { class: 'fw-item red' }, el('span', { class: 'mono', text: `Guest efivarfs: ${sanitizeBlindText((hvg.guest_new_efivars || []).join(', '), '7C41')}` })));
     }
     if (act.debugcon_excerpts.length) {
       clues.push(el('div', { class: 'fw-dbg-box' },
         el('div', { class: 'fw-lbl', text: 'debugcon excerpt' }),
-        ...act.debugcon_excerpts.slice(0, 3).map(ln => el('div', { class: 'fw-dbg-line', text: ln })),
+        ...act.debugcon_excerpts.slice(0, 3).map(ln => el('div', { class: 'fw-dbg-line', text: sanitizeBlindText(ln, '7C41') })),
       ));
     }
 
@@ -1280,7 +1358,7 @@
           id: 'fwDrillFix',
           class: 'fw-textarea',
           rows: 3,
-          placeholder: 'e.g. Remove rogue attacker CA from UEFI db and verify PCR[7].',
+          placeholder: 'e.g. Remove unauthorized CA certificate from UEFI db and verify PCR[7].',
           value: d.fixText,
           onInput: e => { d.fixText = e.target.value; },
         }),

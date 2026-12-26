@@ -3818,9 +3818,26 @@ const sha256 = (bytes) => new Uint8Array(crypto.createHash('sha256').update(byte
   assert.equal(mRogue.bootOutcome, 'BLOCKED_BY_SECURE_BOOT');
   assert.equal(mRogue.binaries[0].currentState, 'UNTRUSTED_SIGNER');
 
-  // 4) Blind drill 100-pt rubric scorer
+  const mSpoof = fw.evaluateMigrationPolicy({ secureBootEnabled: true, has2023Ca: true, has2011Ca: false, dbxRevokesLegacy: false, espLoader: 'tampered_spoof' }, data);
+  assert.equal(mSpoof.bootOutcome, 'BLOCKED_BY_SECURE_BOOT');
+  assert.equal(mSpoof.binaries[0].currentState, 'INVALID_SIGNATURE');
+  assert.equal(mSpoof.readyFor2023Only, false);
+
+  // 3b) All booted scenarios carry verified TPM2 quotes & neutral S4 CN
+  for (const sid of ['S0', 'S1', 'S2', 'S3b', 'S4', 'S4b', 'S5', 'S5c']) {
+    const scen = data.scenarios.find(s => s.id === sid);
+    assert.equal(scen.host_vs_guest.tpm_quote_verified, true, `${sid} missing verified TPM2 quote`);
+    assert.ok(scen.host_vs_guest.tpm_quote_nonce && scen.host_vs_guest.tpm_quote_nonce.length === 32, `${sid} missing quote nonce`);
+  }
   const s4 = data.scenarios.find(s => s.id === 'S4');
-  assert.equal(fw.scoreBlindVerdict(s4, { compromised: true, scenarioId: 'S4', pcrs: [7], fixText: 'Remove rogue attacker CA from db.' }).score, 100);
+  assert.equal(s4.vars_diff.cert_diff.db.added[0].subject, 'CN=Third-Party EFI Signing CA 2026');
+  assert.equal(fs.readFileSync('assets/fwlab-data.js', 'utf8').includes('Rogue Attacker'), false);
+
+  // 4) Blind drill 100-pt rubric scorer (strict word-boundary matching)
+  assert.equal(fw.scoreBlindVerdict(s4, { compromised: true, scenarioId: 'S4', pcrs: [7], fixText: 'Remove unauthorized CA from db.' }).score, 100);
+  const falseCa = fw.scoreBlindVerdict(s4, { compromised: true, scenarioId: 'S4', pcrs: [7], fixText: 'scan because everything looks fine' });
+  assert.equal(falseCa.score, 90);
+  assert.equal(falseCa.breakdown.remediation, '0/10');
   const junk = fw.scoreBlindVerdict(s4, { compromised: true, scenarioId: 'S4', pcrs: [7], fixText: 'x' });
   assert.equal(junk.score, 90);
   assert.equal(junk.breakdown.remediation, '0/10');
