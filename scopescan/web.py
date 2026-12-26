@@ -805,6 +805,12 @@ class ScopeScanWSGIApp:
                     "modules": list(ALL_MODULES),
                     "rate_limit_per_min": self.config.rate_limit_per_min,
                     "cache_ttl_sec": self.config.cache_ttl_sec,
+                    "uptime_sec": max(0, int(time.monotonic() - self._started_monotonic)),
+                    "capabilities": {
+                        "ipv4_egress": "operational",
+                        "ipv6_egress": "planned",
+                        "sarif_version": "2.1.0",
+                    },
                     "stats": self.storage.get_stats(),
                 },
                 head_only=head_only,

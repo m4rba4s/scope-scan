@@ -125,6 +125,10 @@ class FrontendIntegrityTests(unittest.TestCase):
             "/labs/ebpf/",
             "/labs/fwlab/",
             "/labs/uarch/",
+            "archFlowSvg",
+            "prGatePreview",
+            "statusStrip",
+            "obsP50P95",
             "suiteScopeScan",
             "suiteEbpf",
             "suiteFwlab",
@@ -1565,7 +1569,14 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
 
         status, _, raw_health = _wsgi_call(self.app, "GET", "/api/health")
         self.assertEqual(status, 200)
-        self.assertGreaterEqual(json.loads(raw_health)["stats"]["cve_count"], 14)
+        health_doc = json.loads(raw_health)
+        self.assertGreaterEqual(health_doc["stats"]["cve_count"], 14)
+        self.assertIn("scan_p50_ms", health_doc["stats"])
+        self.assertIn("scan_p95_ms", health_doc["stats"])
+        self.assertIn("cve_last_sync_at", health_doc["stats"])
+        self.assertIn("uptime_sec", health_doc)
+        self.assertEqual(health_doc["capabilities"]["ipv4_egress"], "operational")
+        self.assertEqual(health_doc["capabilities"]["ipv6_egress"], "planned")
 
         # CVE Dossier endpoint (valid, invalid format -> 400, nonexistent -> 404)
         st_dos, _, raw_dos = _wsgi_call(
@@ -3297,7 +3308,9 @@ console.log('EBPF_V32_RUNTIME_OK blocks=' + cfg.blocks.length + ' edges=' + cfg.
         assert contact_m is not None
         contact_block = contact_m.group(1)
         self.assertIn("about-strip", contact_block)
-        self.assertIn("Open to Senior Security", contact_block)
+        self.assertIn("Independent Security Researcher", contact_block)
+        self.assertIn("Independent Research &amp; Advisory", contact_block)
+        self.assertNotIn("Open to Senior Security", contact_block)
         self.assertIn("funcybot@gmail.com", contact_block)
         self.assertIn("/research/", contact_block)
         self.assertIn("/writeups/tls-serverhello/", contact_block)

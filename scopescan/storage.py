@@ -354,7 +354,7 @@ class Storage:
             for r in rows
         ]
 
-    def get_stats(self) -> dict[str, int]:
+    def get_stats(self) -> dict[str, Any]:
         conn = self._get_conn()
         total = int(conn.execute("SELECT COUNT(*) FROM scans").fetchone()[0])
         unique_domains = int(conn.execute("SELECT COUNT(DISTINCT target) FROM scans").fetchone()[0])
@@ -368,6 +368,33 @@ class Storage:
         )
         epss_count = int(conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE epss_score > 0").fetchone()[0])
         cvss_count = int(conn.execute("SELECT COUNT(*) FROM cve_catalog WHERE cvss > 0").fetchone()[0])
+        durs: list[int] = []
+        for row in conn.execute(
+            "SELECT payload_json FROM scans ORDER BY created_ts DESC LIMIT 200"
+        ).fetchall():
+            try:
+                doc = json.loads(str(row["payload_json"]))
+            except (TypeError, ValueError):
+                continue
+            val = doc.get("duration_ms") if isinstance(doc, dict) else None
+            if isinstance(val, (int, float)) and val > 0:
+                durs.append(int(val))
+        durs.sort()
+        if durs:
+            scan_p50_ms = durs[len(durs) // 2]
+            scan_p95_ms = durs[min(len(durs) - 1, int(len(durs) * 0.95))]
+        else:
+            scan_p50_ms = 0
+            scan_p95_ms = 0
+        sync_row = conn.execute(
+            "SELECT MAX(synced_at) AS ts FROM cve_sync_meta WHERE feed_name != 'curated-baseline' AND synced_at != ''"
+        ).fetchone()
+        cve_last_sync_at = str(sync_row["ts"] or "") if sync_row else ""
+        if not cve_last_sync_at:
+            fallback_row = conn.execute(
+                "SELECT MAX(synced_at) AS ts FROM cve_sync_meta WHERE synced_at != ''"
+            ).fetchone()
+            cve_last_sync_at = str(fallback_row["ts"] or "") if fallback_row else ""
         return {
             "total_scans": total,
             "unique_domains": unique_domains,
@@ -377,6 +404,9 @@ class Storage:
             "curated_count": curated_count,
             "epss_enriched_count": epss_count,
             "cvss_enriched_count": cvss_count,
+            "scan_p50_ms": scan_p50_ms,
+            "scan_p95_ms": scan_p95_ms,
+            "cve_last_sync_at": cve_last_sync_at,
         }
 
     def upsert_cves(self, records: list[dict[str, Any]], *, preserve_curated_bounds: bool = True) -> int:

@@ -1006,12 +1006,208 @@
       border: 1px solid var(--border-soft);
       background: rgba(10, 15, 25, 0.88);
       display: flex;
+      flex-direction: column;
+      gap: 12px;
+      font-size: 0.77rem;
+      color: var(--muted);
+    }
+    .footer-main-row {
+      display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
       flex-wrap: wrap;
-      font-size: 0.77rem;
+      width: 100%;
+    }
+    .status-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 18px;
+      width: 100%;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-soft);
+      font-family: var(--mono);
+      font-size: 0.71rem;
+      color: #cbd5e1;
+    }
+    .st-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .st-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+    .st-dot.ok { background: #10b981; box-shadow: 0 0 6px rgba(16, 185, 129, 0.65); }
+    .st-dot.plan { background: #f59e0b; box-shadow: 0 0 6px rgba(245, 158, 11, 0.55); }
+    .st-dot.info { background: #38bdf8; }
+    .st-muted { color: var(--muted); }
+    .hero-offer {
+      background: linear-gradient(160deg, rgba(13, 21, 36, 0.96), rgba(9, 14, 24, 0.96));
+      border: 1px solid var(--border);
+      border-top: 2px solid #38bdf8;
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin: 4px 0 20px;
+      box-shadow: var(--shadow);
+    }
+    .hero-offer-kicker {
+      font-family: var(--mono);
+      font-size: 0.66rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #7dd3fc;
+      margin-bottom: 6px;
+    }
+    .hero-offer-title {
+      font-size: clamp(1.18rem, 2.2vw, 1.56rem);
+      font-weight: 750;
+      letter-spacing: -0.02em;
+      color: #f8fafc;
+      margin: 0 0 8px;
+      line-height: 1.2;
+    }
+    .hero-offer-desc {
+      font-size: 0.86rem;
+      color: #cbd5e1;
+      line-height: 1.5;
+      margin: 0 0 14px;
+      max-width: 78ch;
+    }
+    .hero-offer-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .pr-gate-wrap { margin-top: 22px; }
+    .pr-gate-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .pr-gate-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pr-gate-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      align-items: stretch;
+    }
+    @media (max-width: 900px) {
+      .pr-gate-grid { grid-template-columns: 1fr; }
+    }
+    .pr-panel {
+      background: #070b12;
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      min-width: 0;
+    }
+    .pr-panel.blocked { border-left: 3px solid #ef4444; }
+    .pr-panel.passed { border-left: 3px solid #10b981; }
+    .pr-panel-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pr-title { font-family: var(--mono); font-size: 0.8rem; font-weight: 700; color: #f8fafc; }
+    .pr-cmd {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: #93c5fd;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border-soft);
+      border-radius: 7px;
+      padding: 7px 10px;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+    .pr-check-list { display: flex; flex-direction: column; gap: 5px; font-family: var(--mono); font-size: 0.72rem; }
+    .pr-check-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--border-soft);
+    }
+    .pr-check-row.fail { color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
+    .pr-check-row.pass { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); }
+    .pr-gate-foot {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-soft);
+    }
+    .obs-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 8px;
+    }
+    @media (max-width: 720px) {
+      .obs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .obs-tile {
+      background: #070b12;
+      border: 1px solid var(--border-soft);
+      border-radius: 9px;
+      padding: 10px 12px;
+    }
+    .obs-k {
+      font-family: var(--mono);
+      font-size: 0.62rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
       color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .obs-v {
+      font-family: var(--mono);
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+    .obs-sub {
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+    .arch-svg-wrap {
+      overflow-x: auto;
+      background: #060a11;
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 10px;
+      margin-top: 8px;
+    }
+    .arch-svg {
+      display: block;
+      width: 100%;
+      min-width: 700px;
+      height: auto;
     }
     .footer-links {
       display: flex;
@@ -2093,7 +2289,7 @@
             <span class="badge amber u-hidden" id="hdrModeBadge" aria-hidden="true"></span>
             <span class="badge muted" id="hdrStatsBadge">Audit Engine</span>
           </h1>
-          <div class="sub">Web perimeter audit, raw TLS/H2/QUIC wire dissector, and config hardening.</div>
+          <div class="sub">Zero-dependency perimeter &amp; TLS/QUIC telemetry engine for CI/CD.</div>
         </div>
       </a>
 
@@ -2140,39 +2336,18 @@
 
     <!-- VIEW 1: PASSIVE PERIMETER AUDIT -->
     <section class="view-section active" id="viewAudit">
-      <section class="portal-map" aria-label="Portal overview">
-        <div class="pillar-card pillar-audit">
-          <div>
-            <div class="pillar-kicker">01 &bull; Tool</div>
-            <h2 class="pillar-title">Perimeter Audit</h2>
-            <p class="pillar-desc">Passive HTTP, TLS, DNS, and raw wire telemetry scanner with ready-to-apply hardening diffs. Open-source Python stdlib (MIT).</p>
-          </div>
-          <div class="pillar-links">
-            <a class="btn sm primary" href="#audit-scanner">Run Audit &darr;</a>
-            <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">m4rba4s/scope-scan ↗</a>
-          </div>
-        </div>
-        <div class="pillar-card pillar-labs">
-          <div>
-            <div class="pillar-kicker">02 &bull; Sandbox</div>
-            <h2 class="pillar-title">Interactive Labs</h2>
-            <p class="pillar-desc">41 browser-sandboxed challenges covering userland ASLR, Linux KASLR, eBPF/XDP, UEFI/TPM 2.0 firmware forensics, and Rust/WASM uArch &amp; JIT labs.</p>
-          </div>
-          <div class="pillar-links">
-            <a class="btn sm primary" href="#interactive-labs">Explore Labs &darr;</a>
-            <a class="btn sm" href="/labs/uarch/">uArch &amp; JIT ↗</a>
-          </div>
-        </div>
-        <div class="pillar-card pillar-research">
-          <div>
-            <div class="pillar-kicker">03 &bull; Notes</div>
-            <h2 class="pillar-title">Kernel &amp; Wire Research</h2>
-            <p class="pillar-desc">Differential fuzzing a BigInt eBPF verifier against Linux 7.3.9 and dissecting raw ML-KEM TLS handshakes.</p>
-          </div>
-          <div class="pillar-links">
-            <a class="btn sm primary" href="/research/">Research Log &rarr;</a>
-            <a class="btn sm" href="/writeups/tls-serverhello/">TLS Writeup &rarr;</a>
-          </div>
+      <section class="hero-offer" aria-label="ScopeScan overview">
+        <div class="hero-offer-kicker">Perimeter &amp; Wire Telemetry Engine &bull; Python Stdlib (MIT)</div>
+        <h2 class="hero-offer-title">Zero-dependency perimeter &amp; TLS/QUIC telemetry engine for CI/CD</h2>
+        <p class="hero-offer-desc">
+          Raw TLS ServerHello/ML-KEM, HTTP/2 &amp; QUIC dissectors, CISA KEV + EPSS intelligence, and SARIF 2.1.0 pull-request gates &mdash; paired with browser-sandboxed security labs and kernel research.
+        </p>
+        <div class="hero-offer-actions">
+          <a class="btn sm primary" href="#audit-scanner">Run Live Audit &darr;</a>
+          <a class="btn sm" href="#cicd-gate-preview">CI/CD PR Gate &darr;</a>
+          <button type="button" class="btn sm" data-action="open-arch-modal">Architecture &amp; Metrics</button>
+          <a class="btn sm" href="#interactive-labs">Interactive Labs (41) &darr;</a>
+          <a class="btn sm" href="/research/">Research Log &rarr;</a>
         </div>
       </section>
 
@@ -2227,8 +2402,34 @@
         </div>
       </div>
 
+      <section class="pr-gate-wrap" id="cicd-gate-preview" aria-label="CI/CD SARIF 2.1.0 pull-request gate preview">
+        <div class="home-kicker">02 &bull; CI/CD &amp; SARIF 2.1.0 PR Gate</div>
+        <div class="card" id="prGatePreview">
+          <div class="pr-gate-head">
+            <div>
+              <div class="section-title">
+                <span>GitHub Actions Pull-Request Gate (SARIF 2.1.0)</span>
+                <span class="badge muted">Illustrative CI Preview</span>
+              </div>
+              <div class="sx-02">
+                Preview how ScopeScan gates deployments on TLS/header regressions and exports SARIF 2.1.0 directly into GitHub Code Scanning.
+              </div>
+            </div>
+            <div class="pr-gate-tabs">
+              <button type="button" class="btn sm primary" id="prTabBlocked" data-action="set-pr-scenario" data-arg="blocked">PR #142: TLS Regression (Blocked)</button>
+              <button type="button" class="btn sm" id="prTabPassed" data-action="set-pr-scenario" data-arg="passed">PR #143: Hardened Baseline (Passed)</button>
+            </div>
+          </div>
+          <div id="prGateBody"></div>
+          <div class="pr-gate-foot">
+            <button type="button" class="btn sm primary" data-action="copy-pr-gha">Copy GitHub Actions (.yml)</button>
+            <button type="button" class="btn sm" data-action="open-cicd-modal">Open Full CI/CD Docs</button>
+          </div>
+        </div>
+      </section>
+
       <section class="labs-section-wrap" id="interactive-labs" aria-label="Interactive security labs">
-        <div class="home-kicker">02 &bull; Interactive Browser Labs</div>
+        <div class="home-kicker">03 &bull; Interactive Browser Labs</div>
         <div class="card sx-06 labs-section-card" id="labsShowcase">
           <div class="section-title">
             <span>Interactive Exploit &amp; Defense Labs</span>
@@ -2476,8 +2677,8 @@
     <section class="view-section" id="viewContact">
       <div class="about-strip" aria-label="About the author">
         <div class="about-main">
-          <div class="about-title"><strong>the 0utspoken</strong> &mdash; Security &amp; Systems Engineer</div>
-          <div class="about-sub">Protocol analysis, Linux kernel/eBPF internals, and defensive tooling. Open to Senior Security / Systems roles &amp; focused consulting.</div>
+          <div class="about-title"><strong>the 0utspoken</strong> &mdash; Independent Security Researcher &amp; Systems Engineer</div>
+          <div class="about-sub">Protocol telemetry, Linux/eBPF internals, firmware verification, and zero-dependency defensive tooling.</div>
         </div>
         <div class="about-actions">
           <!--email_off--><a class="btn sm primary" href="mailto:funcybot@gmail.com">funcybot@gmail.com</a><!--/email_off-->
@@ -2489,15 +2690,15 @@
 
       <div class="card">
         <div class="section-title">
-          <span>Direct Channels &amp; Identity</span>
+          <span>About &amp; Engagements</span>
           <div class="sx-26">
             <span class="badge green">Purple Team</span>
             <span class="badge">Systems &amp; Kernel</span>
-            <span class="badge amber">Open to Roles / Consulting</span>
+            <span class="badge">Independent Research &amp; Advisory</span>
           </div>
         </div>
         <div class="sx-35">
-          Building zero-dependency network telemetry tools, defensive hardening automation, and browser-sandboxed binary/kernel exploitation labs. Reach out for security engineering roles, architecture audits, or vulnerability disclosure:
+          Available for architecture reviews, perimeter/protocol security assessments, and selective engineering collaborations. Reach out for engagements or vulnerability disclosure:
         </div>
         <div class="sx-36">
           <!--email_off--><a class="btn sm primary" href="mailto:funcybot@gmail.com">Email: funcybot@gmail.com</a><!--/email_off-->
@@ -2536,15 +2737,17 @@
             <a class="cve-link" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">m4rba4s/scope-scan ↗</a>
           </div>
           <div class="sx-37">
-            <strong class="sx-40">ASLR, KASLR &amp; eBPF XDP Interactive Labs</strong>
+            <strong class="sx-40">Interactive Security &amp; uArch Labs (41 Challenges)</strong>
             <div class="sx-39">
-              17 hands-on userland, Linux kernel, and eBPF verifier/XDP challenges (format strings, ROP, Spectre v1, ALU32/64 traps, XDP DDoS filters).
+              Zero-server browser sandboxes spanning userland ASLR, Linux KASLR, eBPF/XDP verifier, UEFI/TPM 2.0 firmware forensics, and Rust/WASM Glitch/Barrier/JIT labs.
             </div>
             <div class="sx-41">
-              <a class="cve-link" href="/labs/aslr/">Open ASLR Lab</a>
-              <a class="cve-link" href="/labs/kaslr/">Open KASLR Lab</a>
-              <a class="cve-link" href="/labs/ebpf/">Open eBPF &amp; XDP Lab</a>
-              <a class="cve-link" href="https://github.com/m4rba4s/KASLR-adventures" target="_blank" rel="noopener noreferrer">Repos ↗</a>
+              <a class="cve-link" href="/labs/aslr/">ASLR</a>
+              <a class="cve-link" href="/labs/kaslr/">KASLR</a>
+              <a class="cve-link" href="/labs/ebpf/">eBPF &amp; XDP</a>
+              <a class="cve-link" href="/labs/fwlab/">Firmware</a>
+              <a class="cve-link" href="/labs/uarch/">uArch &amp; JIT</a>
+              <a class="cve-link" href="https://github.com/m4rba4s/uarch-labs" target="_blank" rel="noopener noreferrer">Repos ↗</a>
             </div>
           </div>
         </div>
@@ -2552,20 +2755,29 @@
     </section>
 
     <footer class="site-footer">
-      <div>
-        <strong>LOW-LEVEL-LABS</strong> &bull; <span class="brand-handle">the 0utspoken</span> &bull;
-        Python stdlib &bull; TLS/JA4S &amp; ML-KEM &bull; HTTP/2 &amp; QUIC &bull; Linux TCP_INFO
+      <div class="status-strip" id="statusStrip" aria-label="System status and roadmap">
+        <span class="st-item"><span class="st-dot ok" aria-hidden="true"></span><span class="st-muted">IPv4 Egress:</span><strong>Operational</strong></span>
+        <span class="st-item" title="Dual-stack AAAA discovery is live; dedicated IPv6 egress node on roadmap"><span class="st-dot plan" aria-hidden="true"></span><span class="st-muted">IPv6 Egress:</span><strong>Planned</strong></span>
+        <span class="st-item"><span class="st-dot info" aria-hidden="true"></span><span class="st-muted">CVE Feed:</span><strong id="stCveFeed">Synced</strong></span>
+        <span class="st-item"><span class="st-muted">Scan p50/p95:</span><strong id="stLatency">—</strong></span>
+        <span class="st-item"><span class="st-muted">Uptime:</span><strong id="stUptime">—</strong></span>
       </div>
-      <div class="footer-links">
-        <button class="btn sm green" data-action="audit-self-portal">Audit This Portal</button>
-        <button class="btn sm" data-action="open-cicd-modal">CI/CD</button>
-        <button class="btn sm primary" data-action="open-labs-modal">Labs</button>
-        <a class="btn sm" href="/writeups/tls-serverhello/">Writeup</a>
-        <button class="btn sm" data-action="open-arch-modal">Architecture</button>
-        <button class="btn sm" data-action="open-contact-modal">Contact</button>
-        <a class="btn sm" href="/abuse" target="_blank" rel="noopener noreferrer">Abuse &amp; Policy</a>
-        <a class="btn sm" href="https://medium.com/@funcybot" target="_blank" rel="noopener noreferrer">Medium ↗</a>
-        <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      <div class="footer-main-row">
+        <div>
+          <strong>LOW-LEVEL-LABS</strong> &bull; <span class="brand-handle">the 0utspoken</span> &bull;
+          Python stdlib &bull; TLS/JA4S &amp; ML-KEM &bull; HTTP/2 &amp; QUIC &bull; Linux TCP_INFO
+        </div>
+        <div class="footer-links">
+          <button class="btn sm green" data-action="audit-self-portal">Audit This Portal</button>
+          <button class="btn sm" data-action="open-cicd-modal">CI/CD</button>
+          <button class="btn sm primary" data-action="open-labs-modal">Labs</button>
+          <a class="btn sm" href="/writeups/tls-serverhello/">Writeup</a>
+          <button class="btn sm" data-action="open-arch-modal">Architecture</button>
+          <button class="btn sm" data-action="open-contact-modal">Contact</button>
+          <a class="btn sm" href="/abuse" target="_blank" rel="noopener noreferrer">Abuse &amp; Policy</a>
+          <a class="btn sm" href="https://medium.com/@funcybot" target="_blank" rel="noopener noreferrer">Medium ↗</a>
+          <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        </div>
       </div>
     </footer>
   </div>
@@ -2729,6 +2941,89 @@
       </div>
       <div class="modal-body">
         <div class="dossier-step">
+          <strong>Public Engine Telemetry (Aggregate Only &mdash; Zero Tenant Data)</strong>
+          <div class="obs-grid">
+            <div class="obs-tile">
+              <div class="obs-k">Scan Latency (p50 / p95)</div>
+              <div class="obs-v" id="obsP50P95">—</div>
+              <div class="obs-sub">Last 200 completed scans</div>
+            </div>
+            <div class="obs-tile">
+              <div class="obs-k">Audited Perimeters</div>
+              <div class="obs-v" id="obsAudits">—</div>
+              <div class="obs-sub" id="obsDomainsSub">Unique domains tracked</div>
+            </div>
+            <div class="obs-tile">
+              <div class="obs-k">CVE + KEV Feed</div>
+              <div class="obs-v" id="obsCves">—</div>
+              <div class="obs-sub" id="obsFeedSub">CISA KEV + EPSS + NVD</div>
+            </div>
+            <div class="obs-tile">
+              <div class="obs-k">Process Uptime</div>
+              <div class="obs-v" id="obsUptime">—</div>
+              <div class="obs-sub">IPv4 live &bull; IPv6 planned</div>
+            </div>
+          </div>
+        </div>
+        <div class="dossier-step">
+          <strong>Architecture &amp; Trust-Boundary Dataflow</strong>
+          <div class="arch-svg-wrap">
+            <svg id="archFlowSvg" class="arch-svg" viewBox="0 0 920 185" role="img" aria-label="ScopeScan request and security dataflow diagram" xmlns="http://www.w3.org/2000/svg">
+              <rect x="0" y="0" width="920" height="185" rx="8" fill="#060a11"></rect>
+              <rect x="138" y="18" width="632" height="146" rx="10" fill="none" stroke="#1e293b" stroke-width="1.5" stroke-dasharray="5 4"></rect>
+              <text x="150" y="34" fill="#64748b" font-family="ui-monospace, monospace" font-size="10" font-weight="700">HARDENED ORIGIN TRUST BOUNDARY (SYSTEMD SANDBOX &bull; UNPRIVILEGED USER)</text>
+
+              <rect x="14" y="64" width="106" height="58" rx="7" fill="#0d1524" stroke="#38bdf8" stroke-width="1.4"></rect>
+              <text x="67" y="88" fill="#f8fafc" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700" text-anchor="middle">Client /</text>
+              <text x="67" y="104" fill="#7dd3fc" font-family="ui-monospace, monospace" font-size="10" text-anchor="middle">GitHub CI</text>
+
+              <line x1="120" y1="93" x2="146" y2="93" stroke="#38bdf8" stroke-width="1.6"></line>
+              <polygon points="146,88 154,93 146,98" fill="#38bdf8"></polygon>
+
+              <rect x="154" y="64" width="108" height="58" rx="7" fill="#0d1524" stroke="#475569" stroke-width="1.4"></rect>
+              <text x="208" y="88" fill="#f8fafc" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700" text-anchor="middle">Nginx Edge</text>
+              <text x="208" y="104" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="9.5" text-anchor="middle">limit_req / CSP</text>
+
+              <line x1="262" y1="93" x2="278" y2="93" stroke="#64748b" stroke-width="1.6"></line>
+              <polygon points="278,88 286,93 278,98" fill="#64748b"></polygon>
+
+              <rect x="286" y="64" width="112" height="58" rx="7" fill="#0d1524" stroke="#6366f1" stroke-width="1.4"></rect>
+              <text x="342" y="88" fill="#f8fafc" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700" text-anchor="middle">WSGI Worker</text>
+              <text x="342" y="104" fill="#a5b4fc" font-family="ui-monospace, monospace" font-size="9.5" text-anchor="middle">Singleflight</text>
+
+              <line x1="398" y1="93" x2="414" y2="93" stroke="#6366f1" stroke-width="1.6"></line>
+              <polygon points="414,88 422,93 414,98" fill="#6366f1"></polygon>
+
+              <rect x="422" y="64" width="108" height="58" rx="7" fill="#0d1524" stroke="#f59e0b" stroke-width="1.4"></rect>
+              <text x="476" y="88" fill="#f8fafc" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700" text-anchor="middle">SSRF Guard</text>
+              <text x="476" y="104" fill="#fcd34d" font-family="ui-monospace, monospace" font-size="9.5" text-anchor="middle">IP Pinning</text>
+
+              <line x1="530" y1="93" x2="546" y2="93" stroke="#f59e0b" stroke-width="1.6"></line>
+              <polygon points="546,88 554,93 546,98" fill="#f59e0b"></polygon>
+
+              <rect x="554" y="64" width="110" height="58" rx="7" fill="#0d1524" stroke="#10b981" stroke-width="1.4"></rect>
+              <text x="609" y="88" fill="#f8fafc" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700" text-anchor="middle">Raw Dissector</text>
+              <text x="609" y="104" fill="#6ee7b7" font-family="ui-monospace, monospace" font-size="9.5" text-anchor="middle">TLS / H2 / QUIC</text>
+
+              <line x1="664" y1="93" x2="678" y2="93" stroke="#10b981" stroke-width="1.6"></line>
+              <polygon points="678,88 686,93 678,98" fill="#10b981"></polygon>
+
+              <rect x="686" y="64" width="76" height="58" rx="7" fill="#0d1524" stroke="#14b8a6" stroke-width="1.4"></rect>
+              <text x="724" y="88" fill="#f8fafc" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700" text-anchor="middle">SQLite</text>
+              <text x="724" y="104" fill="#5eead4" font-family="ui-monospace, monospace" font-size="9.5" text-anchor="middle">WAL</text>
+
+              <line x1="762" y1="93" x2="782" y2="93" stroke="#38bdf8" stroke-width="1.6"></line>
+              <polygon points="782,88 790,93 782,98" fill="#38bdf8"></polygon>
+
+              <rect x="790" y="64" width="116" height="58" rx="7" fill="#0d1524" stroke="#38bdf8" stroke-width="1.4"></rect>
+              <text x="848" y="88" fill="#f8fafc" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700" text-anchor="middle">SARIF 2.1.0</text>
+              <text x="848" y="104" fill="#7dd3fc" font-family="ui-monospace, monospace" font-size="9.5" text-anchor="middle">JSON / Diff / UI</text>
+
+              <text x="460" y="148" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="9.5" text-anchor="middle">Single-resolve egress validation &bull; 128-bit capability permalinks &bull; Daily KEV/EPSS/NVD sync &bull; Zero PoC execution</text>
+            </svg>
+          </div>
+        </div>
+        <div class="dossier-step">
           <strong>Core Engineering Stack</strong>
           <div class="sx-32">
             Built purely on Python 3.11+ standard library WSGI + SQLite WAL (thread-safe cross-worker rate limiting &amp; scan persistence) + hand-crafted binary wire dissectors (RFC 8446 TLS ServerHello/JA4S/X25519MLKEM768, RFC 9000 QUIC/HTTP3 UDP &amp; ECH, Dual-Stack IPv4/IPv6 drift, RFC 9113 HTTP/2 SETTINGS frames, Linux <code>TCP_INFO</code>) + BigInt eBPF Verifier &amp; XDP lab, fronted by hardened Nginx + Cloudflare Tunnel.
@@ -2741,7 +3036,7 @@
             <li><strong>Zero-Leak SaaS OPSEC &amp; Capability URLs:</strong> Cross-tenant feeds (<code>/api/scans</code>, <code>/api/history</code>), local CLI reports (<code>/api/reports</code>), and manual KEV sync (<code>/api/cves/sync</code>) are disabled in public SaaS mode. Passive share links use 128-bit unguessable <code>/r/&lt;token&gt;</code> IDs with <code>X-Robots-Tag: noindex, nofollow</code>; Level 2 active audits are never published on <code>/r/</code>.</li>
             <li><strong>Abuse Controls &amp; Hardened Host:</strong> SQLite cross-worker sliding-window rate limits, per-target cooldowns, hourly target caps, <code>.gov/.mil</code> &amp; <code>optout.txt</code> blocklists, Nginx <code>limit_req</code>, SHA-256 CSP, <code>HSTS preload</code>, <code>COOP/CORP</code>, unprivileged <code>scopescan</code> user with <code>ProtectHome=yes</code>, and cgroup limits.</li>
             <li><strong>Hardened Multi-Feed Intel &amp; Dossier Sanitization:</strong> Daily <code>scopescan-cve-sync.timer</code> merges CISA KEV, FIRST EPSS, and NVD API 2.0 strictly over host-allowlisted HTTPS with bounded gzip decompression and sanity thresholds. Dossier query parameters enforce strict hostname/character validation to prevent reflected shell/Markdown injection; zero PoC code is ever fetched or executed.</li>
-            <li><strong>Quality Gate:</strong> Zero-dependency stdlib AST guard, strict SHA-256 CSP (zero <code>'unsafe-inline'</code>), zero unsafe DOM sinks or inline styles across frontend bundles, 46+ offline unit/integration tests (QUIC/UDP, TLS framing, Dual-Stack drift, 3-Canary SimHash, Singleflight, multi-branch CVEs, cross-tenant badge isolation, Node.js Red Ops + eBPF harnesses), and concurrent TCP stress gate.</li>
+            <li><strong>Quality Gate:</strong> Zero-dependency stdlib AST guard, strict SHA-256 CSP (zero <code>'unsafe-inline'</code>), zero unsafe DOM sinks or inline styles across frontend bundles, 50+ offline unit/integration tests (QUIC/UDP, TLS framing, Dual-Stack drift, 3-Canary SimHash, Singleflight, multi-branch CVEs, cross-tenant badge isolation, Node.js Red Ops + eBPF harnesses), and concurrent TCP stress gate.</li>
           </ul>
         </div>
         <div class="dossier-step">
@@ -2756,7 +3051,7 @@
           <strong>Measured Accuracy &amp; Verification</strong>
           <ul class="sx-33">
             <li><strong>Offline Semver Regression Tests:</strong> Multi-branch <code>affected_ranges</code> verified by offline regression cases covering Tomcat 10.1/11.0 and patched PHP 8.2.25 / nginx 1.24.1 / Next.js 14.2.25 baselines; 3-Canary SimHash Soft-404 suppression for SPA catch-all responses; explicit <code>PATCH STATUS: UNKNOWN</code> when server versions are hidden.</li>
-            <li><strong>Security &amp; Failure-Mode Test Suite:</strong> <strong>49</strong> offline unit/integration tests under <code>-W error::ResourceWarning</code> (SSRF pinning, zip-bomb bounds, fragmented TLS <code>ServerHello</code>, HTTP/2 <code>SETTINGS ACK</code>, SSE <code>Singleflight</code> &amp; semaphore ownership, cross-tenant <code>/badge/</code> isolation, HTTPS-only <code>.well-known</code> proof, <code>fish -n</code> syntax validation) + strict CSP and zero-unsafe-DOM CI guards.</li>
+            <li><strong>Security &amp; Failure-Mode Test Suite:</strong> <strong>50+</strong> offline unit/integration tests under <code>-W error::ResourceWarning</code> (SSRF pinning, zip-bomb bounds, fragmented TLS <code>ServerHello</code>, HTTP/2 <code>SETTINGS ACK</code>, SSE <code>Singleflight</code> &amp; semaphore ownership, cross-tenant <code>/badge/</code> isolation, HTTPS-only <code>.well-known</code> proof, <code>fish -n</code> syntax validation) + strict CSP and zero-unsafe-DOM CI guards.</li>
             <li><strong>Host Isolation &amp; Load Stability:</strong> Hardened systemd unit sandboxing, bounded two-tier thread pools inside <code>TasksMax</code>, 1,000-request local load test (<code>0</code> 5xx, SQLite <code>PRAGMA integrity_check = ok</code>), and full KEV+EPSS+NVD feed sync under <code>6s</code>.</li>
           </ul>
         </div>
@@ -2778,20 +3073,20 @@
         <div>
           <h2 class="sx-24">the 0utspoken &mdash; Security Engineering &amp; Low-Level Systems</h2>
           <div class="sx-25">
-            Independent Security &amp; Systems Engineer &bull; Low-Level Defensive Tooling, Network Telemetry &amp; Linux Kernel Research
+            Independent Security Researcher &amp; Systems Engineer &bull; Protocol Telemetry, Linux/eBPF Internals &amp; Firmware Verification
           </div>
         </div>
         <div class="sx-26">
           <span class="badge green">Purple Team</span>
           <span class="badge">Systems &amp; Kernel</span>
-          <span class="badge amber">Open to Roles / Consulting</span>
+          <span class="badge">Independent Research &amp; Advisory</span>
         </div>
       </div>
       <div class="modal-body">
         <div class="dossier-step">
-          <strong>Direct Channels &amp; Identity</strong>
+          <strong>About &amp; Engagements</strong>
           <div class="sx-35">
-            Building zero-dependency network telemetry tools, defensive hardening automation, and browser-sandboxed binary/kernel exploitation labs. Reach out for security engineering roles, architecture audits, or vulnerability disclosure:
+            Available for architecture reviews, perimeter/protocol security assessments, and selective engineering collaborations. Reach out for engagements or vulnerability disclosure:
           </div>
           <div class="sx-36">
             <!--email_off--><a class="btn sm primary" href="mailto:funcybot@gmail.com">Email: funcybot@gmail.com</a><!--/email_off-->
@@ -3058,6 +3353,8 @@
       diffLoading: false,
       diffPair: null,
       cicdTab: 'gha',
+      prScenario: 'blocked',
+      uptimeSec: null,
       scrollToWireAfterScan: false
     };
 
@@ -3319,7 +3616,10 @@
       m.classList.toggle('open', !!open);
       m.setAttribute('aria-hidden', open ? 'false' : 'true');
     }
-    function openArchModal() { setModalOpen('archModal', true); }
+    function openArchModal() {
+      renderObservability();
+      setModalOpen('archModal', true);
+    }
     function closeArchModal() { setModalOpen('archModal', false); }
     function openContactModal() { setModalOpen('contactModal', true); }
     function closeContactModal() {
@@ -5139,6 +5439,121 @@
       wrap.appendChild(el('div', { class: 'grid-2-eq u-mt-0' }, leftCard, rightCard));
     }
 
+    function formatRelativeAge(isoStr) {
+      if (!isoStr) return 'Synced';
+      const ts = Date.parse(String(isoStr));
+      if (!Number.isFinite(ts)) return 'Synced';
+      const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (diffSec < 60) return 'Synced just now';
+      if (diffSec < 3600) return `Synced ${Math.floor(diffSec / 60)}m ago`;
+      if (diffSec < 86400) return `Synced ${Math.floor(diffSec / 3600)}h ago`;
+      return `Synced ${Math.floor(diffSec / 86400)}d ago`;
+    }
+
+    function renderObservability() {
+      const s = state.stats || {};
+      const p50 = Number(s.scan_p50_ms || 0);
+      const p95 = Number(s.scan_p95_ms || 0);
+      const latText = p50 > 0 && p95 > 0 ? `${p50} ms / ${p95} ms` : '—';
+      const totalScans = Number(s.total_scans || 0);
+      const uniqDom = Number(s.unique_domains || 0);
+      const cveCount = Number(s.cve_count || 0);
+      const kevCount = Number(s.kev_count || 0);
+      const ageText = formatRelativeAge(s.cve_last_sync_at || '');
+      const upText = state.uptimeSec !== null ? formatEdgeUptime(state.uptimeSec) : '—';
+
+      const obsLat = document.getElementById('obsP50P95');
+      if (obsLat) obsLat.textContent = latText;
+      const obsAud = document.getElementById('obsAudits');
+      if (obsAud) obsAud.textContent = totalScans > 0 ? `${totalScans.toLocaleString()} scans` : '—';
+      const obsDomSub = document.getElementById('obsDomainsSub');
+      if (obsDomSub) obsDomSub.textContent = uniqDom > 0 ? `${uniqDom.toLocaleString()} unique domains` : 'Unique domains tracked';
+      const obsCves = document.getElementById('obsCves');
+      if (obsCves) obsCves.textContent = cveCount > 0 ? `${cveCount.toLocaleString()} CVEs` : '—';
+      const obsFeedSub = document.getElementById('obsFeedSub');
+      if (obsFeedSub) obsFeedSub.textContent = kevCount > 0 ? `${kevCount.toLocaleString()} KEV · ${ageText}` : ageText;
+      const obsUp = document.getElementById('obsUptime');
+      if (obsUp) obsUp.textContent = upText;
+
+      const stFeed = document.getElementById('stCveFeed');
+      if (stFeed) stFeed.textContent = cveCount > 0 ? `${ageText} (${cveCount.toLocaleString()} CVEs)` : ageText;
+      const stLat = document.getElementById('stLatency');
+      if (stLat) stLat.textContent = latText;
+      const stUp = document.getElementById('stUptime');
+      if (stUp) stUp.textContent = upText;
+    }
+
+    function renderPrGatePreview() {
+      const body = document.getElementById('prGateBody');
+      const tabBlk = document.getElementById('prTabBlocked');
+      const tabOk = document.getElementById('prTabPassed');
+      if (!body) return;
+      const blocked = state.prScenario !== 'passed';
+      if (tabBlk) tabBlk.className = `btn sm${blocked ? ' primary' : ''}`;
+      if (tabOk) tabOk.className = `btn sm${!blocked ? ' primary' : ''}`;
+      clearEl(body);
+
+      const checks = blocked
+        ? [
+            { cls: 'fail', id: 'tls-legacy-protocol', delta: 'FAIL · TLS 1.1 enabled (-20)' },
+            { cls: 'fail', id: 'header-hsts-missing', delta: 'FAIL · HSTS stripped (-16)' },
+            { cls: 'pass', id: 'dns-caa-present', delta: 'PASS · CAA pinned (0)' }
+          ]
+        : [
+            { cls: 'pass', id: 'tls-1.3-mlkem', delta: 'PASS · Hybrid PQ KEX (0)' },
+            { cls: 'pass', id: 'csp-sha256-locked', delta: 'PASS · Zero unsafe-inline (0)' },
+            { cls: 'pass', id: 'hsts-preload', delta: 'PASS · max-age=63072000 (0)' }
+          ];
+
+      const sarifObj = {
+        version: '2.1.0',
+        runs: [{
+          tool: { driver: { name: 'ScopeScan', semanticVersion: '3.3.0' } },
+          results: blocked
+            ? [
+                {
+                  ruleId: 'tls-legacy-protocol',
+                  level: 'error',
+                  message: { text: 'TLS 1.1 accepted on staging.example.com:443' },
+                  locations: [{ physicalLocation: { artifactLocation: { uri: 'nginx/tls.conf' } } }]
+                },
+                {
+                  ruleId: 'header-hsts-missing',
+                  level: 'warning',
+                  message: { text: 'Strict-Transport-Security missing on HTTPS 200' },
+                  locations: [{ physicalLocation: { artifactLocation: { uri: 'nginx/headers.conf' } } }]
+                }
+              ]
+            : []
+        }]
+      };
+
+      const left = el('div', { class: `pr-panel ${blocked ? 'blocked' : 'passed'}` },
+        el('div', { class: 'pr-panel-top' },
+          el('span', { class: 'pr-title', text: blocked ? 'PR #142 · feat/edge-proxy-tune' : 'PR #143 · fix/restore-tls13-hsts' }),
+          el('span', { class: `badge ${blocked ? 'red' : 'green'}`, text: blocked ? '✗ EXIT 1 · MERGE BLOCKED' : '✓ EXIT 0 · CHECKS PASSED' })
+        ),
+        el('div', { class: 'pr-cmd', text: '$ python3 server.py --ci staging.example.com --fail-under 85 --sarif report.sarif' }),
+        el('div', { class: 'small-text', text: blocked ? 'Score 64/100 (Grade C) < policy threshold 85 — deploy gate stopped merge.' : 'Score 100/100 (Grade A+) >= policy threshold 85 — safe to promote.' }),
+        el('div', { class: 'pr-check-list' },
+          ...checks.map(c => el('div', { class: `pr-check-row ${c.cls}` },
+            el('span', { text: c.id }),
+            el('span', { text: c.delta })
+          ))
+        )
+      );
+
+      const right = el('div', { class: 'pr-panel' },
+        el('div', { class: 'pr-panel-top' },
+          el('span', { class: 'pr-title', text: 'scopescan.sarif (upload-sarif@v3)' }),
+          el('span', { class: 'badge muted', text: blocked ? '2 findings' : '0 findings' })
+        ),
+        el('pre', { class: 'code-box u-code-cyan u-m-0', text: JSON.stringify(sarifObj, null, 2) })
+      );
+
+      body.appendChild(el('div', { class: 'pr-gate-grid' }, left, right));
+    }
+
     // API Operations
     async function loadHealth() {
       try {
@@ -5147,7 +5562,9 @@
         const data = await resp.json();
         state.serverMode = data.mode || 'saas';
         state.stats = data.stats || state.stats;
+        if (typeof data.uptime_sec === 'number') state.uptimeSec = data.uptime_sec;
         renderHeaderAndChips();
+        renderObservability();
       } catch (_err) { /* offline */ }
     }
 
@@ -5815,7 +6232,9 @@
       else if (action === 'copy-guide-cmd') {
         const found = buildJuniorRedGuide().find(i => i.id === arg);
         if (found) copyText(found.cmd, found.title);
-      } else if (action === 'sim-toggle') {
+      } else if (action === 'set-pr-scenario') { state.prScenario = arg === 'passed' ? 'passed' : 'blocked'; renderPrGatePreview(); }
+      else if (action === 'copy-pr-gha') copyText(buildCicdSnippets().gha, 'GitHub Actions workflow (.yml)');
+      else if (action === 'sim-toggle') {
         if (arg in state.simControls) { state.simControls[arg] = !state.simControls[arg]; renderSimView(); }
       } else if (action === 'sim-patch-all') { Object.keys(state.simControls).forEach(k => { state.simControls[k] = true; }); renderSimView(); }
       else if (action === 'sim-run-all' || action === 'sim-reset') {
@@ -5910,6 +6329,10 @@
         if (fpEl && data.client_fp) fpEl.textContent = String(data.client_fp);
         const upEl = document.getElementById('hmUptime');
         if (upEl) upEl.textContent = formatEdgeUptime(data.uptime_sec);
+        if (typeof data.uptime_sec === 'number') {
+          state.uptimeSec = data.uptime_sec;
+          renderObservability();
+        }
       } catch (_err) { /* silent on offline/local */ }
     }
 
@@ -5917,6 +6340,8 @@
     loadGuideProgress();
     renderHeaderAndChips();
     renderLabsProgress();
+    renderPrGatePreview();
+    renderObservability();
     loadHealth();
     loadRecentScans();
     loadEdgeMeta();
