@@ -510,6 +510,11 @@
     .lab-card.ebpf:hover { border-color: rgba(16, 185, 129, 0.9); box-shadow: 0 10px 28px rgba(16, 185, 129, 0.14); }
     .lab-card.fwlab { border-top: 2px solid rgba(245, 158, 11, 0.8); }
     .lab-card.fwlab:hover { border-color: rgba(245, 158, 11, 0.95); box-shadow: 0 10px 28px rgba(245, 158, 11, 0.14); }
+    .lab-card.uarch { border-top: 2px solid rgba(56, 189, 248, 0.85); }
+    .lab-card.uarch:hover { border-color: rgba(56, 189, 248, 0.95); box-shadow: 0 10px 28px rgba(56, 189, 248, 0.14); }
+    @media (min-width: 901px) {
+      .lab-card.uarch { grid-column: 1 / -1; }
+    }
 
     .lab-prog-wrap { margin-top: 6px; }
     .lab-prog-meta {
@@ -1151,6 +1156,8 @@
     .lab-progress.ebpf::-moz-progress-bar { background: linear-gradient(90deg, #10b981, #38bdf8); }
     .lab-progress.fwlab::-webkit-progress-value { background: linear-gradient(90deg, #f59e0b, #fbbf24, #38bdf8); }
     .lab-progress.fwlab::-moz-progress-bar { background: linear-gradient(90deg, #f59e0b, #fbbf24, #38bdf8); }
+    .lab-progress.uarch::-webkit-progress-value { background: linear-gradient(90deg, #38bdf8, #6366f1, #10b981); }
+    .lab-progress.uarch::-moz-progress-bar { background: linear-gradient(90deg, #38bdf8, #6366f1, #10b981); }
     .nav-btn.ebpf-tab.active {
       border-color: rgba(16, 185, 129, 0.65);
       background: rgba(16, 185, 129, 0.16);
@@ -1158,6 +1165,7 @@
     }
     .sx-ebpf-title { color:#6ee7b7;font-size:0.96rem; }
     .sx-fwlab-title { color:#fde68a;font-size:0.96rem; }
+    .sx-uarch-title { color:#bae6fd;font-size:0.96rem; }
     .ebpf-hero { border-top: 2px solid rgba(16, 185, 129, 0.75); margin-bottom: 14px; }
     .ebpf-lead { font-size: 0.83rem; color: #cbd5e1; margin-bottom: 8px; line-height: 1.5; }
     .ebpf-missions {
@@ -1907,6 +1915,7 @@
         <a class="suite-link" href="/labs/kaslr/">KASLR Lab</a>
         <a class="suite-link" id="suiteEbpf" href="/labs/ebpf/">eBPF &amp; XDP Lab</a>
         <a class="suite-link" id="suiteFwlab" href="/labs/fwlab/">Firmware Lab</a>
+        <a class="suite-link" id="suiteUarch" href="/labs/uarch/">uArch &amp; JIT</a>
         <a class="suite-link" href="/research/">Research</a>
         <a class="suite-link" href="/writeups/tls-serverhello/">Writeup</a>
       </div>
@@ -2147,11 +2156,11 @@
           <div>
             <div class="pillar-kicker">02 &bull; Sandbox</div>
             <h2 class="pillar-title">Interactive Labs</h2>
-            <p class="pillar-desc">26 browser-sandboxed challenges covering userland ASLR, Linux KASLR, eBPF/XDP, and UEFI/TPM 2.0 firmware forensics.</p>
+            <p class="pillar-desc">41 browser-sandboxed challenges covering userland ASLR, Linux KASLR, eBPF/XDP, UEFI/TPM 2.0 firmware forensics, and Rust/WASM uArch &amp; JIT labs.</p>
           </div>
           <div class="pillar-links">
             <a class="btn sm primary" href="#interactive-labs">Explore Labs &darr;</a>
-            <a class="btn sm" href="/labs/fwlab/">Firmware Lab ↗</a>
+            <a class="btn sm" href="/labs/uarch/">uArch &amp; JIT ↗</a>
           </div>
         </div>
         <div class="pillar-card pillar-research">
@@ -2223,10 +2232,10 @@
         <div class="card sx-06 labs-section-card" id="labsShowcase">
           <div class="section-title">
             <span>Interactive Exploit &amp; Defense Labs</span>
-            <span class="badge green" id="showcaseTotalBadge">0/26 Missions Cleared</span>
+            <span class="badge green" id="showcaseTotalBadge">0/41 Missions Cleared</span>
           </div>
           <div class="sx-07">
-            Hands-on ASLR, Linux KASLR, eBPF verifier, and UEFI/TPM 2.0 firmware forensics challenges running entirely in your browser with zero server execution.
+            Hands-on ASLR, Linux KASLR, eBPF verifier, UEFI/TPM 2.0 firmware forensics, and Rust/WASM fault injection, weak memory ordering, and eBPF JIT verification challenges running entirely in your browser with zero server execution.
           </div>
           <div class="lab-grid">
             <div class="lab-card aslr">
@@ -2342,6 +2351,37 @@
               <div class="sx-12">
                 <a class="btn sm primary" id="fwlabLabCta" href="/labs/fwlab/">Launch Firmware Lab ↗</a>
                 <a class="btn sm" href="https://github.com/m4rba4s/fwlab" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+              </div>
+            </div>
+
+            <div class="lab-card uarch">
+              <div>
+                <div class="sx-08">
+                  <strong class="sx-uarch-title">Microarch &amp; JIT Workbench (Rust/WASM)</strong>
+                  <span class="badge">uArch &bull; 15 Challenges</span>
+                </div>
+                <div class="sx-10">
+                  Zero-backend Rust/WASM suite compiled into a dedicated Web Worker: RV32I fault injection (SKIP/FLIP), SC/TSO/WEAK memory ordering with 16 litmus tests, and differential eBPF-to-T86 JIT bug hunting across 1.79M corpus cases.
+                </div>
+                <div class="mod-chips sx-11">
+                  <span class="badge muted">Glitch Arena (3)</span>
+                  <span class="badge muted">Barrier Golf (4)</span>
+                  <span class="badge muted">JIT Liar (8)</span>
+                </div>
+                <div class="lab-prog-wrap">
+                  <div class="lab-prog-meta">
+                    <span>Progress</span>
+                    <span id="uarchLabProgText">0/15 completed (0%)</span>
+                  </div>
+                  <progress class="lab-progress uarch" id="uarchLabProgFill" max="100" value="0" aria-label="uArch and JIT lab progress"></progress>
+                </div>
+              </div>
+              <div class="sx-12">
+                <a class="btn sm primary" id="uarchLabCta" href="/labs/uarch/">Launch uArch Labs ↗</a>
+                <a class="btn sm" href="/labs/uarch/#glitch">Glitch</a>
+                <a class="btn sm" href="/labs/uarch/#barrier">Barrier</a>
+                <a class="btn sm" href="/labs/uarch/#jit">JIT</a>
+                <a class="btn sm" href="https://github.com/m4rba4s/uarch-labs" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
               </div>
             </div>
           </div>
@@ -2633,6 +2673,27 @@
             <div class="sx-12">
               <a class="btn sm primary" href="/labs/fwlab/">Launch Firmware Lab ↗</a>
               <a class="btn sm" href="https://github.com/m4rba4s/fwlab" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+            </div>
+          </div>
+
+          <div class="dossier-step sx-27">
+            <div>
+              <div class="sx-08">
+                <strong class="sx-uarch-title">Microarch &amp; JIT Workbench (Rust/WASM)</strong>
+                <span class="badge" id="uarchModalBadge">uArch &bull; 0/15</span>
+              </div>
+              <div class="sx-10">
+                RV32I fault injection (Glitch Arena), SC/TSO/WEAK memory ordering &amp; 16 litmus tests (Barrier Golf), and eBPF-to-T86 JIT bug hunting (JIT Liar) in strict-CSP WASM.
+              </div>
+              <div class="mod-chips sx-11">
+                <span class="badge muted">Glitch Arena (3)</span>
+                <span class="badge muted">Barrier Golf (4)</span>
+                <span class="badge muted">JIT Liar (8)</span>
+              </div>
+            </div>
+            <div class="sx-12">
+              <a class="btn sm primary" href="/labs/uarch/">Launch uArch Labs ↗</a>
+              <a class="btn sm" href="https://github.com/m4rba4s/uarch-labs" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
             </div>
           </div>
         </div>
@@ -3273,6 +3334,7 @@
       let kaslrDone = 0;
       let ebpfDone = 0;
       let fwlabDone = 0;
+      let uarchDone = 0;
       try {
         const rawAslr = localStorage.getItem('aslr-simulator-progress');
         if (rawAslr) {
@@ -3325,17 +3387,58 @@
           }
         }
       } catch (_err) { /* ignore corrupt storage */ }
-      return { aslrDone, aslrTotal: 5, kaslrDone, kaslrTotal: 6, ebpfDone, ebpfTotal: 6, fwlabDone, fwlabTotal: 9 };
+      try {
+        const rawGlitch = localStorage.getItem('lab.glitch.v1');
+        if (rawGlitch) {
+          const parsed = JSON.parse(rawGlitch);
+          if (parsed && typeof parsed === 'object') {
+            [1, 2, 3].forEach(lvl => {
+              const k = String(lvl);
+              const rOk = parsed.red && typeof parsed.red === 'object' && parsed.red[k] === true;
+              const bOk = parsed.blue && typeof parsed.blue === 'object' && parsed.blue[k] === true;
+              if (rOk || bOk) uarchDone += 1;
+            });
+          }
+        }
+      } catch (_err) { /* ignore corrupt storage */ }
+      try {
+        const rawBarrier = localStorage.getItem('lab.barrier.v1');
+        if (rawBarrier) {
+          const parsed = JSON.parse(rawBarrier);
+          if (parsed && typeof parsed === 'object' && parsed.cleared && typeof parsed.cleared === 'object') {
+            ['MP', 'SB', 'RING', 'SEQLOCK'].forEach(id => {
+              const hasWeak = Boolean(parsed.cleared[`${id}:WEAK`]);
+              const hasTsoSb = id === 'SB' && Boolean(parsed.cleared['SB:TSO']);
+              if (hasWeak || hasTsoSb) uarchDone += 1;
+            });
+          }
+        }
+      } catch (_err) { /* ignore corrupt storage */ }
+      try {
+        const rawJit = localStorage.getItem('lab.jit.v1');
+        if (rawJit) {
+          const parsed = JSON.parse(rawJit);
+          if (parsed && typeof parsed === 'object') {
+            ['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8'].forEach(id => {
+              const aOk = parsed.attack && typeof parsed.attack === 'object' && parsed.attack[id] === true;
+              const fOk = parsed.fix && typeof parsed.fix === 'object' && parsed.fix[id] === true;
+              if (aOk || fOk) uarchDone += 1;
+            });
+          }
+        }
+      } catch (_err) { /* ignore corrupt storage */ }
+      return { aslrDone, aslrTotal: 5, kaslrDone, kaslrTotal: 6, ebpfDone, ebpfTotal: 6, fwlabDone, fwlabTotal: 9, uarchDone, uarchTotal: 15 };
     }
 
     function renderLabsProgress() {
       const p = readLabProgress();
-      const totalDone = p.aslrDone + p.kaslrDone + p.ebpfDone + p.fwlabDone;
-      const totalAll = p.aslrTotal + p.kaslrTotal + p.ebpfTotal + p.fwlabTotal;
+      const totalDone = p.aslrDone + p.kaslrDone + p.ebpfDone + p.fwlabDone + p.uarchDone;
+      const totalAll = p.aslrTotal + p.kaslrTotal + p.ebpfTotal + p.fwlabTotal + p.uarchTotal;
       const aslrPct = Math.round((p.aslrDone / p.aslrTotal) * 100);
       const kaslrPct = Math.round((p.kaslrDone / p.kaslrTotal) * 100);
       const ebpfPct = Math.round((p.ebpfDone / p.ebpfTotal) * 100);
       const fwlabPct = Math.round((p.fwlabDone / p.fwlabTotal) * 100);
+      const uarchPct = Math.round((p.uarchDone / p.uarchTotal) * 100);
 
       const navBtn = document.getElementById('navLabsBtn');
       if (navBtn) navBtn.textContent = `Labs • ${totalDone}/${totalAll}`;
@@ -3381,6 +3484,15 @@
       if (fwFill) fwFill.value = fwlabPct;
       if (fwCta) fwCta.textContent = p.fwlabDone > 0 && p.fwlabDone < p.fwlabTotal ? 'Continue Firmware Lab ↗' : (p.fwlabDone === p.fwlabTotal ? 'Replay Firmware Lab ↗' : 'Launch Firmware Lab ↗');
       if (fwModal) fwModal.textContent = `UEFI • ${p.fwlabDone}/${p.fwlabTotal}`;
+
+      const uTxt = document.getElementById('uarchLabProgText');
+      const uFill = document.getElementById('uarchLabProgFill');
+      const uCta = document.getElementById('uarchLabCta');
+      const uModal = document.getElementById('uarchModalBadge');
+      if (uTxt) uTxt.textContent = `${p.uarchDone}/${p.uarchTotal} completed (${uarchPct}%)`;
+      if (uFill) uFill.value = uarchPct;
+      if (uCta) uCta.textContent = p.uarchDone > 0 && p.uarchDone < p.uarchTotal ? 'Continue uArch Labs ↗' : (p.uarchDone === p.uarchTotal ? 'Replay uArch Labs ↗' : 'Launch uArch Labs ↗');
+      if (uModal) uModal.textContent = `uArch • ${p.uarchDone}/${p.uarchTotal}`;
     }
 
     function openLabsModal() {

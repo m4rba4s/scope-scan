@@ -729,6 +729,7 @@ class ScopeScanWSGIApp:
                 "Allow: /labs/kaslr/\n"
                 "Allow: /labs/ebpf/\n"
                 "Allow: /labs/fwlab/\n"
+                "Allow: /labs/uarch/\n"
                 "Allow: /writeups/\n"
                 "Allow: /research/\n"
                 "Disallow: /r/\n"

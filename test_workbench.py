@@ -124,9 +124,11 @@ class FrontendIntegrityTests(unittest.TestCase):
             "/labs/kaslr/",
             "/labs/ebpf/",
             "/labs/fwlab/",
+            "/labs/uarch/",
             "suiteScopeScan",
             "suiteEbpf",
             "suiteFwlab",
+            "suiteUarch",
             "diffModal",
             "cicdModal",
             "inspect-live-wire-demo",
@@ -2414,6 +2416,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         st_rob, _, rob_body = _wsgi_call(self.app, "GET", "/robots.txt")
         self.assertEqual(st_rob, 200)
         self.assertIn(b"Allow: /labs/ebpf/", rob_body)
+        self.assertIn(b"Allow: /labs/uarch/", rob_body)
         self.assertIn(b"Disallow: /diff/", rob_body)
 
     def test_ech_config_list_and_https_rr_dissector(self) -> None:
