@@ -1987,9 +1987,12 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
                 "Firmware Lab",
                 "Research",
                 "Writeup",
-                "by <strong>the 0utspoken</strong>",
             ):
                 self.assertIn(label, bar_html, f"Missing {label!r} in suite-bar on {route}")
+            self.assertNotIn("the 0utspoken", bar_html, route)
+            self.assertIn("the 0utspoken", page_html, route)
+            if route == "/":
+                self.assertIn('class="footer-sig"', page_html)
             self.assertNotIn("engineered by <strong>the 0utspoken</strong>", bar_html, route)
             self.assertNotIn("ScopeScan Engine", bar_html, route)
 

@@ -137,32 +137,30 @@
       background: rgba(56, 189, 248, 0.14);
       font-weight: 700;
     }
-    .suite-author-btn {
-      display: inline-flex;
+    .footer-sig {
+      width: 100%;
+      display: flex;
+      justify-content: flex-end;
       align-items: center;
-      gap: 0.35em;
-      background: none;
-      border: 1px solid transparent;
-      padding: 2px 8px;
-      border-radius: 999px;
+      gap: 6px;
+      padding-top: 6px;
+      border-top: 1px solid rgba(34, 48, 71, 0.45);
       font-family: var(--mono);
-      font-size: 11.36px;
-      line-height: 1.5;
+      font-size: 0.72rem;
       color: var(--muted);
+    }
+    .footer-author-btn {
+      background: transparent;
+      border: 0;
+      padding: 0;
+      font: inherit;
+      color: #e2e8f0;
       cursor: pointer;
-      transition: all 0.14s ease;
-    }
-    .suite-author-btn:hover {
-      color: var(--text);
-      border-color: rgba(56, 189, 248, 0.45);
-      background: rgba(56, 189, 248, 0.1);
-    }
-    .suite-author-btn strong {
-      color: var(--text);
       text-decoration: underline;
       text-decoration-color: rgba(56, 189, 248, 0.55);
       text-underline-offset: 2px;
     }
+    .footer-author-btn:hover { color: #7dd3fc; }
 
     /* Radial Score Gauge & History Sparkline */
     .gauge-wrap {
@@ -2183,7 +2181,6 @@
         <a class="suite-link" href="/research/">Research</a>
         <a class="suite-link" href="/writeups/tls-serverhello/">Writeup</a>
       </div>
-      <button type="button" class="suite-author-btn" data-action="open-contact-modal" title="Contact &amp; Author Profile">by <strong>the 0utspoken</strong></button>
     </div>
 
     <header class="topbar">
@@ -2622,7 +2619,7 @@
     <footer class="site-footer">
       <div class="footer-main-row">
         <div>
-          <strong>LOW-LEVEL-LABS</strong> &bull; <span class="brand-handle">the 0utspoken</span> &bull;
+          <strong>LOW-LEVEL-LABS</strong> &bull;
           Python stdlib &bull; TLS/JA4S &amp; ML-KEM &bull; HTTP/2 &amp; QUIC &bull; Linux TCP_INFO
         </div>
         <div class="footer-links">
@@ -2668,6 +2665,10 @@
           <span class="hm-v" id="hmUptime">—</span>
         </div>
       </aside>
+      <div class="footer-sig">
+        <span>by</span>
+        <button type="button" class="footer-author-btn" data-action="open-contact-modal" title="Contact &amp; Author Profile"><strong>the 0utspoken</strong></button>
+      </div>
     </footer>
   </div>
 
