@@ -1102,9 +1102,31 @@ class SecurityAndEngineTests(unittest.TestCase):
         self.assertEqual(parsed["cipher_hex"], "0x1301")
         self.assertEqual(parsed["key_share_group"], "X25519MLKEM768")
         self.assertTrue(parsed["pqc_supported"])
-        self.assertTrue(parsed["ja4s"].startswith("t1302h2_1301_"))
+        # TLS 1.3 ALPN lives in EncryptedExtensions (not plaintext ServerHello), so wire-pure JA4S uses "00"
+        self.assertTrue(parsed["ja4s"].startswith("t130200_1301_"))
+        self.assertEqual(parsed["wire_alpn"], "none")
+        self.assertEqual(parsed["alpn"], "h2")
+        self.assertEqual(parsed["extensions_length"], len(exts))
+        ext_len_sp = next((sp for sp in parsed["spans"] if sp["id"] == "ext-len"), None)
+        self.assertIsNotNone(ext_len_sp)
+        assert ext_len_sp is not None
+        self.assertEqual(rec[ext_len_sp["offset"] : ext_len_sp["offset"] + 2], struct.pack("!H", len(exts)))
         self.assertEqual(len(parsed["ja3s"]), 32)
         self.assertIn("16 03 03", parsed["hex_dump"])
+
+        # TLS 1.2 ServerHello WITH plaintext ALPN extension (0x0010) populates "h2" in JA4S
+        alpn_payload = struct.pack("!H", 3) + b"\x02h2"
+        exts_12 = struct.pack("!HH", 0x0010, len(alpn_payload)) + alpn_payload
+        sh_12 = (
+            struct.pack("!H", 0x0303) + b"\x22" * 32 + b"\x00"
+            + struct.pack("!HB", 0xC02F, 0) + struct.pack("!H", len(exts_12)) + exts_12
+        )
+        hs_12 = struct.pack("!B", 0x02) + len(sh_12).to_bytes(3, "big") + sh_12
+        rec_12 = struct.pack("!BHH", 0x16, 0x0303, len(hs_12)) + hs_12
+        parsed_12 = wire.parse_tls_server_hello(rec_12, negotiated_alpn="h2")
+        self.assertTrue(parsed_12["ok"])
+        self.assertEqual(parsed_12["wire_alpn"], "h2")
+        self.assertTrue(parsed_12["ja4s"].startswith("t1201h2_c02f_"))
 
         # 3) RFC 9113 HTTP/2 binary SETTINGS frame dissector
         h2_payload = struct.pack("!HIHIHI", 0x03, 256, 0x04, 65536, 0x05, 16384)
@@ -2053,10 +2075,27 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         st_abuse, _, raw_abuse = _wsgi_call(self.app, "GET", "/abuse")
         self.assertEqual(st_abuse, 200)
         self.assertIn(b"mailto:funcybot@gmail.com", raw_abuse)
+        self.assertIn(b"HTTP/2", raw_abuse)
+        self.assertIn(b"QUIC/HTTP3", raw_abuse)
 
         st_sectxt, _, raw_sectxt = _wsgi_call(self.app, "GET", "/.well-known/security.txt")
         self.assertEqual(st_sectxt, 200)
         self.assertIn(b"mailto:funcybot@gmail.com", raw_sectxt)
+        self.assertIn(b"/abuse\n", raw_sectxt)
+        self.assertIn(b"Policy: ", raw_sectxt)
+
+        # Repository licensing & FoxIO 1.1 notice + updated contact modal
+        repo_root = Path(__file__).resolve().parent
+        lic_txt = (repo_root / "LICENSE").read_text(encoding="utf-8")
+        notice_txt = (repo_root / "NOTICE").read_text(encoding="utf-8")
+        self.assertIn("MIT License", lic_txt)
+        self.assertIn("FoxIO License 1.1", notice_txt)
+        contact_start = html.index('id="contactModal"')
+        contact_end = html.index('id="cveDossierModal"')
+        contact_slice = html[contact_start:contact_end]
+        self.assertIn("/labs/fwlab/", contact_slice)
+        self.assertIn("/labs/uarch/", contact_slice)
+        self.assertNotIn("17 hands-on", contact_slice)
 
     def test_robots_no_contradiction_ip_blocklist_curated_stats_and_pruning(self) -> None:
         # 1) P0 #1: robots.txt warning MUST NOT be contradicted by a pass message claiming no leaks
@@ -2198,7 +2237,9 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(parsed["downgrade_sentinel"], "tls12-sentinel")
         self.assertEqual(parsed["extension_count"], 2)  # GREASE 0x2a2a excluded
         self.assertIn("ja4s", parsed)
-        self.assertTrue(parsed["ja4s"].startswith("t1302h2_1302_"))
+        self.assertTrue(parsed["ja4s"].startswith("t130200_1302_"))
+        self.assertEqual(parsed["wire_alpn"], "none")
+        self.assertEqual(parsed["alpn"], "h2")
 
         raw_bytes = bytes.fromhex(parsed["raw_hex"])
         span_map = {sp["id"]: sp for sp in parsed["spans"]}

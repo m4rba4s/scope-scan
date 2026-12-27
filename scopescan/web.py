@@ -754,7 +754,7 @@ class ScopeScanWSGIApp:
                 "===========================================\n\n"
                 "User-Agent: ScopeScan-Audit/3.0 (+https://low-level-labs.org/abuse)\n"
                 "Nature of traffic: Strictly read-only, passive perimeter posture checks\n"
-                "(HTTP HEAD/GET /, TLS handshake, DNS TXT/CAA/MX, robots.txt, security.txt).\n"
+                "(HTTP HEAD/GET /, TLS handshake, HTTP/2 SETTINGS, QUIC/HTTP3 UDP probe, DNS TXT/CAA/MX/HTTPS, robots.txt, security.txt).\n"
                 "No brute-force, no fuzzing, no exploitation, no credential testing.\n\n"
                 "Rate & Abuse Guardrails:\n"
                 "- Per-client sliding-window rate limits\n"
@@ -783,7 +783,7 @@ class ScopeScanWSGIApp:
                 f"Canonical: {base}/.well-known/security.txt\n"
                 "Preferred-Languages: en\n"
                 f"Expires: {expires}\n"
-                f"Policy: {base}/\n"
+                f"Policy: {base}/abuse\n"
             ).encode()
             return self._respond(
                 start_response,

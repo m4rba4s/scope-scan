@@ -91,3 +91,8 @@ curl -fsSL -X POST "https://low-level-labs.org/api/v1/audit" \
 cp .env.example .env
 docker compose -f docker-compose.prod.yml up -d --build
 ```
+
+## License & Third-Party Notices
+
+- **ScopeScan** is licensed under the **MIT License** — see [`LICENSE`](LICENSE).
+- **JA4S (JA4+ Suite):** The TLS `ServerHello` JA4S fingerprinting algorithm in [`scopescan/wire.py`](scopescan/wire.py) follows the FoxIO JA4+ specification governed by **FoxIO License 1.1** ([upstream license](https://github.com/FoxIO-LLC/ja4/blob/main/LICENSE)). Free for open-source, academic, and internal business use; commercial monetization or product bundling requires a FoxIO OEM license. See [`NOTICE`](NOTICE).

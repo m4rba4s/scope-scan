@@ -362,6 +362,12 @@
               <td>Cipher suite <code>TLS_AES_256_GCM_SHA384</code> (<code>0x1302</code>) + null compression (<code>0x00</code>).</td>
             </tr>
             <tr>
+              <td><code>0x4f</code></td>
+              <td>2 B</td>
+              <td><code>04 6e</code></td>
+              <td><code>extensions_length</code>: total byte length of ServerHello extensions (<code>1134</code> B = <code>1128</code> B <code>key_share</code> + <code>6</code> B <code>supported_versions</code>).</td>
+            </tr>
+            <tr>
               <td><code>0x51</code></td>
               <td>1,128 B</td>
               <td><code>00 33 04 64 11 ec 04 60 &hellip;</code></td>
@@ -435,9 +441,12 @@
         preference (<code>0x1302, 0x1303, 0x1301, &hellip;</code>) removed the confusion.
       </p>
       <p>
-        For FoxIO JA4S, RFC 8701 GREASE extension IDs (<code>(eid &amp; 0x0F0F) == 0x0A0A</code>) must be filtered out
+        For FoxIO JA4S, RFC 8701 GREASE extension IDs (<code>(eid &amp; 0x0F0F) == 0x0A0A and (eid &gt;&gt; 8) == (eid &amp; 0xFF)</code>) must be filtered out
         before counting extensions and hashing the comma-separated hex list with SHA-256, and the final fingerprint must be
-        emitted in lowercase (<code>t1302h2_1302_234ea6891581</code>).
+        emitted in lowercase (<code>t130200_1302_234ea6891581</code>). Note the <code>00</code> in the ALPN slot: in TLS 1.3
+        (RFC 8446 &sect;4.3.1), ALPN is encrypted inside <code>EncryptedExtensions</code> rather than sent in plaintext
+        <code>ServerHello</code>, so passive wire dissectors cannot see it and emit <code>00</code>. ScopeScan keeps JA4S
+        wire-pure and displays the negotiated ALPN (<code>h2</code>) separately from the parallel <code>ssl</code> connection.
       </p>
 
       <h3>Pitfall 4: Single-Resolve IP Pinning &amp; Kernel <code>TCP_INFO</code></h3>

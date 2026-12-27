@@ -1,0 +1,20 @@
+Third-Party Notices
+===================
+
+ScopeScan is licensed under the MIT License (see LICENSE).
+
+FoxIO JA4S (JA4+ Suite) — FoxIO License 1.1
+-------------------------------------------
+`scopescan/wire.py` implements the JA4S TLS ServerHello fingerprinting method
+from the FoxIO JA4+ specification:
+
+- Upstream repository & license text:
+  https://github.com/FoxIO-LLC/ja4/blob/main/LICENSE
+- Summary (not legal advice — read the full license text above):
+  - Open-source, academic, and internal business use are permitted without fee.
+  - Copyright/license notices and a link to the FoxIO License 1.1 text must be
+    preserved on redistribution.
+  - Direct or indirect commercial monetization or embedding JA4+ generation
+    into a commercial product requires a commercial OEM license from FoxIO, LLC.
+- Note: The base `JA4` client fingerprint is separately licensed under
+  BSD 3-Clause, whereas `JA4S` is under FoxIO License 1.1.

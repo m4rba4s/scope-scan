@@ -429,7 +429,10 @@
         <li><strong>Exact 2-pass lowering:</strong> Every DSL program is assembled into raw 8-byte little-endian <code>struct bpf_insn</code> bytes, including 2-slot <code>LD_IMM64</code> with <code>BPF_PSEUDO_MAP_FD</code> for map references and 64-bit immediates.</li>
         <li><strong>Persistent Node.js oracle:</strong> <code>research/ebpf_oracle.js</code> keeps one V8 process alive over NDJSON pipes so JS verification runs at over 1,100 programs/second alongside the live kernel.</li>
         <li><strong>Six structured generators:</strong> <code>scalar_bounds_chain</code>, <code>alu32_subreg_trap</code>, <code>signed_unsigned_cross</code>, <code>pkt_ptr_math</code>, <code>stack_and_map_lifecycle</code>, and <code>reg_to_reg_branch</code>.</li>
-        <li><strong>Reproducible baseline:</strong> <code>Linux 7.3.9-300.fc45.x86_64</code> (<code>sudo python3 research/ebpf_diff_fuzzer.py --count 2000 --seed 1337 --check-state-drift</code>)</li>
+        <li><strong>Reproducible baseline &amp; 50k sweep:</strong>
+          <code>sudo python3 research/ebpf_diff_fuzzer.py --count 2000 --seed 1337 --check-state-drift</code> (2k baseline) &middot;
+          <code>sudo python3 research/ebpf_diff_fuzzer.py --count 10000 --seeds 1337,2026,4242,9001,31337 --check-state-drift</code> (50k 5-seed sweep on Linux <code>7.3.9-300.fc45.x86_64</code>)
+        </li>
       </ul>
 
       <div class="kpi-grid">
@@ -438,9 +441,9 @@
         <div class="kpi"><div class="kpi-lbl">6 Missions (×2 var)</div><div class="kpi-val green">12 / 12 Agree</div></div>
         <div class="kpi"><div class="kpi-lbl">Agree (Pass / Rej)</div><div class="kpi-val">24,309 / 18,968</div></div>
         <div class="kpi">
-          <div class="kpi-lbl">Class A Unsound</div>
+          <div class="kpi-lbl">SIM_ACCEPT / KERNEL_REJECT</div>
           <div class="kpi-val amber">15 / 50,000</div>
-          <div class="kpi-sub">All 15 accepted on unreachable dead paths (0 runtime unsound)</div>
+          <div class="kpi-sub">All 15 on unreachable dead branches (0 runtime unsound)</div>
         </div>
         <div class="kpi">
           <div class="kpi-lbl">Class B (50k)</div>
@@ -492,7 +495,7 @@
               <td>Invalid shifts, <code>R1=ctx</code> &amp; <code>imm32</code> sign-ext all caught</td>
             </tr>
             <tr>
-              <td><code>CLASS_A_UNSOUND</code></td>
+              <td><code>SIM_ACCEPT / KERNEL_REJECT</code><br /><span class="badge muted">CLASS_A</span></td>
               <td class="num">21</td>
               <td class="num">2</td>
               <td class="num">12</td>
@@ -573,7 +576,7 @@
               <td class="num">92</td>
               <td class="num">2,572</td>
               <td class="num">2,572</td>
-              <td><code>fp-16</code> load (1,574) + uninit map key <code>[r10-8]</code> (998) allowed under <code>CAP_PERFMON</code> (<code>allow_uninit_stack</code> / <code>allow_ptr_leaks</code>) &mdash; <span class="badge muted">INTENTIONAL (EBPF-005)</span></td>
+              <td><code>fp-16</code> load (1,574) + uninit map key <code>[r10-8]</code> (998): real Linux XDP always requires privileges (<code>CAP_BPF</code>/<code>CAP_NET_ADMIN</code>; <code>CAP_PERFMON</code> allows uninit stack reads). The browser lab intentionally simplifies this by enforcing strict stack initialization &mdash; <span class="badge muted">SIMPLIFICATION (EBPF-005)</span></td>
             </tr>
             <tr>
               <td>Reg-vs-reg scalar branch</td>
@@ -906,9 +909,9 @@ math between map_value pointer and -4294967296 is not allowed</pre>
                 Uninitialized stack reads (<code>fp-16</code> load &amp; uninit map key <code>[r10 - 4]</code> / <code>[r10 - 8]</code>)<br />
                 <a class="btn" href="/labs/ebpf/#code=bW92IHIxLCAxCm1vdiByMiwgcjEwCmFkZCByMiwgLTQKY2FsbCBicGZfbWFwX2xvb2t1cF9lbGVtCmV4aXQ">Open in Lab →</a>
               </td>
-              <td>Sim: REJECT (enforces unprivileged safety)<br />Kernel (<code>CAP_PERFMON</code>): ACCEPT (<code>allow_uninit_stack</code> / <code>allow_ptr_leaks</code>)</td>
-              <td><span class="badge muted">INTENTIONAL</span></td>
-              <td>By design (lab enforces unprivileged stack initialization)</td>
+              <td>Sim: REJECT (teaching simplification: enforces strict stack init)<br />Kernel (<code>CAP_PERFMON</code>): ACCEPT (<code>allow_uninit_stack</code>; note real XDP cannot be loaded unprivileged)</td>
+              <td><span class="badge muted">SIMPLIFICATION</span></td>
+              <td>Deliberate teaching simplification (not unprivileged XDP emulation)</td>
             </tr>
             <tr>
               <td><code>EBPF-006</code></td>

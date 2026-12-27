@@ -2850,7 +2850,7 @@
         <div>
           <h2 class="sx-24">Low-Level Security Training Labs &mdash; by the 0utspoken</h2>
           <div class="sx-25">
-            Interactive userland, Linux kernel, and eBPF/XDP simulators running 100% safely in your browser
+            Interactive userland, Linux kernel, eBPF/XDP, UEFI firmware, and Rust/WASM uArch/JIT simulators running 100% safely in your browser
           </div>
         </div>
         <div class="sx-26">
@@ -3159,32 +3159,25 @@
         </div>
 
         <div class="dossier-step">
-          <strong>Flagship Open-Source Portfolio</strong>
-          <div class="grid-2-eq sx-11">
-            <div class="sx-37">
-              <strong class="sx-38">ScopeScan</strong>
-              <div class="sx-39">
-                Zero-dep Python stdlib perimeter posture engine with raw TLS/JA4S &amp; ML-KEM, HTTP/2 frames, CISA KEV CVE matching, and SARIF 2.1.0 export.
-              </div>
-              <a class="cve-link" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">m4rba4s/scope-scan ↗</a>
-            </div>
-            <div class="sx-37">
-              <strong class="sx-40">ASLR, KASLR &amp; eBPF XDP Interactive Labs</strong>
-              <div class="sx-39">
-                17 hands-on userland, Linux kernel, and eBPF verifier/XDP challenges (format strings, ROP, Spectre v1, ALU32/64 traps, XDP DDoS filters).
-              </div>
-              <div class="sx-41">
-                <a class="cve-link" href="/labs/aslr/">Open ASLR Lab</a>
-                <a class="cve-link" href="/labs/kaslr/">Open KASLR Lab</a>
-                <a class="cve-link" href="/labs/ebpf/">Open eBPF &amp; XDP Lab</a>
-                <a class="cve-link" href="https://github.com/m4rba4s/KASLR-advantures" target="_blank" rel="noopener noreferrer">Repos ↗</a>
-              </div>
-            </div>
+          <strong>Interactive Labs (41 Challenges &bull; 5 Suites)</strong>
+          <div class="sx-39">
+            All five browser-sandboxed suites run locally with zero server execution — full details live in the Contact tab and Labs overview.
+          </div>
+          <div class="sx-41">
+            <a class="cve-link" href="/labs/aslr/">ASLR (5)</a>
+            <a class="cve-link" href="/labs/kaslr/">KASLR (6)</a>
+            <a class="cve-link" href="/labs/ebpf/">eBPF &amp; XDP (6)</a>
+            <a class="cve-link" href="/labs/fwlab/">Firmware (9)</a>
+            <a class="cve-link" href="/labs/uarch/">uArch &amp; JIT (15)</a>
+            <a class="cve-link" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">ScopeScan ↗</a>
           </div>
         </div>
       </div>
       <div class="modal-foot">
-        <button class="btn sm green" type="button" data-action="switch-contact-to-arch">Open Architecture &amp; Proof</button>
+        <div class="sx-22">
+          <button class="btn sm primary" type="button" data-action="set-view" data-arg="contact">Open Full Contact Tab</button>
+          <button class="btn sm green" type="button" data-action="switch-contact-to-arch">Architecture &amp; Proof</button>
+        </div>
         <button class="btn sm" type="button" data-action="close-contact-modal">Close (Esc)</button>
       </div>
     </div>
@@ -3456,7 +3449,7 @@
         { id: 'hdr-csp-ok', category: 'headers', title: 'Content-Security-Policy (SHA-256 Locked)', status: 'pass', severity: 'info', delta: 0, evidence: "default-src 'none'; script-src 'sha256-...' 'self'; frame-ancestors 'none'", reference: 'OWASP OSHP', remediation_topic: 'headers' },
         { id: 'hdr-coop-corp-ok', category: 'headers', title: 'Cross-Origin Isolation (COOP / CORP)', status: 'pass', severity: 'info', delta: 0, evidence: 'COOP: same-origin, CORP: same-origin', reference: 'OWASP OSHP', remediation_topic: 'headers' },
         { id: 'tls-proto-ok', category: 'tls', title: 'TLS 1.3 & Certificate Validity', status: 'pass', severity: 'info', delta: 0, evidence: 'TLSv1.3 • TLS_AES_256_GCM_SHA384 (256-bit) • 63d left (CDN Edge)', reference: 'Mozilla TLS', remediation_topic: 'tls' },
-        { id: 'wire-pqc-kex', category: 'tls', title: 'Hybrid PQ TLS Key Exchange (X25519MLKEM768)', status: 'pass', severity: 'info', delta: 0, evidence: 'Negotiated hybrid PQ key exchange X25519MLKEM768 (JA4S=t1302h2_1302_234ea6891581); certificate signatures/authentication remain classical.', reference: 'NIST FIPS 203 / RFC 8446', remediation_topic: 'tls' },
+        { id: 'wire-pqc-kex', category: 'tls', title: 'Hybrid PQ TLS Key Exchange (X25519MLKEM768)', status: 'pass', severity: 'info', delta: 0, evidence: 'Negotiated hybrid PQ key exchange X25519MLKEM768 (JA4S=t130200_1302_234ea6891581); certificate signatures/authentication remain classical.', reference: 'NIST FIPS 203 / RFC 8446', remediation_topic: 'tls' },
         { id: 'wire-h2-rapid-reset', category: 'http2', title: 'HTTP/2 SETTINGS Stream Cap', status: 'pass', severity: 'info', delta: 0, evidence: 'MAX_CONCURRENT_STREAMS=256 (hardened)', reference: 'RFC 9113', remediation_topic: 'tls' },
         { id: 'hygiene-sectxt-ok', category: 'hygiene', title: 'RFC 9116 security.txt', status: 'pass', severity: 'info', delta: 0, evidence: 'Valid Contact & Expires fields served over HTTPS', reference: 'RFC 9116', remediation_topic: 'hygiene' }
       ],
@@ -4101,8 +4094,9 @@
           el('div', { class: 'meta-lbl', text: 'TLS ServerHello Wire (Hybrid PQ Probe)' }),
           el('div', { class: 'meta-val', text: wireTls.ok ? `${wireTls.negotiated_version} • ${wireTls.cipher_hex} (${wireTls.wire_bytes}B)` : (wireTls.error || 'Unavailable') }),
           el('div', { class: 'u-mono-col' },
-            wireTls.ok ? el('span', { class: 'u-break-all', text: `JA4S: ${String(wireTls.ja4s || '').toLowerCase()}` }) : null,
-            wireTls.ok ? el('span', { class: 'u-break-all', text: `JA3S: ${String(wireTls.ja3s || '').toLowerCase()} • ${wireTls.extension_count} ext` }) : null
+            wireTls.ok ? el('span', { class: 'u-break-all', text: `JA4S (wire SH): ${String(wireTls.ja4s || '').toLowerCase()}` }) : null,
+            wireTls.ok ? el('span', { class: 'u-break-all', text: `JA3S: ${String(wireTls.ja3s || '').toLowerCase()} • ${wireTls.extension_count} ext` }) : null,
+            (wireH2.alpn || wireTls.alpn) ? el('span', { class: 'u-break-all', text: `ALPN: ${wireH2.alpn || wireTls.alpn} (wire SH: ${wireTls.wire_alpn || 'none'})` }) : null
           )
         ),
         el('div', { class: 'meta-box' },

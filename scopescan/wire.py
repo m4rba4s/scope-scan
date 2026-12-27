@@ -2,7 +2,7 @@
 
 Performs strictly passive, SSRF-pinned low-level network inspection:
 1. Raw TLS ClientHello builder & binary ServerHello dissector (RFC 8446 / 5246):
-   - Computes FoxIO JA4S and legacy JA3S server fingerprints
+   - Computes FoxIO JA4S (wire-pure ServerHello ALPN; see NOTICE for FoxIO License 1.1) and legacy JA3S server fingerprints
    - Detects Post-Quantum key exchange (X25519MLKEM768 / Kyber)
    - Extracts ServerHello extensions & Wireshark-style Hex/ASCII dump
 2. Linux kernel `struct tcp_info` L4 telemetry via `getsockopt(IPPROTO_TCP, TCP_INFO)`:
@@ -381,9 +381,19 @@ def parse_tls_server_hello(wire_bytes: bytes, *, negotiated_alpn: str = "") -> d
             "kind": "cipher",
         })
 
+    ext_total_len = 0
     if off + 2 <= len(sh):
+        ext_len_wire_off = 9 + off
         ext_total_len = struct.unpack("!H", sh[off : off + 2])[0]
         off += 2
+        if ext_len_wire_off + 2 <= rec_limit:
+            spans.append({
+                "id": "ext-len",
+                "label": f"Extensions Length ({ext_total_len}B)",
+                "offset": ext_len_wire_off,
+                "length": 2,
+                "kind": "ext",
+            })
         ext_end = min(len(sh), off + ext_total_len)
         while off + 4 <= ext_end:
             ext_start_in_sh = off
@@ -431,15 +441,18 @@ def parse_tls_server_hello(wire_bytes: bytes, *, negotiated_alpn: str = "") -> d
             ext_details.append(detail_entry)
 
     ver_name, ver_ja4 = TLS_VERSIONS.get(negotiated_ver, (f"0x{negotiated_ver:04x}", "00"))
-    effective_alpn = alpn_from_sh or negotiated_alpn
-    if effective_alpn == "h2":
+    # JA4S MUST use only the plaintext ALPN present in ServerHello (0x0010).
+    # In TLS 1.3 (RFC 8446 §4.3.1), ALPN lives in encrypted EncryptedExtensions,
+    # so passive wire tools emit "00" in the ALPN slot; negotiated_alpn is reported separately.
+    if alpn_from_sh == "h2":
         alpn_ja4 = "h2"
-    elif effective_alpn == "http/1.1":
+    elif alpn_from_sh == "http/1.1":
         alpn_ja4 = "h1"
-    elif len(effective_alpn) >= 2 and effective_alpn[0].isalnum() and effective_alpn[-1].isalnum():
-        alpn_ja4 = f"{effective_alpn[0]}{effective_alpn[-1]}"
+    elif len(alpn_from_sh) >= 2 and alpn_from_sh[0].isalnum() and alpn_from_sh[-1].isalnum():
+        alpn_ja4 = f"{alpn_from_sh[0]}{alpn_from_sh[-1]}"
     else:
         alpn_ja4 = "00"
+    effective_alpn = alpn_from_sh or negotiated_alpn
 
     # FoxIO JA4S filters RFC 8701 GREASE identifiers before counting & hashing extensions.
     ja4_ext_ids = [e for e in ext_ids if not _is_grease(e)]
@@ -467,9 +480,12 @@ def parse_tls_server_hello(wire_bytes: bytes, *, negotiated_alpn: str = "") -> d
         "downgrade_sentinel": downgrade_sentinel,
         "key_share_group": group_name or ("ECDHE/RSA (TLS 1.2 ServerKeyExchange)" if negotiated_ver <= 0x0303 else "unknown"),
         "pqc_supported": pqc_supported,
+        "wire_alpn": alpn_from_sh or "none",
+        "negotiated_alpn": negotiated_alpn or "none",
         "alpn": effective_alpn or "none",
         "ja4s": ja4s,
         "ja3s": ja3s,
+        "extensions_length": ext_total_len,
         "extension_count": len(ja4_ext_ids),
         "extensions": ext_details,
         "spans": spans,
