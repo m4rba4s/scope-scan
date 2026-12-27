@@ -2078,6 +2078,31 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertIn(b"HTTP/2", raw_abuse)
         self.assertIn(b"QUIC/HTTP3", raw_abuse)
 
+        st_robots, _, raw_robots = _wsgi_call(self.app, "GET", "/robots.txt")
+        self.assertEqual(st_robots, 200)
+        self.assertIn(b"Sitemap: ", raw_robots)
+        self.assertIn(b"/sitemap.xml\n", raw_robots)
+
+        st_sm, hdrs_sm, raw_sm = _wsgi_call(self.app, "GET", "/sitemap.xml")
+        self.assertEqual(st_sm, 200)
+        self.assertIn("application/xml", hdrs_sm.get("content-type", ""))
+        import xml.etree.ElementTree as ET
+
+        sm_root = ET.fromstring(raw_sm)
+        locs = [el.text or "" for el in sm_root.iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
+        for expected_path in (
+            "/research/",
+            "/writeups/tls-serverhello/",
+            "/labs/aslr/",
+            "/labs/kaslr/",
+            "/labs/ebpf/",
+            "/labs/fwlab/",
+            "/labs/uarch/",
+            "/abuse",
+        ):
+            self.assertTrue(any(loc.endswith(expected_path) for loc in locs), expected_path)
+        self.assertFalse(any("/r/" in loc or "/diff/" in loc for loc in locs))
+
         st_sectxt, _, raw_sectxt = _wsgi_call(self.app, "GET", "/.well-known/security.txt")
         self.assertEqual(st_sectxt, 200)
         self.assertIn(b"mailto:funcybot@gmail.com", raw_sectxt)

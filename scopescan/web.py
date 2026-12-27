@@ -723,6 +723,7 @@ class ScopeScanWSGIApp:
             )
 
         if path == "/robots.txt":
+            base = (self.config.public_base_url or "https://low-level-labs.org").rstrip("/")
             robots_txt = (
                 "User-agent: *\n"
                 "Allow: /\n"
@@ -735,12 +736,43 @@ class ScopeScanWSGIApp:
                 "Allow: /research/\n"
                 "Disallow: /r/\n"
                 "Disallow: /diff/\n"
+                f"\nSitemap: {base}/sitemap.xml\n"
             ).encode()
             return self._respond(
                 start_response,
                 "200 OK",
                 "text/plain; charset=utf-8",
                 robots_txt,
+                cache_control="public, max-age=3600",
+                head_only=head_only,
+                req_id=req_id,
+            )
+
+        if path == "/sitemap.xml":
+            base = (self.config.public_base_url or "https://low-level-labs.org").rstrip("/")
+            public_paths = (
+                "/",
+                "/research/",
+                "/writeups/tls-serverhello/",
+                "/labs/aslr/",
+                "/labs/kaslr/",
+                "/labs/ebpf/",
+                "/labs/fwlab/",
+                "/labs/uarch/",
+                "/abuse",
+            )
+            url_entries = "".join(f"  <url><loc>{base}{p}</loc></url>\n" for p in public_paths)
+            sitemap_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                f"{url_entries}"
+                "</urlset>\n"
+            ).encode("utf-8")
+            return self._respond(
+                start_response,
+                "200 OK",
+                "application/xml; charset=utf-8",
+                sitemap_xml,
                 cache_control="public, max-age=3600",
                 head_only=head_only,
                 req_id=req_id,
