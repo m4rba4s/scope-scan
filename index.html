@@ -275,9 +275,8 @@
     /* Dry, frameless horizontal connection summary in footer */
     .footer-meta {
       width: 100%;
-      margin-top: 2px;
-      padding-top: 12px;
-      border-top: 1px solid var(--border-soft);
+      margin-top: 0;
+      padding-top: 2px;
       display: flex;
       flex-direction: row;
       flex-wrap: wrap;
@@ -1112,8 +1111,8 @@
       align-items: center;
       gap: 10px 18px;
       width: 100%;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--border-soft);
+      padding-top: 12px;
+      border-top: 1px solid var(--border-soft);
       font-family: var(--mono);
       font-size: 0.71rem;
       color: #cbd5e1;
@@ -2621,13 +2620,6 @@
     </section>
 
     <footer class="site-footer">
-      <div class="status-strip" id="statusStrip" aria-label="System status and roadmap">
-        <span class="st-item"><span class="st-dot ok" aria-hidden="true"></span><span class="st-muted">IPv4 Egress:</span><strong>Operational</strong></span>
-        <span class="st-item" id="stIpv6Item" title="Dual-stack AAAA discovery is live; dedicated IPv6 egress node on roadmap"><span class="st-dot plan" id="stIpv6Dot" aria-hidden="true"></span><span class="st-muted">IPv6 Egress:</span><strong id="stIpv6Text">Planned</strong></span>
-        <span class="st-item"><span class="st-dot info" aria-hidden="true"></span><span class="st-muted">CVE Feed:</span><strong id="stCveFeed">Synced</strong></span>
-        <span class="st-item"><span class="st-muted">Scan p50/p95:</span><strong id="stLatency">—</strong></span>
-        <span class="st-item"><span class="st-muted">Uptime:</span><strong id="stUptime">—</strong></span>
-      </div>
       <div class="footer-main-row">
         <div>
           <strong>LOW-LEVEL-LABS</strong> &bull; <span class="brand-handle">the 0utspoken</span> &bull;
@@ -2644,6 +2636,12 @@
           <a class="btn sm" href="https://medium.com/@funcybot" target="_blank" rel="noopener noreferrer">Medium ↗</a>
           <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
         </div>
+      </div>
+      <div class="status-strip" id="statusStrip" aria-label="System status and roadmap">
+        <span class="st-item"><span class="st-dot ok" aria-hidden="true"></span><span class="st-muted">IPv4 Egress:</span><strong>Operational</strong></span>
+        <span class="st-item" id="stIpv6Item" title="Dual-stack AAAA discovery is live; dedicated IPv6 egress node on roadmap"><span class="st-dot plan" id="stIpv6Dot" aria-hidden="true"></span><span class="st-muted">IPv6 Egress:</span><strong id="stIpv6Text">Planned</strong></span>
+        <span class="st-item"><span class="st-dot info" aria-hidden="true"></span><span class="st-muted">CVE Feed:</span><strong id="stCveFeed">Synced</strong></span>
+        <span class="st-item"><span class="st-muted">Scan p50/p95:</span><strong id="stLatency">—</strong></span>
       </div>
       <aside class="footer-meta" id="footerMeta" aria-label="Client connection summary">
         <div class="hm-row">
@@ -5397,8 +5395,8 @@
       if (stFeed) stFeed.textContent = cveCount > 0 ? `${ageText} (${cveCount.toLocaleString()} CVEs)` : ageText;
       const stLat = document.getElementById('stLatency');
       if (stLat) stLat.textContent = latText;
-      const stUp = document.getElementById('stUptime');
-      if (stUp) stUp.textContent = upText;
+      const hmUp = document.getElementById('hmUptime');
+      if (hmUp && state.uptimeSec !== null) hmUp.textContent = upText;
 
       const v6State = String((state.capabilities && state.capabilities.ipv6_egress) || 'planned').toLowerCase();
       const v6Op = v6State === 'operational';
