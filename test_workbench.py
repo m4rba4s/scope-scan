@@ -1978,13 +1978,12 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertEqual(spoof_data["country"], "N/A")
         self.assertEqual(spoof_data["edge_colo"], "DIRECT")
 
+        self.assertNotIn('id="hdrMeta"', html)
+        self.assertNotIn('class="hero-offer"', html)
         for needle in (
-            'id="hdrMeta"',
-            'id="hmIpBtn"',
-            'id="hmAgent"',
-            'id="hmFp"',
-            'id="hmUptime"',
-            'data-action="copy-client-ip"',
+            "scoreTopDrivers",
+            "mod-toggle",
+            'id="audit-scanner"',
         ):
             self.assertIn(needle, html)
         self.assertNotIn('id="htSparkSvg"', html)

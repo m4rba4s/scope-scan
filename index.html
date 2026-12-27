@@ -29,7 +29,7 @@
       --border: #223047;
       --border-soft: #1a2538;
       --text: #eef4fb;
-      --muted: #8fa3bc;
+      --muted: #9eb3cc;
       --accent: #38bdf8;
       --indigo: #818cf8;
       --green: #22c55e;
@@ -394,31 +394,32 @@
 
     .nav-btn {
       font-family: var(--mono);
-      font-size: 0.76rem;
-      font-weight: 700;
+      font-size: 0.78rem;
+      font-weight: 600;
       padding: 7px 12px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-2);
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
       color: var(--muted);
       cursor: pointer;
       transition: all 0.14s ease;
     }
-    .nav-btn:hover { color: var(--text); border-color: var(--accent); }
+    .nav-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); border-color: var(--border-soft); }
     .nav-btn.active {
-      background: rgba(56, 189, 248, 0.16);
-      border-color: var(--accent);
-      color: #e0f2fe;
+      background: rgba(255, 255, 255, 0.07);
+      border-color: #334155;
+      color: #f8fafc;
+      font-weight: 700;
     }
     .nav-btn.sim-tab.active {
-      background: rgba(245, 158, 11, 0.18);
-      border-color: var(--amber);
-      color: #fde68a;
+      background: rgba(255, 255, 255, 0.07);
+      border-color: #334155;
+      color: #f8fafc;
     }
     .nav-btn.purple-tab.active {
-      background: rgba(129, 140, 248, 0.2);
-      border-color: var(--indigo);
-      color: #e0e7ff;
+      background: rgba(255, 255, 255, 0.07);
+      border-color: #334155;
+      color: #f8fafc;
     }
     .nav-btn.labs-tab {
       border-color: rgba(56, 189, 248, 0.4);
@@ -468,7 +469,9 @@
     }
     .btn:hover { border-color: var(--accent); transform: translateY(-1px); }
     .btn:disabled { opacity: 0.55; cursor: wait; transform: none; }
-    .btn.primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: #38bdf8; color: #fff; }
+    .btn.primary { background: #2563eb; border-color: #3b82f6; color: #f8fafc; font-weight: 700; }
+    .btn.primary:hover:not(:disabled) { background: #1d4ed8; border-color: #60a5fa; }
+    .btn.active-tab { background: rgba(255, 255, 255, 0.08); border-color: #475569; color: #f8fafc; }
     .btn.green { background: rgba(34, 197, 94, 0.16); border-color: rgba(34, 197, 94, 0.5); color: #86efac; }
     .btn.amber { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.5); color: #fde68a; }
     .btn.sm { padding: 5px 10px; font-size: 0.71rem; border-radius: 7px; }
@@ -591,11 +594,10 @@
       #patchStudioCard { position: static; }
     }
 
-    /* Hero Scanner */
+    /* Primary Scanner Card (calm border; accent reserved for CTA) */
     .hero-scan {
-      background: linear-gradient(135deg, rgba(15, 22, 35, 0.98), rgba(16, 27, 46, 0.94));
-      border: 1px solid rgba(56, 189, 248, 0.36);
-      border-top: 2px solid rgba(56, 189, 248, 0.75);
+      background: linear-gradient(180deg, rgba(15, 22, 35, 0.96), rgba(11, 17, 28, 0.96));
+      border: 1px solid var(--border);
       border-radius: var(--radius);
       padding: 20px 22px;
       box-shadow: var(--shadow);
@@ -620,27 +622,92 @@
 
     .chip {
       font-family: var(--mono);
-      font-size: 0.71rem;
-      font-weight: 700;
+      font-size: 0.74rem;
+      font-weight: 600;
       padding: 4px 10px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: #080d16;
-      color: var(--muted);
+      border-radius: 6px;
+      border: 1px solid var(--border-soft);
+      background: rgba(11, 17, 28, 0.8);
+      color: #cbd5e1;
       cursor: pointer;
     }
+    .chip:hover { border-color: #334155; color: #f8fafc; }
     .chip.on {
-      border-color: rgba(56, 189, 248, 0.55);
-      background: rgba(56, 189, 248, 0.14);
-      color: #e0f2fe;
+      border-color: #334155;
+      background: rgba(255, 255, 255, 0.06);
+      color: #f8fafc;
     }
+    .mod-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      font-weight: 500;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: rgba(15, 22, 35, 0.45);
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .mod-toggle:hover { color: #eef4fb; background: rgba(255, 255, 255, 0.04); }
+    .mod-toggle.on {
+      border-color: #1e2d44;
+      background: rgba(15, 22, 35, 0.85);
+      color: #cbd5e1;
+    }
+    .mod-toggle-mark { font-size: 0.78rem; color: #64748b; }
+    .mod-toggle.on .mod-toggle-mark { color: #22c55e; }
 
     /* Score Hero Strip */
     .result-hero {
       display: grid;
-      grid-template-columns: 240px 1fr;
+      grid-template-columns: 285px 1fr;
       gap: 16px;
       margin-top: 16px;
+    }
+    .score-drivers {
+      width: 100%;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-soft);
+      text-align: left;
+    }
+    .score-drivers-head {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .score-driver-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      font-size: 0.78rem;
+      line-height: 1.38;
+      color: #e2e8f0;
+      margin-bottom: 5px;
+    }
+    .score-driver-delta {
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 0.74rem;
+      padding: 1px 6px;
+      border-radius: 5px;
+      flex-shrink: 0;
+    }
+    .score-driver-delta.high { color: #fca5a5; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.4); }
+    .score-driver-delta.med { color: #fde68a; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.4); }
+    .score-driver-title { min-width: 0; overflow-wrap: anywhere; }
+    .score-disclaimer {
+      font-size: 0.78rem;
+      color: var(--muted);
+      line-height: 1.45;
+      margin-top: 8px;
     }
     @media (max-width: 820px) {
       .result-hero { grid-template-columns: 1fr; }
@@ -698,7 +765,7 @@
       border-radius: 10px;
       padding: 10px 12px;
     }
-    .meta-lbl { font-family: var(--mono); font-size: 0.67rem; text-transform: uppercase; color: var(--muted); }
+    .meta-lbl { font-family: var(--mono); font-size: 0.74rem; text-transform: uppercase; color: var(--muted); }
     .meta-val { font-family: var(--mono); font-size: 0.85rem; font-weight: 700; margin-top: 3px; word-break: break-word; }
 
     .action-strip {
@@ -1801,8 +1868,8 @@
     .u-row-center { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
     .u-muted-sm { font-size: 0.78rem; color: var(--muted); }
     .u-muted-md { font-size: 0.82rem; color: var(--muted); padding: 8px 0; }
-    .u-muted-xs { font-size: 0.75rem; color: var(--muted); }
-    .u-mono-xs { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); }
+    .u-muted-xs { font-size: 0.78rem; color: var(--muted); line-height: 1.45; }
+    .u-mono-xs { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
     .u-mono-sm { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); }
     .u-mono-td { font-family: var(--mono); font-size: 0.73rem; }
     .u-mono-td-b { font-family: var(--mono); font-weight: 700; }
@@ -1856,10 +1923,10 @@
     .u-mt-0-mb-10 { margin-top: 0; margin-bottom: 10px; }
     .u-mt-0-mb-12 { margin-top: 0; margin-bottom: 12px; }
     .sx-01 { margin-bottom:4px; }
-    .sx-02 { font-size:0.83rem;color:var(--muted); }
+    .sx-02 { font-size:0.86rem;color:#b6c7dc; }
     .sx-03 { margin-top:9px; }
-    .sx-04 { font-family:var(--mono);font-size:0.7rem;color:var(--muted); }
-    .sx-05 { font-size:0.82rem;color:var(--muted); }
+    .sx-04 { font-family:var(--mono);font-size:0.76rem;color:var(--muted); }
+    .sx-05 { font-size:0.86rem;color:#b6c7dc; }
     .sx-06 { margin-top:16px; }
     .sx-07 { font-size:0.81rem;color:var(--muted);margin-bottom:10px; }
     .sx-08 { display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px; }
@@ -2321,57 +2388,14 @@
         <button class="nav-btn" id="navContact" data-action="set-view" data-arg="contact">Contact</button>
         <span class="nav-divider" aria-hidden="true"></span>
         <div class="nav-utils">
-          <button class="btn sm" id="navCicdBtn" data-action="open-cicd-modal">CI/CD</button>
-          <button class="btn sm" data-action="open-arch-modal">Architecture</button>
-          <a class="btn sm" href="/research/">Research</a>
-          <a class="btn sm" href="/writeups/tls-serverhello/">Writeup</a>
           <button class="btn sm" data-action="print-pdf">PDF</button>
         </div>
       </nav>
       </div>
-
-      <aside class="hdr-meta" id="hdrMeta" aria-label="Client connection summary">
-        <div class="hm-row">
-          <span class="hm-k">IP</span>
-          <span class="hm-v"><button type="button" class="hm-ip-btn" id="hmIpBtn" data-action="copy-client-ip" title="Click to copy your visible IP">—</button><span class="hm-cc" id="hmCountry"></span></span>
-        </div>
-        <div class="hm-row">
-          <span class="hm-k">PROTO</span>
-          <span class="hm-v" id="hmProto">—</span>
-        </div>
-        <div class="hm-row">
-          <span class="hm-k">AGENT</span>
-          <span class="hm-v" id="hmAgent">—</span>
-        </div>
-        <div class="hm-row">
-          <span class="hm-k">FP</span>
-          <span class="hm-v hm-fp" id="hmFp" title="HTTP request header fingerprint (SHA-256[:12])">—</span>
-        </div>
-        <div class="hm-row">
-          <span class="hm-k">UPTIME</span>
-          <span class="hm-v" id="hmUptime">—</span>
-        </div>
-      </aside>
     </header>
 
     <!-- VIEW 1: PASSIVE PERIMETER AUDIT -->
     <section class="view-section active" id="viewAudit">
-      <section class="hero-offer" aria-label="ScopeScan overview">
-        <div class="hero-offer-kicker">Perimeter &amp; Wire Telemetry Engine &bull; Python Stdlib (MIT)</div>
-        <h2 class="hero-offer-title">Zero-dependency perimeter &amp; TLS/QUIC telemetry engine for CI/CD</h2>
-        <p class="hero-offer-desc">
-          Raw TLS ServerHello/ML-KEM, HTTP/2 &amp; QUIC dissectors, CISA KEV + EPSS intelligence, and SARIF 2.1.0 pull-request gates &mdash; paired with browser-sandboxed security labs and kernel research.
-        </p>
-        <div class="hero-offer-actions">
-          <a class="btn sm primary" href="#audit-scanner">Run Live Audit &darr;</a>
-          <a class="btn sm" href="#cicd-gate-preview">CI/CD PR Gate &darr;</a>
-          <button type="button" class="btn sm" data-action="open-arch-modal">Architecture &amp; Metrics</button>
-          <a class="btn sm" href="#interactive-labs">Interactive Labs (41) &darr;</a>
-          <a class="btn sm" href="/research/">Research Log &rarr;</a>
-        </div>
-      </section>
-
-      <div class="home-kicker">01 &bull; Perimeter Audit</div>
       <div class="hero-scan" id="audit-scanner">
         <div class="section-title sx-01">
           <span>Passive Perimeter Audit</span>
@@ -2436,13 +2460,13 @@
               </div>
             </div>
             <div class="pr-gate-tabs">
-              <button type="button" class="btn sm primary" id="prTabBlocked" data-action="set-pr-scenario" data-arg="blocked">PR #142: TLS Regression (Blocked)</button>
+              <button type="button" class="btn sm active-tab" id="prTabBlocked" data-action="set-pr-scenario" data-arg="blocked">PR #142: TLS Regression (Blocked)</button>
               <button type="button" class="btn sm" id="prTabPassed" data-action="set-pr-scenario" data-arg="passed">PR #143: Hardened Baseline (Passed)</button>
             </div>
           </div>
           <div id="prGateBody"></div>
           <div class="pr-gate-foot">
-            <button type="button" class="btn sm primary" data-action="copy-pr-gha">Copy GitHub Actions (.yml)</button>
+            <button type="button" class="btn sm" data-action="copy-pr-gha">Copy GitHub Actions (.yml)</button>
             <button type="button" class="btn sm" data-action="open-cicd-modal">Open Full CI/CD Docs</button>
           </div>
         </div>
@@ -3575,10 +3599,14 @@
       Object.keys(state.modules).forEach(key => {
         const on = state.modules[key];
         modWrap.appendChild(el('button', {
-          class: `chip ${on ? 'on' : ''}`,
-          dataset: { action: 'toggle-mod', arg: key },
-          text: `${on ? '✓ ' : ''}${MODULE_LABELS[key]}`
-        }));
+          type: 'button',
+          class: `mod-toggle${on ? ' on' : ''}`,
+          'aria-pressed': on ? 'true' : 'false',
+          dataset: { action: 'toggle-mod', arg: key }
+        },
+          el('span', { class: 'mod-toggle-mark', 'aria-hidden': 'true', text: on ? '✓' : '○' }),
+          document.createTextNode(MODULE_LABELS[key])
+        ));
       });
 
       const btnSyncTop = document.getElementById('btnSyncCves');
@@ -4178,6 +4206,25 @@
       const offset = (circumference * (1 - clampedScore / 100)).toFixed(1);
       const gColor = gradeColor(clampedScore);
 
+      const topDrivers = checks
+        .filter(c => c.status !== 'pass' && Number(c.delta || 0) < 0)
+        .sort((a, b) => Number(a.delta) - Number(b.delta))
+        .slice(0, 3);
+      const driversBox = el('div', { class: 'score-drivers', id: 'scoreTopDrivers' },
+        el('div', { class: 'score-drivers-head', text: topDrivers.length ? 'Top score drivers' : 'Score summary' })
+      );
+      if (topDrivers.length) {
+        topDrivers.forEach(c => {
+          const d = Number(c.delta || 0);
+          driversBox.appendChild(el('div', { class: 'score-driver-row' },
+            el('span', { class: `score-driver-delta ${Math.abs(d) >= 12 ? 'high' : 'med'}`, text: String(d) }),
+            el('span', { class: 'score-driver-title', text: c.title || c.id || 'Issue' })
+          ));
+        });
+      } else {
+        driversBox.appendChild(el('div', { class: 'u-muted-xs u-text-green', text: 'No deductions across checked perimeter controls.' }));
+      }
+
       const gradeCard = el('div', { class: 'grade-card' },
         el('div', { class: 'gauge-wrap' },
           svgEl('svg', { class: 'gauge-svg', viewBox: '0 0 116 116', 'aria-hidden': 'true' },
@@ -4190,7 +4237,8 @@
           )
         ),
         el('div', { class: 'u-muted-xs', text: `${(s.summary && s.summary.passed) || 0} passed • ${(s.summary && s.summary.issues) || 0} issue(s)` }),
-        el('div', { class: 'u-muted-xs', text: 'Passive perimeter checks only — not full app/infra security.' }),
+        driversBox,
+        el('div', { class: 'score-disclaimer', text: 'Passive perimeter checks only — not full app/infra security.' }),
         el('div', { class: 'u-row-center' },
           el('span', { class: 'badge muted', text: `${s.duration_ms || 0} ms` }),
           el('span', { class: s.is_sample ? 'badge amber' : (s.cached ? 'badge amber' : 'badge green'), text: s.is_sample ? 'Sample Snapshot' : (s.cached ? 'Cached' : 'Live') })
@@ -4245,7 +4293,7 @@
       }
 
       const actions = el('div', { class: 'action-strip' },
-        el('button', { class: 'btn sm primary', dataset: { action: 'copy-permalink' }, text: 'Copy Permalink' }),
+        el('button', { class: 'btn sm', dataset: { action: 'copy-permalink' }, text: 'Copy Permalink' }),
         el('button', { class: 'btn sm green', dataset: { action: 'download-client-md' }, text: 'Client Report (.md)' }),
         el('button', { class: 'btn sm', dataset: { action: 'toggle-badge-box' }, text: 'Embed SVG Badge' }),
         sarifHref ? el('a', { class: 'btn sm', href: sarifHref, download: true, text: 'Download SARIF 2.1.0' }) : null,
@@ -5531,8 +5579,8 @@
       const tabOk = document.getElementById('prTabPassed');
       if (!body) return;
       const blocked = state.prScenario !== 'passed';
-      if (tabBlk) tabBlk.className = `btn sm${blocked ? ' primary' : ''}`;
-      if (tabOk) tabOk.className = `btn sm${!blocked ? ' primary' : ''}`;
+      if (tabBlk) tabBlk.className = `btn sm${blocked ? ' active-tab' : ''}`;
+      if (tabOk) tabOk.className = `btn sm${!blocked ? ' active-tab' : ''}`;
       clearEl(body);
 
       const checks = blocked
@@ -6387,7 +6435,6 @@
     renderObservability();
     loadHealth();
     loadRecentScans();
-    loadEdgeMeta();
     window.addEventListener('storage', renderLabsProgress);
     window.addEventListener('focus', renderLabsProgress);
     window.addEventListener('ebpf-progress-updated', renderLabsProgress);
