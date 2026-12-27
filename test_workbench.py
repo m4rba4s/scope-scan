@@ -1999,6 +1999,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             'property="og:image"',
             'class="suite-bar"',
             "<span>LOW-LEVEL-LABS</span>",
+            "Powered by <strong>ScopeScan</strong>",
             "prefers-reduced-motion",
             "gauge-arc",
             "renderHistorySparkline",
