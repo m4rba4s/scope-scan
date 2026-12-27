@@ -613,6 +613,12 @@
           </tbody>
         </table>
       </div>
+      <p>
+        <strong>Note on <code>EBPF-012</code>:</strong> array <code>key=0</code> eliding <code>PTR_MAYBE_NULL</code>
+        has <code>0</code> hits in the 2k/50k sweeps because all six generators emit an explicit
+        <code>jeq r0, 0, drop</code> guard; it only surfaced when the unpinned baseline minimizer stripped that guard
+        (see below), so it is tracked separately in the Divergence Table.
+      </p>
 
       <h3>What Went Wrong First (Before a Single Valid Finding)</h3>
       <ul>
