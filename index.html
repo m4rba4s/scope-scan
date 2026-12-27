@@ -1135,45 +1135,97 @@
     .st-dot.plan { background: #f59e0b; box-shadow: 0 0 6px rgba(245, 158, 11, 0.55); }
     .st-dot.info { background: #38bdf8; }
     .st-muted { color: var(--muted); }
-    .hero-offer {
-      background: linear-gradient(160deg, rgba(13, 21, 36, 0.96), rgba(9, 14, 24, 0.96));
-      border: 1px solid var(--border);
-      border-top: 2px solid #38bdf8;
-      border-radius: 14px;
-      padding: 18px 20px;
-      margin: 4px 0 20px;
-      box-shadow: var(--shadow);
+    .pillars-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin: 0 0 14px;
     }
-    .hero-offer-kicker {
+    @media (max-width: 860px) {
+      .pillars-strip { grid-template-columns: 1fr; }
+    }
+    .pillar-card {
+      background: linear-gradient(180deg, rgba(15, 22, 35, 0.92), rgba(10, 16, 27, 0.94));
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+      transition: border-color 0.14s ease;
+    }
+    .pillar-card:hover { border-color: rgba(56, 189, 248, 0.45); }
+    .pillar-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .pillar-kicker {
       font-family: var(--mono);
       font-size: 0.66rem;
       font-weight: 700;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
       color: #7dd3fc;
-      margin-bottom: 6px;
     }
-    .hero-offer-title {
-      font-size: clamp(1.18rem, 2.2vw, 1.56rem);
+    .pillar-tag {
+      font-family: var(--mono);
+      font-size: 0.64rem;
+      color: var(--muted);
+    }
+    .pillar-title {
+      font-size: 0.92rem;
       font-weight: 750;
-      letter-spacing: -0.02em;
       color: #f8fafc;
-      margin: 0 0 8px;
-      line-height: 1.2;
+      margin: 2px 0 3px;
     }
-    .hero-offer-desc {
-      font-size: 0.86rem;
-      color: #cbd5e1;
-      line-height: 1.5;
-      margin: 0 0 14px;
-      max-width: 78ch;
+    .pillar-desc {
+      font-size: 0.76rem;
+      color: var(--muted);
+      line-height: 1.42;
+      margin: 0;
     }
-    .hero-offer-actions {
+    .pillar-links {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
+      gap: 6px;
+      padding-top: 2px;
     }
+    .pillar-link {
+      font-family: var(--mono);
+      font-size: 0.69rem;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #080e18;
+      color: #cbd5e1;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .pillar-link:hover { border-color: rgba(56, 189, 248, 0.55); color: #f8fafc; }
+    .eng-details {
+      background: rgba(11, 17, 28, 0.9);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+    .eng-summary {
+      cursor: pointer;
+      padding: 13px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: #e2e8f0;
+      list-style: none;
+    }
+    .eng-summary::-webkit-details-marker { display: none; }
+    .eng-details[open] .eng-summary { border-bottom: 1px solid var(--border-soft); }
+    .eng-details-body { padding: 12px 14px 14px; }
     .pr-gate-wrap { margin-top: 22px; }
     .pr-gate-head {
       display: flex;
@@ -2396,6 +2448,54 @@
 
     <!-- VIEW 1: PASSIVE PERIMETER AUDIT -->
     <section class="view-section active" id="viewAudit">
+      <nav class="pillars-strip" id="portalPillars" aria-label="Three main portal sections">
+        <div class="pillar-card">
+          <div>
+            <div class="pillar-head">
+              <span class="pillar-kicker">01 &bull; ScopeScan</span>
+              <span class="pillar-tag">Product</span>
+            </div>
+            <div class="pillar-title">Perimeter &amp; Wire Audit</div>
+            <p class="pillar-desc">Zero-dep perimeter &amp; TLS/QUIC audit engine with SARIF 2.1.0 CI gates.</p>
+          </div>
+          <div class="pillar-links">
+            <button type="button" class="pillar-link" data-action="focus-scanner">Live Audit ↓</button>
+            <button type="button" class="pillar-link" data-action="load-sample-report">Sample Report</button>
+            <button type="button" class="pillar-link" data-action="set-view" data-arg="verify">Deep Config</button>
+          </div>
+        </div>
+        <div class="pillar-card">
+          <div>
+            <div class="pillar-head">
+              <span class="pillar-kicker">02 &bull; Research Labs</span>
+              <span class="pillar-tag">41 Challenges</span>
+            </div>
+            <div class="pillar-title">Simulators &amp; Fuzzing</div>
+            <p class="pillar-desc">5 browser-sandboxed labs (ASLR, KASLR, eBPF, UEFI, uArch) + Linux 7.3.9 diff-fuzzing.</p>
+          </div>
+          <div class="pillar-links">
+            <button type="button" class="pillar-link" data-action="scroll-to-labs">Browse Labs ↓</button>
+            <a class="pillar-link" href="/research/">Research Log →</a>
+          </div>
+        </div>
+        <div class="pillar-card">
+          <div>
+            <div class="pillar-head">
+              <span class="pillar-kicker">03 &bull; Engineering</span>
+              <span class="pillar-tag">Proof &amp; Repos</span>
+            </div>
+            <div class="pillar-title">Architecture &amp; Evidence</div>
+            <p class="pillar-desc">Trust-boundary architecture, 54 offline tests, raw TLS/ML-KEM writeup &amp; MIT repos.</p>
+          </div>
+          <div class="pillar-links">
+            <button type="button" class="pillar-link" data-action="open-arch-modal">Architecture</button>
+            <a class="pillar-link" href="/writeups/tls-serverhello/">Writeup →</a>
+            <button type="button" class="pillar-link" data-action="scroll-to-engineering">CI/CD &amp; Tests ↓</button>
+            <button type="button" class="pillar-link" data-action="set-view" data-arg="contact">Contact</button>
+          </div>
+        </div>
+      </nav>
+
       <div class="hero-scan" id="audit-scanner">
         <div class="section-title sx-01">
           <span>Passive Perimeter Audit</span>
@@ -2446,34 +2546,8 @@
         </div>
       </div>
 
-      <section class="pr-gate-wrap" id="cicd-gate-preview" aria-label="CI/CD SARIF 2.1.0 pull-request gate preview">
-        <div class="home-kicker">02 &bull; CI/CD &amp; SARIF 2.1.0 PR Gate</div>
-        <div class="card" id="prGatePreview">
-          <div class="pr-gate-head">
-            <div>
-              <div class="section-title">
-                <span>GitHub Actions Pull-Request Gate (SARIF 2.1.0)</span>
-                <span class="badge muted">Illustrative CI Preview</span>
-              </div>
-              <div class="sx-02">
-                Preview how ScopeScan gates deployments on TLS/header regressions and exports SARIF 2.1.0 directly into GitHub Code Scanning.
-              </div>
-            </div>
-            <div class="pr-gate-tabs">
-              <button type="button" class="btn sm active-tab" id="prTabBlocked" data-action="set-pr-scenario" data-arg="blocked">PR #142: TLS Regression (Blocked)</button>
-              <button type="button" class="btn sm" id="prTabPassed" data-action="set-pr-scenario" data-arg="passed">PR #143: Hardened Baseline (Passed)</button>
-            </div>
-          </div>
-          <div id="prGateBody"></div>
-          <div class="pr-gate-foot">
-            <button type="button" class="btn sm" data-action="copy-pr-gha">Copy GitHub Actions (.yml)</button>
-            <button type="button" class="btn sm" data-action="open-cicd-modal">Open Full CI/CD Docs</button>
-          </div>
-        </div>
-      </section>
-
       <section class="labs-section-wrap" id="interactive-labs" aria-label="Interactive security labs">
-        <div class="home-kicker">03 &bull; Interactive Browser Labs</div>
+        <div class="home-kicker">02 &bull; Research Labs &mdash; 5 Browser-Sandboxed Suites</div>
         <div class="card sx-06 labs-section-card" id="labsShowcase">
           <div class="section-title">
             <span>Interactive Exploit &amp; Defense Labs</span>
@@ -2637,6 +2711,40 @@
             <a class="btn sm" href="/writeups/tls-serverhello/">Writeup: Raw TLS ServerHello</a>
           </div>
         </div>
+      </section>
+
+      <section class="pr-gate-wrap" id="cicd-gate-preview" aria-label="CI/CD SARIF 2.1.0 pull-request gate preview">
+        <div class="home-kicker">03 &bull; Engineering &mdash; CI/CD Gate, Architecture &amp; Tests</div>
+        <details class="eng-details" id="engDetails">
+          <summary class="eng-summary">
+            <span>GitHub Actions PR Gate (SARIF 2.1.0), Architecture &amp; Offline Test Suite (54/54)</span>
+            <span class="badge muted">Click to expand</span>
+          </summary>
+          <div class="eng-details-body">
+            <div class="card" id="prGatePreview">
+              <div class="pr-gate-head">
+                <div>
+                  <div class="section-title">
+                    <span>GitHub Actions Pull-Request Gate (SARIF 2.1.0)</span>
+                    <span class="badge muted">Illustrative CI Preview</span>
+                  </div>
+                  <div class="sx-02">
+                    Preview how ScopeScan gates deployments on TLS/header regressions and exports SARIF 2.1.0 directly into GitHub Code Scanning.
+                  </div>
+                </div>
+                <div class="pr-gate-tabs">
+                  <button type="button" class="btn sm active-tab" id="prTabBlocked" data-action="set-pr-scenario" data-arg="blocked">PR #142: TLS Regression (Blocked)</button>
+                  <button type="button" class="btn sm" id="prTabPassed" data-action="set-pr-scenario" data-arg="passed">PR #143: Hardened Baseline (Passed)</button>
+                </div>
+              </div>
+              <div id="prGateBody"></div>
+              <div class="pr-gate-foot">
+                <button type="button" class="btn sm" data-action="copy-pr-gha">Copy GitHub Actions (.yml)</button>
+                <button type="button" class="btn sm" data-action="open-cicd-modal">Open Full CI/CD Docs</button>
+              </div>
+            </div>
+          </div>
+        </details>
       </section>
     </section>
 
@@ -6178,6 +6286,22 @@
       }
 
       if (action === 'set-view') setView(arg);
+      else if (action === 'focus-scanner') {
+        const sc = document.getElementById('audit-scanner');
+        if (sc) sc.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        const inp = document.getElementById('domainInput');
+        if (inp) inp.focus({ preventScroll: true });
+      }
+      else if (action === 'scroll-to-labs') {
+        const elLabs = document.getElementById('interactive-labs');
+        if (elLabs) elLabs.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      else if (action === 'scroll-to-engineering') {
+        const det = document.getElementById('engDetails');
+        if (det) det.open = true;
+        const elEng = document.getElementById('cicd-gate-preview');
+        if (elEng) elEng.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
       else if (action === 'open-arch-modal') openArchModal();
       else if (action === 'close-arch-modal') closeArchModal();
       else if (action === 'open-contact-modal') openContactModal();
