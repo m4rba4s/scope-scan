@@ -48,57 +48,80 @@
       overflow-x: hidden;
     }
     .suite-bar {
-      background: #05080f;
-      border-bottom: 1px solid var(--border);
-      font-family: var(--mono);
-      font-size: 0.72rem;
-      color: var(--muted);
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 18px 20px 0;
     }
     .suite-bar-inner {
-      max-width: 1440px;
-      margin: 0 auto;
-      padding: 7px 18px;
       display: flex;
-      align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      align-items: center;
       flex-wrap: wrap;
+      gap: 8px;
+      padding: 6px 14px;
+      background: rgba(9, 14, 24, 0.92);
+      border: 1px solid #1a2538;
+      border-radius: 10px;
+      font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+      font-size: 0.71rem;
+      color: #8fa3bc;
     }
     .suite-brand {
       display: flex;
       flex-direction: column;
-      text-decoration: none;
-      color: var(--text);
       line-height: 1.15;
+      color: inherit;
+      font-weight: 400;
+      letter-spacing: normal;
+      text-decoration: none;
+      transition: opacity 0.14s ease;
     }
-    .suite-brand:hover { color: #fde68a; }
-    .suite-hex { font-size: 0.56rem; letter-spacing: 0.08em; color: #64748b; margin-top: 2px; }
+    .suite-brand:hover { opacity: 0.85; }
+    .suite-hex {
+      font-size: 0.58rem;
+      font-weight: 400;
+      letter-spacing: 0.08em;
+      color: rgba(143, 163, 188, 0.62);
+      margin-top: 2px;
+    }
     .suite-links { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .suite-link {
-      color: var(--muted);
+      background: transparent;
+      font-family: inherit;
+      font-size: inherit;
+      color: #8fa3bc;
       text-decoration: none;
-      padding: 3px 10px;
+      padding: 3px 9px;
       border-radius: 999px;
       border: 1px solid transparent;
-      transition: border-color 0.14s ease, color 0.14s ease;
+      transition: all 0.14s ease;
     }
-    .suite-link:hover { border-color: var(--border); color: var(--text); }
+    .suite-link:hover { color: #eef4fb; border-color: #223047; background: rgba(255, 255, 255, 0.03); }
     .suite-link.fwlab-active {
-      color: #fde68a;
-      border-color: rgba(245, 158, 11, 0.58);
-      background: rgba(245, 158, 11, 0.16);
+      color: #e0f2fe;
+      border-color: rgba(56, 189, 248, 0.5);
+      background: rgba(56, 189, 248, 0.14);
       font-weight: 700;
     }
-    .suite-author { color: var(--muted); text-decoration: none; }
-    .suite-author:hover { color: var(--text); }
+    .suite-author {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      font-family: inherit;
+      font-size: 0.71rem;
+      color: #8fa3bc;
+      text-decoration: none;
+      transition: all 0.14s ease;
+    }
+    .suite-author:hover { color: #eef4fb; border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.1); }
     .suite-author strong {
-      color: var(--text);
-      font-family: var(--mono);
+      color: #eef4fb;
       text-decoration: underline;
-      text-decoration-color: rgba(245, 158, 11, 0.6);
+      text-decoration-color: rgba(56, 189, 248, 0.55);
       text-underline-offset: 2px;
     }
-    .wrap { max-width: 1440px; margin: 0 auto; padding: 18px 18px 34px; }
+    .wrap { max-width: 1380px; margin: 0 auto; padding: 10px 20px 34px; }
     .card {
       background: linear-gradient(180deg, rgba(15, 23, 42, 0.92), rgba(10, 16, 28, 0.96));
       border: 1px solid var(--border);
@@ -463,7 +486,9 @@
     .brand-handle { font-family: var(--mono); font-weight: 700; color: #e2e8f0; }
     .footer-links { display: flex; gap: 8px; flex-wrap: wrap; }
     @media (max-width: 780px) {
-      .wrap { padding: 12px 10px 28px; }
+      .suite-bar { padding: 10px 10px 0; }
+      .suite-bar-inner { padding: 7px 10px; gap: 6px; }
+      .wrap { padding: 10px 10px 28px; }
       .fw-hero-actions { align-items: flex-start; }
       .fw-badges { justify-content: flex-start; }
       .fw-title { font-size: 1.25rem; }
@@ -485,7 +510,7 @@
         <a class="suite-link" href="/labs/aslr/">ASLR Lab</a>
         <a class="suite-link" href="/labs/kaslr/">KASLR Lab</a>
         <a class="suite-link" href="/labs/ebpf/">eBPF &amp; XDP Lab</a>
-        <span class="suite-link fwlab-active">&bull; Firmware Lab</span>
+        <span class="suite-link fwlab-active" aria-current="page">&bull; Firmware Lab</span>
         <a class="suite-link" href="/labs/uarch/">uArch &amp; JIT</a>
         <a class="suite-link" href="/research/">Research</a>
         <a class="suite-link" href="/writeups/tls-serverhello/">Writeup</a>

@@ -44,50 +44,80 @@
       -webkit-font-smoothing: antialiased;
     }
     .suite-bar {
-      background: #05080f;
-      border-bottom: 1px solid var(--border-soft);
-      position: sticky;
-      top: 0;
-      z-index: 20;
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 18px 20px 0;
     }
     .suite-bar-inner {
-      max-width: 1120px;
-      margin: 0 auto;
-      padding: 9px 18px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 8px;
+      padding: 6px 14px;
+      background: rgba(9, 14, 24, 0.92);
+      border: 1px solid #1a2538;
+      border-radius: 10px;
+      font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+      font-size: 0.71rem;
+      color: #8fa3bc;
     }
     .suite-brand {
-      display: inline-flex;
+      display: flex;
       flex-direction: column;
-      text-decoration: none;
-      color: #f8fafc;
-      font-family: var(--mono);
-      font-size: 0.78rem;
-      font-weight: 800;
-      letter-spacing: 0.06em;
       line-height: 1.15;
-    }
-    .suite-hex { font-size: 0.56rem; font-weight: 500; color: #475569; letter-spacing: 0.08em; }
-    .suite-links { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-    .suite-link {
-      font-family: var(--mono);
-      font-size: 0.72rem;
-      color: var(--muted);
+      color: inherit;
+      font-weight: 400;
+      letter-spacing: normal;
       text-decoration: none;
-      padding: 4px 9px;
-      border-radius: 6px;
-      border: 1px solid transparent;
+      transition: opacity 0.14s ease;
     }
-    .suite-link:hover { color: var(--text); border-color: var(--border); }
-    .suite-link.active { color: #bae6fd; border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.08); }
-    .suite-author { font-family: var(--mono); font-size: 0.71rem; color: var(--muted); text-decoration: none; }
-    .suite-author strong { color: var(--text); }
-    .suite-author:hover strong { color: var(--accent); }
-    main { max-width: 960px; margin: 0 auto; padding: 34px 20px 58px; }
+    .suite-brand:hover { opacity: 0.85; }
+    .suite-hex {
+      font-size: 0.58rem;
+      font-weight: 400;
+      letter-spacing: 0.08em;
+      color: rgba(143, 163, 188, 0.62);
+      margin-top: 2px;
+    }
+    .suite-links { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .suite-link {
+      background: transparent;
+      font-family: inherit;
+      font-size: inherit;
+      color: #8fa3bc;
+      text-decoration: none;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      transition: all 0.14s ease;
+    }
+    .suite-link:hover { color: #eef4fb; border-color: #223047; background: rgba(255, 255, 255, 0.03); }
+    .suite-link.active {
+      color: #e0f2fe;
+      border-color: rgba(56, 189, 248, 0.5);
+      background: rgba(56, 189, 248, 0.14);
+      font-weight: 700;
+    }
+    .suite-author {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      font-family: inherit;
+      font-size: 0.71rem;
+      color: #8fa3bc;
+      text-decoration: none;
+      transition: all 0.14s ease;
+    }
+    .suite-author:hover { color: #eef4fb; border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.1); }
+    .suite-author strong {
+      color: #eef4fb;
+      text-decoration: underline;
+      text-decoration-color: rgba(56, 189, 248, 0.55);
+      text-underline-offset: 2px;
+    }
+    main { max-width: 960px; margin: 0 auto; padding: 24px 20px 58px; }
     .meta {
       font-family: var(--mono);
       font-size: 0.74rem;
@@ -293,6 +323,13 @@
     .link-accent { color: #7dd3fc; text-decoration: none; }
     .link-accent:hover { text-decoration: underline; }
     .num { text-align: right; }
+    @media (max-width: 780px) {
+      .suite-bar { padding: 10px 10px 0; }
+      .suite-bar-inner { padding: 7px 10px; gap: 6px; }
+      .suite-links { width: 100%; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px; }
+      .suite-links::-webkit-scrollbar { display: none; }
+      .suite-link { flex-shrink: 0; white-space: nowrap; }
+    }
   </style>
 </head>
 <body>
@@ -309,7 +346,7 @@
         <a class="suite-link" href="/labs/ebpf/">eBPF &amp; XDP Lab</a>
         <a class="suite-link" href="/labs/fwlab/">Firmware Lab</a>
         <a class="suite-link" href="/labs/uarch/">uArch &amp; JIT</a>
-        <span class="suite-link active">&bull; Research</span>
+        <span class="suite-link active" aria-current="page">&bull; Research</span>
         <a class="suite-link" href="/writeups/tls-serverhello/">Writeup</a>
       </nav>
       <a class="suite-author" href="/#contact">by <strong>the 0utspoken</strong></a>
