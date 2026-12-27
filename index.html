@@ -1087,7 +1087,7 @@
     }
 
     .site-footer {
-      margin-top: 26px;
+      margin-top: 18px;
       padding: 14px 18px;
       border-radius: var(--radius);
       border: 1px solid var(--border-soft);
@@ -1138,8 +1138,8 @@
     .pillars-strip {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 10px;
-      margin: 0 0 14px;
+      gap: 12px;
+      margin: 0 0 16px;
     }
     @media (max-width: 860px) {
       .pillars-strip { grid-template-columns: 1fr; }
@@ -1226,7 +1226,7 @@
     .eng-summary::-webkit-details-marker { display: none; }
     .eng-details[open] .eng-summary { border-bottom: 1px solid var(--border-soft); }
     .eng-details-body { padding: 12px 14px 14px; }
-    .pr-gate-wrap { margin-top: 22px; }
+    .pr-gate-wrap { margin-top: 16px; }
     .pr-gate-head {
       display: flex;
       justify-content: space-between;
@@ -2468,13 +2468,13 @@
           <div>
             <div class="pillar-head">
               <span class="pillar-kicker">02 &bull; Research Labs</span>
-              <span class="pillar-tag">41 Challenges</span>
+              <span class="pillar-tag" id="showcaseTotalBadge">0/41 cleared</span>
             </div>
             <div class="pillar-title">Simulators &amp; Fuzzing</div>
             <p class="pillar-desc">5 browser-sandboxed labs (ASLR, KASLR, eBPF, UEFI, uArch) + Linux 7.3.9 diff-fuzzing.</p>
           </div>
           <div class="pillar-links">
-            <button type="button" class="pillar-link" data-action="scroll-to-labs">Browse Labs ↓</button>
+            <button type="button" class="pillar-link" data-action="open-labs-modal">Open 5 Labs</button>
             <a class="pillar-link" href="/research/">Research Log →</a>
           </div>
         </div>
@@ -2546,179 +2546,11 @@
         </div>
       </div>
 
-      <section class="labs-section-wrap" id="interactive-labs" aria-label="Interactive security labs">
-        <div class="home-kicker">02 &bull; Research Labs &mdash; 5 Browser-Sandboxed Suites</div>
-        <div class="card sx-06 labs-section-card" id="labsShowcase">
-          <div class="section-title">
-            <span>Interactive Exploit &amp; Defense Labs</span>
-            <span class="badge green" id="showcaseTotalBadge">0/41 Missions Cleared</span>
-          </div>
-          <div class="sx-07">
-            Hands-on ASLR, Linux KASLR, eBPF verifier, UEFI/TPM 2.0 firmware forensics, and Rust/WASM fault injection, weak memory ordering, and eBPF JIT verification challenges running entirely in your browser with zero server execution.
-          </div>
-          <div class="lab-grid">
-            <div class="lab-card aslr">
-              <div>
-                <div class="sx-08">
-                  <strong class="sx-09">ASLR Bypass Simulator</strong>
-                  <span class="badge">Userland &bull; 5 Levels</span>
-                </div>
-                <div class="sx-10">
-                  Practice binary memory leaks and address-randomization bypasses in a safe browser sandbox.
-                </div>
-                <div class="mod-chips sx-11">
-                  <span class="badge muted">%n$p Leak</span>
-                  <span class="badge muted">Partial Overwrite</span>
-                  <span class="badge muted">Heap Spray</span>
-                  <span class="badge muted">ROP Chain</span>
-                </div>
-                <div class="lab-prog-wrap">
-                  <div class="lab-prog-meta">
-                    <span>Progress</span>
-                    <span id="aslrLabProgText">0/5 completed (0%)</span>
-                  </div>
-                  <progress class="lab-progress" id="aslrLabProgFill" max="100" value="0" aria-label="ASLR lab progress"></progress>
-                </div>
-              </div>
-              <div class="sx-12">
-                <a class="btn sm primary" id="aslrLabCta" href="/labs/aslr/">Launch ASLR Lab ↗</a>
-                <a class="btn sm" href="https://github.com/m4rba4s/ASLR-bypass-simulation" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
-              </div>
-            </div>
-
-            <div class="lab-card kaslr">
-              <div>
-                <div class="sx-08">
-                  <strong class="sx-13">Kernel Hunter: KASLR Adventures</strong>
-                  <span class="badge red">Linux Kernel &bull; 6 Levels</span>
-                </div>
-                <div class="sx-10">
-                  Explore how Linux kernel address randomization breaks and how modern mitigations harden it.
-                </div>
-                <div class="mod-chips sx-11">
-                  <span class="badge muted">/proc/kallsyms</span>
-                  <span class="badge muted">Timing Channel</span>
-                  <span class="badge muted">Spectre v1</span>
-                  <span class="badge muted">eBPF Verifier</span>
-                </div>
-                <div class="lab-prog-wrap">
-                  <div class="lab-prog-meta">
-                    <span>Progress</span>
-                    <span id="kaslrLabProgText">0/6 completed (0%)</span>
-                  </div>
-                  <progress class="lab-progress kaslr" id="kaslrLabProgFill" max="100" value="0" aria-label="KASLR lab progress"></progress>
-                </div>
-              </div>
-              <div class="sx-12">
-                <a class="btn sm primary" id="kaslrLabCta" href="/labs/kaslr/">Launch KASLR Lab ↗</a>
-                <a class="btn sm" href="https://github.com/m4rba4s/KASLR-adventures" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
-              </div>
-            </div>
-
-            <div class="lab-card ebpf">
-              <div>
-                <div class="sx-08">
-                  <strong class="sx-ebpf-title">eBPF Verifier &amp; XDP Lab</strong>
-                  <span class="badge green">eBPF &bull; 6 Missions</span>
-                </div>
-                <div class="sx-10">
-                  Write XDP packet filters and step through why the Linux eBPF verifier accepts or rejects each instruction.
-                </div>
-                <div class="mod-chips sx-11">
-                  <span class="badge muted">R0-R10 Ranges</span>
-                  <span class="badge muted">ALU32/64 Trap</span>
-                  <span class="badge muted">data/data_end</span>
-                  <span class="badge muted">XDP Filter</span>
-                </div>
-                <div class="lab-prog-wrap">
-                  <div class="lab-prog-meta">
-                    <span>Progress</span>
-                    <span id="ebpfLabProgText">0/6 completed (0%)</span>
-                  </div>
-                  <progress class="lab-progress ebpf" id="ebpfLabProgFill" max="100" value="0" aria-label="eBPF lab progress"></progress>
-                </div>
-              </div>
-              <div class="sx-12">
-                <a class="btn sm primary" id="ebpfLabCta" href="/labs/ebpf/">Launch eBPF Lab ↗</a>
-                <a class="btn sm" href="https://github.com/m4rba4s/scope-scan/blob/main/assets/ebpf-engine.js" target="_blank" rel="noopener noreferrer">Source ↗</a>
-              </div>
-            </div>
-
-            <div class="lab-card fwlab">
-              <div>
-                <div class="sx-08">
-                  <strong class="sx-fwlab-title">Firmware &amp; Measured Boot Lab</strong>
-                  <span class="badge amber">UEFI &bull; 9 Scenarios</span>
-                </div>
-                <div class="sx-10">
-                  Investigate real QEMU/OVMF + TPM 2.0 captures (S0–S5c), replay PCR[0..7] via WebCrypto SHA-256, and simulate CA-2023 dbx revocation.
-                </div>
-                <div class="mod-chips sx-11">
-                  <span class="badge muted">DXEFV / PCR[0]</span>
-                  <span class="badge muted">NVRAM / PCR[1]</span>
-                  <span class="badge muted">dbx / PCR[7]</span>
-                  <span class="badge muted">Blind Drill</span>
-                </div>
-                <div class="lab-prog-wrap">
-                  <div class="lab-prog-meta">
-                    <span>Progress</span>
-                    <span id="fwlabLabProgText">0/9 completed (0%)</span>
-                  </div>
-                  <progress class="lab-progress fwlab" id="fwlabLabProgFill" max="100" value="0" aria-label="Firmware lab progress"></progress>
-                </div>
-              </div>
-              <div class="sx-12">
-                <a class="btn sm primary" id="fwlabLabCta" href="/labs/fwlab/">Launch Firmware Lab ↗</a>
-                <a class="btn sm" href="https://github.com/m4rba4s/fwlab" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
-              </div>
-            </div>
-
-            <div class="lab-card uarch">
-              <div>
-                <div class="sx-08">
-                  <strong class="sx-uarch-title">Microarch &amp; JIT Workbench (Rust/WASM)</strong>
-                  <span class="badge">uArch &bull; 15 Challenges</span>
-                </div>
-                <div class="sx-10">
-                  Zero-backend Rust/WASM suite compiled into a dedicated Web Worker: RV32I fault injection (SKIP/FLIP), SC/TSO/WEAK memory ordering with 16 litmus tests, and differential eBPF-to-T86 JIT bug hunting across 1.79M corpus cases.
-                </div>
-                <div class="mod-chips sx-11">
-                  <span class="badge muted">Glitch Arena (3)</span>
-                  <span class="badge muted">Barrier Golf (4)</span>
-                  <span class="badge muted">JIT Liar (8)</span>
-                </div>
-                <div class="lab-prog-wrap">
-                  <div class="lab-prog-meta">
-                    <span>Progress</span>
-                    <span id="uarchLabProgText">0/15 completed (0%)</span>
-                  </div>
-                  <progress class="lab-progress uarch" id="uarchLabProgFill" max="100" value="0" aria-label="uArch and JIT lab progress"></progress>
-                </div>
-              </div>
-              <div class="sx-12">
-                <a class="btn sm primary" id="uarchLabCta" href="/labs/uarch/">Launch uArch Labs ↗</a>
-                <a class="btn sm" href="/labs/uarch/#glitch">Glitch</a>
-                <a class="btn sm" href="/labs/uarch/#barrier">Barrier</a>
-                <a class="btn sm" href="/labs/uarch/#jit">JIT</a>
-                <a class="btn sm" href="https://github.com/m4rba4s/uarch-labs" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
-              </div>
-            </div>
-          </div>
-          <div class="labs-extra-row">
-            <span>Training resources:</span>
-            <button type="button" class="btn sm" data-action="set-view" data-arg="guide">Red Team Field Guide</button>
-            <button type="button" class="btn sm" data-action="set-view" data-arg="sim">Nginx Path-Resolution Simulator</button>
-            <a class="btn sm" href="/writeups/tls-serverhello/">Writeup: Raw TLS ServerHello</a>
-          </div>
-        </div>
-      </section>
-
       <section class="pr-gate-wrap" id="cicd-gate-preview" aria-label="CI/CD SARIF 2.1.0 pull-request gate preview">
-        <div class="home-kicker">03 &bull; Engineering &mdash; CI/CD Gate, Architecture &amp; Tests</div>
         <details class="eng-details" id="engDetails">
           <summary class="eng-summary">
-            <span>GitHub Actions PR Gate (SARIF 2.1.0), Architecture &amp; Offline Test Suite (54/54)</span>
-            <span class="badge muted">Click to expand</span>
+            <span><strong>03 &bull; Engineering</strong> &mdash; GitHub Actions PR Gate (SARIF 2.1.0), Architecture &amp; 54 Offline Tests</span>
+            <span class="badge muted">Expand CI Preview</span>
           </summary>
           <div class="eng-details-body">
             <div class="card" id="prGatePreview">
@@ -3920,8 +3752,8 @@
 
       const badge = document.getElementById('showcaseTotalBadge');
       if (badge) {
-        badge.textContent = `${totalDone}/${totalAll} Missions Cleared`;
-        badge.className = totalDone === totalAll ? 'badge green' : 'badge';
+        badge.textContent = `${totalDone}/${totalAll} cleared`;
+        badge.className = totalDone === totalAll ? 'pillar-tag badge green' : 'pillar-tag';
       }
 
       const aslrTxt = document.getElementById('aslrLabProgText');
@@ -6291,10 +6123,6 @@
         if (sc) sc.scrollIntoView({ behavior: 'smooth', block: 'start' });
         const inp = document.getElementById('domainInput');
         if (inp) inp.focus({ preventScroll: true });
-      }
-      else if (action === 'scroll-to-labs') {
-        const elLabs = document.getElementById('interactive-labs');
-        if (elLabs) elLabs.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
       else if (action === 'scroll-to-engineering') {
         const det = document.getElementById('engDetails');

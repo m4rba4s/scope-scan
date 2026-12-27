@@ -1906,7 +1906,8 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertIn("style-src 'sha256-", csp)
         self.assertNotIn("script-src 'unsafe-inline'", csp)
         html = raw.decode("utf-8")
-        self.assertIn('id="labsShowcase"', html)
+        self.assertIn('id="labsModal"', html)
+        self.assertNotIn('id="labsShowcase"', html)
         self.assertIn('href="/labs/aslr/"', html)
         self.assertIn('href="/labs/kaslr/"', html)
         self.assertIn("readLabProgress()", html)
@@ -2052,7 +2053,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             "02 &bull; Research Labs",
             "03 &bull; Engineering",
             "focus-scanner",
-            "scroll-to-labs",
+            "open-labs-modal",
             "scroll-to-engineering",
             'id="footerMeta"',
             'id="hmIpBtn"',
