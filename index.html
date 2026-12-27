@@ -784,6 +784,7 @@
       flex-wrap: wrap;
     }
     .check-row.pass { border-left-color: var(--green); }
+    .check-row.info { border-left-color: var(--accent); background: rgba(56, 189, 248, 0.04); }
     .check-row.warn { border-left-color: var(--amber); background: rgba(245, 158, 11, 0.04); }
     .check-row.fail { border-left-color: var(--red); background: rgba(239, 68, 68, 0.05); }
 
@@ -3869,7 +3870,7 @@
     function downloadClientMarkdown(s) {
       if (!s) return;
       const checks = Array.isArray(s.checks) ? s.checks : [];
-      const issues = checks.filter(c => c.status !== 'pass');
+      const issues = checks.filter(c => c.status === 'fail' || c.status === 'warn');
       const cves = (s.cve_intel && Array.isArray(s.cve_intel.matches)) ? s.cve_intel.matches : [];
       const stack = PATCH_STACKS.find(x => x.id === state.patchStack) || PATCH_STACKS[0];
       const patch = (s.remediation && s.remediation[stack.id]) || s.hardening_snippet || '';
@@ -4462,7 +4463,7 @@
       const checkList = el('div', { class: 'check-list' });
       if (filteredChecks.length) {
         filteredChecks.forEach(c => {
-          const pillCls = c.status === 'pass' ? 'green' : c.status === 'warn' ? 'amber' : 'red';
+          const pillCls = c.status === 'pass' ? 'green' : c.status === 'warn' ? 'amber' : c.status === 'info' ? '' : 'red';
           const deltaText = c.delta < 0 ? `${c.delta} pts` : c.delta > 0 ? `+${c.delta} pts` : '0 pts';
           const fixTarget = c.category === 'dns' ? 'dns' : detectDefaultPatchStack(s);
           checkList.appendChild(el('div', { class: `check-row ${c.status}` },
@@ -4474,7 +4475,7 @@
             el('div', { class: 'u-row' },
               el('span', { class: `badge ${pillCls}`, text: String(c.status || '').toUpperCase() }),
               el('span', { class: 'badge muted', text: deltaText }),
-              c.status !== 'pass' ? el('button', { class: 'btn sm', dataset: { action: 'jump-patch', arg: fixTarget }, text: 'Fix →' }) : null
+              (c.status === 'fail' || c.status === 'warn') ? el('button', { class: 'btn sm', dataset: { action: 'jump-patch', arg: fixTarget }, text: 'Fix →' }) : null
             )
           ));
         });
@@ -4737,7 +4738,7 @@
       }
       const list = el('div', { class: 'check-list' });
       (a.checks || []).forEach(chk => {
-        const cls = chk.status === 'pass' ? 'green' : chk.status === 'warn' ? 'amber' : 'red';
+        const cls = chk.status === 'pass' ? 'green' : chk.status === 'warn' ? 'amber' : chk.status === 'info' ? '' : 'red';
         const ev = chk.evidence || null;
         list.appendChild(el('div', { class: `check-row ${chk.status}` },
           el('div', { class: 'u-flex1-0' },

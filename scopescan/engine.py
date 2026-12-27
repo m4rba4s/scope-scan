@@ -34,7 +34,7 @@ from .net import (
     sanitize_evidence,
 )
 from .purple import generate_purple_pack
-from .remediation import generate_remediation_kit
+from .remediation import extract_csp_frame_ancestors, generate_remediation_kit
 from .storage import Storage
 from .wire import probe_wire_telemetry
 from .wire_quic import parse_https_rr_records, probe_quic_udp
@@ -79,11 +79,50 @@ SENSITIVE_ROBOTS_TOKENS = (
     "/wp-admin",
     "/cgi-bin",
     "/private",
-    "/api/",
     "/debug",
     "/.git",
     "/.env",
 )
+
+
+def _is_info_robots_path(path_val: str) -> bool:
+    low = path_val.lower()
+    return low == "/api" or low.startswith("/api/") or low.startswith("/api*") or "/api/" in low
+
+
+def _analyze_cookies(
+    raw_cookies: list[str],
+) -> tuple[list[dict[str, Any]], list[str], list[dict[str, Any]]]:
+    """Split cookie transport/CSRF flags (Secure/SameSite) from JS-readability (HttpOnly)."""
+    transport_weak: list[dict[str, Any]] = []
+    httponly_missing: list[str] = []
+    cookie_flags: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in raw_cookies:
+        name = raw.split("=", 1)[0].split(";", 1)[0].strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        parts = [p.strip().lower() for p in raw.split(";")[1:]]
+        has_secure = "secure" in parts
+        has_samesite = any(p.startswith("samesite=") and p.split("=", 1)[1].strip() in {"lax", "strict", "none"} for p in parts)
+        has_httponly = "httponly" in parts
+        missing: list[str] = []
+        if not has_secure:
+            missing.append("Secure")
+        if not has_samesite:
+            missing.append("SameSite")
+        if missing:
+            transport_weak.append({"name": name, "missing": missing})
+        if not has_httponly:
+            httponly_missing.append(name)
+        cookie_flags.append({
+            "name": name,
+            "secure": has_secure,
+            "samesite": has_samesite,
+            "httponly": has_httponly,
+        })
+    return transport_weak, httponly_missing, cookie_flags
 
 WEAK_TLS_CIPHER_TOKENS = ("CBC", "3DES", "DES", "RC4", "NULL", "EXPORT", "MD5", "ANON")
 _HSTS_MAX_AGE_RE = re.compile(r"max-age\s*=\s*(\d+)", re.IGNORECASE)
@@ -346,6 +385,7 @@ def _passive_hygiene_probe(
     sec_txt = f_sec.result()
     home = f_home.result()
     interesting_disallow: list[str] = []
+    info_disallow: list[str] = []
     if robots["reachable"] and robots["status"] == 200:
         for line in robots["body"].splitlines():
             clean = line.split("#", 1)[0].strip()
@@ -353,6 +393,8 @@ def _passive_hygiene_probe(
                 path_val = clean.split(":", 1)[1].strip()
                 if any(tok in path_val.lower() for tok in SENSITIVE_ROBOTS_TOKENS):
                     interesting_disallow.append(path_val)
+                elif _is_info_robots_path(path_val):
+                    info_disallow.append(path_val)
 
     sec_body = sec_txt["body"] if sec_txt["reachable"] and sec_txt["status"] == 200 else ""
     has_security_txt = bool(sec_body and "contact:" in sec_body.lower())
@@ -372,6 +414,7 @@ def _passive_hygiene_probe(
     return {
         "robots_status": robots["status"],
         "interesting_disallow": sorted(set(interesting_disallow))[:10],
+        "info_disallow": sorted(set(info_disallow))[:10],
         "security_txt_present": has_security_txt,
         "security_txt_expired": security_txt_expired,
         "security_txt_status": sec_txt["status"],
@@ -802,6 +845,9 @@ def run_passive_audit(
     http_redirects_https = False
     module_details: dict[str, Any] = {}
 
+    transport_weak_cookies: list[dict[str, Any]] = []
+    httponly_missing_cookies: list[str] = []
+    cors_issues_list: list[str] = []
     if "headers" in selected:
         primary = canonical_https_probe if canonical_https_probe["reachable"] else http_probe
         headers = primary["headers"]
@@ -812,7 +858,12 @@ def run_passive_audit(
         is_nginx = nginx_match is not None
         version_disclosed = "/" in server_header and any(ch.isdigit() for ch in server_header.split("/", 1)[1])
         cdn_detected = detect_cdn_waf(headers)
-        missing_headers = [h for h in SECURITY_HEADERS if h not in headers]
+        frame_ancestors_val = extract_csp_frame_ancestors(headers.get("content-security-policy", ""))
+        missing_headers = [
+            h
+            for h in SECURITY_HEADERS
+            if h not in headers and not (h == "x-frame-options" and frame_ancestors_val)
+        ]
         missing_cross_origin = [h for h in CROSS_ORIGIN_HEADERS if h not in headers]
         header_quality_issues = analyze_header_quality(headers)
         http_redirects_https = (
@@ -824,10 +875,13 @@ def run_passive_audit(
         acac = headers.get("access-control-allow-credentials", "").strip().lower() == "true"
         cors_wildcard = acao == "*"
         cors_reflected = acao.lower() == "https://audit.scopescan.invalid"
+        if cors_reflected and acac:
+            cors_issues_list.append("Reflected untrusted Origin with Access-Control-Allow-Credentials: true")
+        elif cors_wildcard or cors_reflected:
+            cors_issues_list.append(f"Permissive Access-Control-Allow-Origin: {acao}")
+        transport_weak_cookies, httponly_missing_cookies, cookie_flags = _analyze_cookies(primary["cookies"])
         weak_cookies = [
-            c.split("=", 1)[0].split(";", 1)[0].strip()
-            for c in primary["cookies"]
-            if "httponly" not in c.lower() or "secure" not in c.lower() or "samesite=" not in c.lower()
+            f"{c['name']} (missing {', '.join(c['missing'])})" for c in transport_weak_cookies
         ]
         redirect_chain = list(redirect_meta.get("redirect_chain") or [])
         module_details["headers"] = {
@@ -843,6 +897,9 @@ def run_passive_audit(
             "cors_reflected": cors_reflected,
             "cors_credentials": acac,
             "weak_cookies": weak_cookies[:6],
+            "httponly_missing_cookies": httponly_missing_cookies[:6],
+            "cookie_flags": cookie_flags[:8],
+            "frame_ancestors": frame_ancestors_val or "",
             "missing_cross_origin": missing_cross_origin,
             "header_quality_issues": header_quality_issues,
             "response_headers": headers,
@@ -958,8 +1015,8 @@ def run_passive_audit(
                         )
                     )
 
-            # 3. Clickjacking (X-Frame-Options or CSP frame-ancestors)
-            has_frame_ancestors = "frame-ancestors" in headers.get("content-security-policy", "").lower()
+            # 3. Clickjacking (X-Frame-Options or valid CSP frame-ancestors)
+            has_frame_ancestors = bool(frame_ancestors_val)
             if "x-frame-options" not in headers and not has_frame_ancestors:
                 score -= 8
                 checks.append(
@@ -975,6 +1032,12 @@ def run_passive_audit(
                     )
                 )
             else:
+                xfo_val = headers.get("x-frame-options")
+                xfo_ev = (
+                    f"X-Frame-Options={xfo_val}"
+                    if xfo_val
+                    else f"CSP frame-ancestors {frame_ancestors_val} (supersedes legacy X-Frame-Options)"
+                )
                 checks.append(
                     _check(
                         "hdr-xfo-ok",
@@ -983,7 +1046,7 @@ def run_passive_audit(
                         "pass",
                         "info",
                         0,
-                        f"X-Frame-Options={headers.get('x-frame-options', '(via CSP frame-ancestors)')}",
+                        xfo_ev,
                         "OWASP OSHP",
                     )
                 )
@@ -1185,22 +1248,40 @@ def run_passive_audit(
                         "cors",
                     )
                 )
-            if weak_cookies:
-                score -= 8
+            if transport_weak_cookies:
+                score -= 6
                 checks.append(
                     _check(
                         "cookies-weak-flags",
                         "cookies_cors",
-                        "Cookie Security Flags (Secure / HttpOnly / SameSite)",
+                        "Cookie Transport & CSRF Flags (Secure / SameSite)",
                         "warn",
                         "medium",
-                        -8,
-                        f"Cookie(s) missing Secure, HttpOnly, or SameSite: {', '.join(weak_cookies[:4])}.",
+                        -6,
+                        f"Cookie(s) missing Secure/SameSite: {', '.join(weak_cookies[:4])}.",
                         "MDN HTTP Observatory / CWE-614",
                         "cookies",
                     )
                 )
-            elif not cors_wildcard and not cors_reflected:
+            if httponly_missing_cookies:
+                checks.append(
+                    _check(
+                        "cookies-httponly-review",
+                        "cookies_cors",
+                        "Cookie HttpOnly Flag Review (JS-Readable Cookies)",
+                        "info",
+                        "info",
+                        0,
+                        (
+                            f"Cookie(s) without HttpOnly: {', '.join(httponly_missing_cookies[:4])}. "
+                            "Device/UI/telemetry cookies are often intentionally readable from JS; "
+                            "verify none carry auth or session tokens."
+                        ),
+                        "MDN HTTP Observatory / CWE-1004",
+                        "cookies",
+                    )
+                )
+            if not transport_weak_cookies and not cors_wildcard and not cors_reflected:
                 checks.append(
                     _check(
                         "cookies-cors-ok",
@@ -1209,7 +1290,7 @@ def run_passive_audit(
                         "pass",
                         "info",
                         0,
-                        "No insecure Set-Cookie flags or permissive CORS detected on root probe.",
+                        "No missing Secure/SameSite cookie flags or permissive CORS detected on root probe.",
                         "MDN HTTP Observatory",
                         "cookies",
                     )
@@ -1373,6 +1454,20 @@ def run_passive_audit(
                     "low",
                     -4,
                     f"Disallowed sensitive prefixes listed: {', '.join(hygiene['interesting_disallow'][:6])}.",
+                    "OWASP WSTG-INFO-03",
+                    "hygiene",
+                )
+            )
+        elif hygiene.get("info_disallow"):
+            checks.append(
+                _check(
+                    "hygiene-robots-info",
+                    "hygiene",
+                    "robots.txt Crawl-Control Paths (Informational)",
+                    "info",
+                    "info",
+                    0,
+                    f"Common crawl-control prefix(es) listed (no penalty): {', '.join(hygiene['info_disallow'][:6])}.",
                     "OWASP WSTG-INFO-03",
                     "hygiene",
                 )
@@ -1670,6 +1765,12 @@ def run_passive_audit(
         present_headers=headers_map,
         http_redirects_https=http_redirects_https,
         h2_max_streams=h2_max_streams_val if isinstance(h2_max_streams_val, int) else None,
+        weak_cookie_details=transport_weak_cookies,
+        httponly_cookie_names=httponly_missing_cookies,
+        cors_issues=cors_issues_list,
+        security_txt_missing=bool("hygiene" in selected and reachable and not hygiene.get("security_txt_present")),
+        security_txt_expired=bool("hygiene" in selected and reachable and hygiene.get("security_txt_expired")),
+        robots_sensitive=list(hygiene.get("interesting_disallow") or []),
     )
 
     primary_cookies = (

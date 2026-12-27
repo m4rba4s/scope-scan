@@ -325,6 +325,45 @@ const strictCsp = ro.analyzeCspRed("default-src 'none'; script-src 'sha256-abc12
 assert.equal(strictCsp.ok, true);
 assert.equal(strictCsp.highCount, 0);
 assert.equal(strictCsp.posture, 'HARDENED');
+assert.equal(strictCsp.hasFrameAncestors, true);
+
+const wildFaCsp = ro.analyzeCspRed("default-src 'self'; script-src 'self'; frame-ancestors *");
+assert.equal(wildFaCsp.hasFrameAncestors, false);
+
+// CSP with frame-ancestors 'self' and NO X-Frame-Options MUST NOT emit Missing CSP & Frame Protection
+const cspFaNoXfoScan = {
+  target: 'claude-style.example',
+  root_domain: 'claude-style.example',
+  server: 'cloudflare',
+  cdn_detected: 'cloudflare',
+  https_ok: true,
+  missing_headers: ['x-frame-options'],
+  checks: [
+    { id: 'hdr-csp-ok', title: 'Content-Security-Policy (CSP)', status: 'pass', evidence: "default-src 'self'; frame-ancestors 'self'" },
+    { id: 'hdr-xfo-ok', title: 'Clickjacking Protection', status: 'pass', evidence: "CSP frame-ancestors 'self' (supersedes legacy X-Frame-Options)" },
+    { id: 'cookies-httponly-review', title: 'Cookie HttpOnly Flag Review (JS-Readable Cookies)', status: 'info', evidence: 'Cookie(s) without HttpOnly: device_id.' },
+  ],
+  details: {
+    headers: {
+      final_host: 'claude-style.example',
+      weak_cookies: [],
+      response_headers: {
+        server: 'cloudflare',
+        'cf-ray': 'xyz-VIE',
+        'content-security-policy': "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+        'cross-origin-opener-policy': 'same-origin',
+      },
+    },
+    tls: { reachable: true, protocol: 'TLSv1.3', days_left: 80, sans: ['claude-style.example'] },
+    dns: { spf: ['v=spf1 -all'], dmarc: ['v=DMARC1; p=reject'], caa: ['0 issue "letsencrypt.org"'] },
+    hygiene: { interesting_disallow: [], info_disallow: ['/api/*'] },
+    wire: { http2: { ok: true, max_concurrent_streams: 128 }, tls_wire: { ok: true } },
+  },
+  cve_intel: { matches: [] },
+};
+const faPaths = ro.synthesizeAttackPaths(cspFaNoXfoScan, 'claude-style.example');
+assert.ok(!faPaths.some(p => p.id === 'client-xss-clickjack'), 'Must NOT emit Missing CSP & Frame Protection when CSP frame-ancestors is set without XFO');
+assert.ok(!faPaths.some(p => p.id === 'session-cors-boundary'), 'Must NOT emit cookie/CORS attack path for info-only HttpOnly review');
 
 // SSRF encoding matrix
 const ssrf = ro.buildSsrfEncodingMatrix('169.254.169.254');
@@ -2046,7 +2085,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
                 "_passive_hygiene_probe",
                 return_value={
                     "robots_status": 200,
-                    "interesting_disallow": ["/api/"],
+                    "interesting_disallow": ["/admin"],
                     "security_txt_present": True,
                     "security_txt_expired": False,
                     "security_txt_status": 200,
@@ -2577,6 +2616,120 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertIn("return 301 https://$host$request_uri;", kit["nginx"])
         self.assertNotIn("Content-Security-Policy-Report-Only", kit["cloudflare"])
         self.assertIn("Always Use HTTPS = ON", kit["cloudflare"])
+
+    def test_csp_frame_ancestors_without_xfo_cookies_and_robots_api(self) -> None:
+        csp_val = (
+            "default-src 'self'; script-src 'self'; object-src 'none'; "
+            "base-uri 'self'; frame-ancestors 'self'"
+        )
+        # 1) CSP with frame-ancestors 'self' and NO X-Frame-Options -> PASS, no XFO: DENY in Patch Kit
+        https_resp = {
+            "reachable": True,
+            "status": 200,
+            "headers": {
+                "server": "cloudflare",
+                "cf-ray": "123456-VIE",
+                "strict-transport-security": "max-age=63072000; includeSubDomains",
+                "content-security-policy": csp_val,
+                "x-content-type-options": "nosniff",
+                "referrer-policy": "strict-origin-when-cross-origin",
+                "permissions-policy": "geolocation=()",
+                "cross-origin-opener-policy": "same-origin",
+                "cross-origin-resource-policy": "same-origin",
+            },
+            "cookies": [
+                "device_id=abc123; Path=/; Secure; SameSite=Lax",
+                "sid=xyz999; Path=/; HttpOnly",
+            ],
+            "body": "",
+            "error": None,
+        }
+        def _fake_pinned_http(_host: str, _ip: str, scheme: str, **_kwargs: object) -> dict[str, object]:
+            if scheme == "https":
+                return https_resp
+            return {
+                "reachable": True,
+                "status": 301,
+                "headers": {"location": "https://fa-test.example/"},
+                "cookies": [],
+                "body": "",
+                "error": None,
+            }
+
+        with (
+            patch.object(engine, "resolve_and_validate", return_value=["93.184.216.34"]),
+            patch.object(engine, "pinned_http_request", side_effect=_fake_pinned_http),
+            patch.object(
+                engine,
+                "_passive_hygiene_probe",
+                return_value={
+                    "robots_status": 200,
+                    "interesting_disallow": [],
+                    "info_disallow": ["/api/*"],
+                    "security_txt_present": False,
+                    "security_txt_expired": False,
+                    "security_txt_status": 404,
+                },
+            ),
+        ):
+            res = engine.run_passive_audit("fa-test.example", modules=["headers", "hygiene"])
+
+        by_id = {c["id"]: c for c in res["checks"]}
+        self.assertIn("hdr-csp-ok", by_id)
+        self.assertEqual(by_id["hdr-csp-ok"]["status"], "pass")
+        self.assertIn("hdr-xfo-ok", by_id)
+        self.assertEqual(by_id["hdr-xfo-ok"]["status"], "pass")
+        self.assertIn("frame-ancestors 'self'", by_id["hdr-xfo-ok"]["evidence"])
+        self.assertNotIn("hdr-xfo-missing", by_id)
+        self.assertNotIn("x-frame-options", res["missing_headers"])
+
+        # Patch kit must NOT emit X-Frame-Options: DENY across any stack when frame-ancestors 'self' is active
+        for stack_key in ("nginx", "caddy", "apache", "cloudflare", "app", "express", "go"):
+            snippet = res["remediation"][stack_key]
+            self.assertNotIn('X-Frame-Options "DENY"', snippet, stack_key)
+            self.assertNotIn('"X-Frame-Options", "DENY"', snippet, stack_key)
+            self.assertNotIn("['X-Frame-Options'] = \"DENY\"", snippet, stack_key)
+            self.assertNotIn("setHeader('X-Frame-Options', \"DENY\")", snippet, stack_key)
+            self.assertNotIn('Set("X-Frame-Options", "DENY")', snippet, stack_key)
+        self.assertIn("SAMEORIGIN", res["remediation"]["cloudflare"])
+        # Cloudflare snippet must cover real non-header findings (cookies, security.txt, DNS)
+        self.assertIn("sid (missing Secure, SameSite)", res["remediation"]["cloudflare"])
+        self.assertIn("device_id", res["remediation"]["cloudflare"])
+        self.assertIn("/.well-known/security.txt", res["remediation"]["cloudflare"])
+
+        # 2) Cookies split: Secure/SameSite penalty (-6) vs HttpOnly info review (0)
+        self.assertIn("cookies-weak-flags", by_id)
+        self.assertEqual(by_id["cookies-weak-flags"]["status"], "warn")
+        self.assertEqual(by_id["cookies-weak-flags"]["delta"], -6)
+        self.assertIn("sid", by_id["cookies-weak-flags"]["evidence"])
+        self.assertIn("Secure", by_id["cookies-weak-flags"]["evidence"])
+        self.assertIn("SameSite", by_id["cookies-weak-flags"]["evidence"])
+        self.assertNotIn("device_id", by_id["cookies-weak-flags"]["evidence"])
+
+        self.assertIn("cookies-httponly-review", by_id)
+        self.assertEqual(by_id["cookies-httponly-review"]["status"], "info")
+        self.assertEqual(by_id["cookies-httponly-review"]["delta"], 0)
+        self.assertIn("device_id", by_id["cookies-httponly-review"]["evidence"])
+
+        # 3) robots.txt Disallow: /api/* -> info with 0 penalty (no hygiene-robots-disclosure)
+        self.assertIn("hygiene-robots-info", by_id)
+        self.assertEqual(by_id["hygiene-robots-info"]["status"], "info")
+        self.assertEqual(by_id["hygiene-robots-info"]["delta"], 0)
+        self.assertNotIn("hygiene-robots-disclosure", by_id)
+
+        # 4) Verify _passive_hygiene_probe classifies /api/* as info and /admin as sensitive
+        with patch.object(
+            engine,
+            "pinned_http_request",
+            side_effect=[
+                {"reachable": True, "status": 200, "body": "User-agent: *\nDisallow: /api/*\nDisallow: /admin/\n", "headers": {}, "cookies": [], "error": None},
+                {"reachable": False, "status": 404, "body": "", "headers": {}, "cookies": [], "error": None},
+                {"reachable": True, "status": 200, "body": "", "headers": {}, "cookies": [], "error": None},
+            ],
+        ):
+            hyg = engine._passive_hygiene_probe("fa-test.example", "93.184.216.34", "https", timeout=2.0)
+        self.assertEqual(hyg["interesting_disallow"], ["/admin/"])
+        self.assertEqual(hyg["info_disallow"], ["/api/*"])
 
     def test_strict_csp_and_frontend_safety_invariants(self) -> None:
         st, hdrs, raw = _wsgi_call(self.app, "GET", "/")

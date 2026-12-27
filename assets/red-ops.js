@@ -694,26 +694,41 @@
     const cspVal = String(respHdrs['content-security-policy'] || '');
     const cspRed = cspVal ? analyzeCspRed(cspVal) : null;
     const cspWeak = Boolean(missing.includes('content-security-policy') || (cspRed && cspRed.highCount > 0));
-    if (cspWeak || missing.includes('x-frame-options')) {
+    const frameProtected = Boolean(respHdrs['x-frame-options'] || (cspRed && cspRed.hasFrameAncestors));
+    const missingFrameProtection = !frameProtected;
+    if (cspWeak || missingFrameProtection) {
       const reasons = [];
       if (missing.includes('content-security-policy')) reasons.push('missing CSP');
       if (cspRed && cspRed.highCount > 0) reasons.push(`weak CSP (${cspRed.highCount} high finding(s))`);
-      if (missing.includes('x-frame-options')) reasons.push('missing X-Frame-Options');
+      if (missingFrameProtection) reasons.push('missing X-Frame-Options and CSP frame-ancestors');
       if (missing.includes('cross-origin-opener-policy')) reasons.push('missing COOP');
+      const gapTitle = (cspWeak && missingFrameProtection)
+        ? 'Client-Side Defense-in-Depth Gap: Missing/Weak CSP & Frame Protection'
+        : (cspWeak
+          ? 'Client-Side Defense-in-Depth Gap: Missing/Weak CSP'
+          : 'Client-Side Defense-in-Depth Gap: Missing Frame Protection');
       paths.push({
         id: 'client-xss-clickjack',
         severity: missing.includes('content-security-policy') ? (arch.isManagedStaticOrigin ? 'MEDIUM' : 'HIGH') : 'MEDIUM',
         confidence: 'HIGH',
         cvss: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N',
         baseline: false,
-        title: 'Client-Side Defense-in-Depth Gap: Missing CSP & Frame Protection',
+        title: gapTitle,
         mitre: 'T1189',
-        cwe: 'CWE-79 / CWE-1021',
+        cwe: (cspWeak && missingFrameProtection) ? 'CWE-79 / CWE-1021' : (cspWeak ? 'CWE-79' : 'CWE-1021'),
         opsec: 'PASSIVE',
         evidence: `${canonicalHost} • ${reasons.join(', ') || 'Relaxed browser isolation policy.'}`,
-        hypothesis: 'Without strict CSP (nonces/SHA-256) and frame-ancestors, any DOM/reflected XSS or UI redressing overlay executes without browser-level containment.',
+        hypothesis: (cspWeak && missingFrameProtection)
+          ? 'Without strict CSP (nonces/SHA-256) and frame-ancestors, any DOM/reflected XSS or UI redressing overlay executes without browser-level containment.'
+          : (cspWeak
+            ? 'Without strict CSP (nonces/SHA-256), any DOM/reflected XSS executes without script-origin containment (frame-ancestors/XFO is present).'
+            : 'Without X-Frame-Options or CSP frame-ancestors, sensitive UI flows can be framed for clickjacking/UI redressing.'),
         validationCmd: `curl -sIL --max-redirs 5 "${scheme}://${canonicalHost}/" | grep -iE 'http/|content-security-policy|x-frame-options|strict-transport-security|cross-origin-'`,
-        confirmSignal: "Final HTTP 200 response lacks CSP (or permits 'unsafe-inline'/'unsafe-eval') and omits frame-ancestors / X-Frame-Options.",
+        confirmSignal: (cspWeak && missingFrameProtection)
+          ? "Final HTTP 200 response lacks CSP (or permits 'unsafe-inline'/'unsafe-eval') and omits frame-ancestors / X-Frame-Options."
+          : (cspWeak
+            ? "Final HTTP 200 response lacks CSP or permits 'unsafe-inline'/'unsafe-eval' without nonces/hashes."
+            : 'Final HTTP 200 response omits both X-Frame-Options and CSP frame-ancestors.'),
         blueFootprint: 'Passive header inspection only — 1 normal HEAD request in access.log.',
         falsePositiveGuard: 'On purely static brochure sites with zero auth/forms, missing CSP is defense-in-depth (Low/Medium), not a standalone High XSS.',
       });
@@ -721,8 +736,8 @@
 
     // 8. Cookies & CORS Trust Boundary (context-aware & follows canonical host!)
     const weakCookies = Array.isArray(hdr.weak_cookies) ? hdr.weak_cookies : [];
-    const corsCheck = checks.find(c => /cookie|cors/i.test(String(c.id || c.title || '')));
-    const corsFlagged = Boolean(corsCheck && corsCheck.status !== 'pass');
+    const corsCheck = checks.find(c => /cookie|cors/i.test(String(c.id || c.title || '')) && (c.status === 'fail' || c.status === 'warn'));
+    const corsFlagged = Boolean(corsCheck);
     const isBenignStaticWildcard = Boolean(
       !weakCookies.length
       && respHdrs['access-control-allow-origin'] === '*'
@@ -1027,14 +1042,27 @@
     if (!baseUri.includes("'none'") && !baseUri.includes("'self'")) {
       findings.push({ sev: 'MEDIUM', title: "Missing base-uri 'none'", detail: 'HTML injection of <base href="..."> can redirect relative script URLs.' });
     }
-    if (!directives['frame-ancestors']) {
+    const fa = directives['frame-ancestors'] || null;
+    const hasFrameAncestors = Boolean(fa && fa.length > 0 && !fa.some(t => t === '*' || t === 'https:' || t === 'http:'));
+    if (!fa || fa.length === 0) {
       findings.push({ sev: 'LOW', title: 'Missing frame-ancestors directive', detail: "Use frame-ancestors 'none' (or allowlist) to prevent clickjacking in modern browsers." });
+    } else if (!hasFrameAncestors) {
+      findings.push({ sev: 'MEDIUM', title: 'Permissive frame-ancestors wildcard', detail: "Wildcard or scheme-wide frame-ancestors allows untrusted sites to frame the page." });
     }
 
     const highCount = findings.filter(f => f.sev === 'HIGH' || f.sev === 'CRITICAL').length;
     const medCount = findings.filter(f => f.sev === 'MEDIUM').length;
     const posture = highCount > 0 ? 'WEAK' : (medCount > 0 ? 'PARTIAL' : 'HARDENED');
-    return { ok: true, posture, highCount, medCount, directiveCount: Object.keys(directives).length, findings };
+    return {
+      ok: true,
+      posture,
+      highCount,
+      medCount,
+      hasFrameAncestors,
+      frameAncestorsValue: fa ? fa.join(' ') : '',
+      directiveCount: Object.keys(directives).length,
+      findings,
+    };
   }
 
   function buildSsrfEncodingMatrix(ipStr) {
