@@ -45,6 +45,13 @@
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
+    html {
+      background-color: var(--bg);
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+      overflow-x: hidden;
+    }
+
     body {
       font-family: var(--sans);
       color: var(--text);
@@ -56,6 +63,7 @@
         linear-gradient(90deg, rgba(56, 189, 248, 0.028) 1px, transparent 1px);
       background-size: auto, auto, 40px 40px, 40px 40px;
       min-height: 100vh;
+      overflow-x: hidden;
       line-height: 1.5;
     }
 
@@ -83,12 +91,15 @@
       border: 1px solid var(--border-soft);
       border-radius: 10px;
       font-family: var(--mono);
-      font-size: 0.71rem;
+      font-size: 11.36px;
+      line-height: 1.5;
       color: var(--muted);
     }
     .suite-brand {
       display: flex;
       flex-direction: column;
+      font-size: 11.36px;
+      font-weight: 400;
       line-height: 1.15;
       color: inherit;
       text-decoration: none;
@@ -96,16 +107,21 @@
     }
     .suite-brand:hover { opacity: 0.85; }
     .suite-hex {
-      font-size: 0.58rem;
+      font-size: 9.28px;
+      font-weight: 400;
+      line-height: 1.15;
       letter-spacing: 0.08em;
       color: rgba(143, 163, 188, 0.62);
       margin-top: 2px;
     }
     .suite-links { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .suite-link {
+      display: inline-flex;
+      align-items: center;
       background: transparent;
       font-family: inherit;
-      font-size: inherit;
+      font-size: 11.36px;
+      line-height: 1.5;
       cursor: pointer;
       color: var(--muted);
       text-decoration: none;
@@ -122,12 +138,16 @@
       font-weight: 700;
     }
     .suite-author-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35em;
       background: none;
       border: 1px solid transparent;
       padding: 2px 8px;
       border-radius: 999px;
       font-family: var(--mono);
-      font-size: 0.71rem;
+      font-size: 11.36px;
+      line-height: 1.5;
       color: var(--muted);
       cursor: pointer;
       transition: all 0.14s ease;
