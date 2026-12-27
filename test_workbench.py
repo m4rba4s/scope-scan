@@ -1984,6 +1984,13 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             "scoreTopDrivers",
             "mod-toggle",
             'id="audit-scanner"',
+            'id="footerMeta"',
+            'id="hmIpBtn"',
+            'id="hmProto"',
+            'id="hmAgent"',
+            'id="hmFp"',
+            'id="hmUptime"',
+            "loadEdgeMeta();",
         ):
             self.assertIn(needle, html)
         self.assertNotIn('id="htSparkSvg"', html)

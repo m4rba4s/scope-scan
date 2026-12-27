@@ -272,35 +272,35 @@
       flex: 1 1 560px;
     }
 
-    /* Dry, frameless engineering connection summary */
-    .hdr-meta {
-      width: 296px;
-      flex: 0 0 auto;
-      border-left: 1px solid var(--border-soft);
-      padding-left: 16px;
+    /* Dry, frameless vertical connection summary in footer */
+    .footer-meta {
+      width: 100%;
+      max-width: 380px;
+      margin-top: 2px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-soft);
       display: flex;
       flex-direction: column;
-      justify-content: center;
-      gap: 4px;
+      gap: 5px;
       font-family: var(--mono);
-      font-size: 0.69rem;
+      font-size: 0.76rem;
     }
     .hm-row {
       display: flex;
       justify-content: space-between;
       align-items: baseline;
-      gap: 10px;
+      gap: 12px;
       min-width: 0;
     }
     .hm-k {
-      color: #64748b;
-      font-size: 0.62rem;
+      color: var(--muted);
+      font-size: 0.72rem;
       letter-spacing: 0.06em;
       text-transform: uppercase;
       flex-shrink: 0;
     }
     .hm-v {
-      color: #cbd5e1;
+      color: #e2e8f0;
       font-weight: 600;
       white-space: nowrap;
       overflow: hidden;
@@ -308,12 +308,12 @@
       text-align: right;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
       min-width: 0;
     }
     .hm-ip-btn {
       font-family: var(--mono);
-      font-size: 0.69rem;
+      font-size: 0.76rem;
       font-weight: 700;
       color: #7dd3fc;
       background: transparent;
@@ -323,21 +323,12 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 170px;
+      max-width: 220px;
     }
     .hm-ip-btn:hover { color: #bae6fd; text-decoration: underline; text-underline-offset: 2px; }
-    .hm-cc { color: #86efac; font-size: 0.6rem; font-weight: 700; flex-shrink: 0; }
+    .hm-cc { color: #86efac; font-size: 0.68rem; font-weight: 700; flex-shrink: 0; }
     .hm-cc:empty { display: none; }
-    .hm-fp { color: #94a3b8; font-weight: 600; letter-spacing: 0.03em; }
-    @media (max-width: 1040px) {
-      .hdr-meta {
-        width: 100%;
-        border-left: none;
-        border-top: 1px solid var(--border-soft);
-        padding-left: 0;
-        padding-top: 10px;
-      }
-    }
+    .hm-fp { color: #cbd5e1; font-weight: 600; letter-spacing: 0.03em; }
 
     .brand { display: flex; align-items: center; gap: 15px; color: inherit; text-decoration: none; transition: opacity 0.14s ease; }
     .brand:hover { opacity: 0.9; }
@@ -2823,6 +2814,31 @@
           <a class="btn sm" href="https://github.com/m4rba4s/scope-scan" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
         </div>
       </div>
+      <aside class="footer-meta" id="footerMeta" aria-label="Client connection summary">
+        <div class="hm-row">
+          <span class="hm-k">IP</span>
+          <span class="hm-v">
+            <button type="button" class="hm-ip-btn" id="hmIpBtn" data-action="copy-client-ip" title="Click to copy client IP">—</button>
+            <span class="hm-cc" id="hmCountry"></span>
+          </span>
+        </div>
+        <div class="hm-row">
+          <span class="hm-k">PROTO</span>
+          <span class="hm-v" id="hmProto">—</span>
+        </div>
+        <div class="hm-row">
+          <span class="hm-k">AGENT</span>
+          <span class="hm-v" id="hmAgent">—</span>
+        </div>
+        <div class="hm-row">
+          <span class="hm-k">FP</span>
+          <span class="hm-v hm-fp" id="hmFp">—</span>
+        </div>
+        <div class="hm-row">
+          <span class="hm-k">UPTIME</span>
+          <span class="hm-v" id="hmUptime">—</span>
+        </div>
+      </aside>
     </footer>
   </div>
 
@@ -6435,6 +6451,7 @@
     renderObservability();
     loadHealth();
     loadRecentScans();
+    loadEdgeMeta();
     window.addEventListener('storage', renderLabsProgress);
     window.addEventListener('focus', renderLabsProgress);
     window.addEventListener('ebpf-progress-updated', renderLabsProgress);
