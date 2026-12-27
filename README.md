@@ -43,7 +43,7 @@ Open `http://127.0.0.1:8088/` and click **View Sample Report (Instant)** or run 
 
 5. **Standalone Browser Labs (Low-Level Labs):**
    - **[ASLR Bypass Simulator](https://github.com/m4rba4s/ASLR-bypass-simulation)** ([live](https://low-level-labs.org/labs/aslr/)) — 5 userland address-layout challenges.
-   - **[Kernel Hunter: KASLR Adventures](https://github.com/m4rba4s/KASLR-advantures)** ([live](https://low-level-labs.org/labs/kaslr/)) — 6 kernel KASLR bypass & mitigation challenges.
+   - **[Kernel Hunter: KASLR Adventures](https://github.com/m4rba4s/KASLR-adventures)** ([live](https://low-level-labs.org/labs/kaslr/)) — 6 kernel KASLR bypass & mitigation challenges.
    - **[eBPF Verifier & XDP Lab](assets/ebpf-engine.js)** ([live](https://low-level-labs.org/labs/ebpf/)) — 6 BigInt abstract-interpretation missions (`R0`–`R10`, `tnum`, ALU32/64 traps, XDP packet tests).
 
 ## What ScopeScan Does NOT Do
