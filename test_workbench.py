@@ -2043,18 +2043,13 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
 
         self.assertNotIn('id="hdrMeta"', html)
         self.assertNotIn('class="hero-offer"', html)
+        self.assertNotIn('id="portalPillars"', html)
         for needle in (
             "scoreTopDrivers",
             "mod-toggle",
             'id="audit-scanner"',
-            'id="portalPillars"',
             'id="engDetails"',
-            "01 &bull; ScopeScan",
-            "02 &bull; Research Labs",
-            "03 &bull; Engineering",
-            "focus-scanner",
             "open-labs-modal",
-            "scroll-to-engineering",
             'id="footerMeta"',
             'id="hmIpBtn"',
             'id="hmProto"',
