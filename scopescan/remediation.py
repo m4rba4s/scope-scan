@@ -326,10 +326,15 @@ def generate_remediation_kit(
     ])
 
     # 4. Cloudflare (Transform Rules + Edge Settings + Worker)
+    is_github_pages = "github.com" in server_header.lower()
     cf_note = (
-        f"# Cloudflare Edge Hardening for {target} (CDN detected: {cdn_detected})"
-        if cdn_detected
-        else f"# Cloudflare Edge Hardening for {target} (recommended if onboarding behind Cloudflare)"
+        f"# Cloudflare Edge Hardening for {target} (origin: GitHub Pages — custom HTTP headers require an edge proxy like Cloudflare)"
+        if is_github_pages
+        else (
+            f"# Cloudflare Edge Hardening for {target} (CDN detected: {cdn_detected})"
+            if cdn_detected
+            else f"# Cloudflare Edge Hardening for {target} (recommended if onboarding behind Cloudflare)"
+        )
     )
     cf_lines = [
         banner,

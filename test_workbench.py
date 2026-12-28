@@ -4335,6 +4335,36 @@ const sha256 = (bytes) => new Uint8Array(crypto.createHash('sha256').update(byte
         self.assertEqual(proc.returncode, 0, f"{proc.stdout}\n{proc.stderr}")
         self.assertIn("FWLAB_RUNTIME_OK", proc.stdout)
 
+    def test_fastly_varnish_dedup_github_pages_default_and_unique_cve_label(self) -> None:
+        from scopescan.remediation import generate_remediation_kit
+
+        kit = generate_remediation_kit(
+            target="www.thc.org",
+            root="thc.org",
+            server_header="GitHub.com",
+            missing_headers=["strict-transport-security", "content-security-policy"],
+            missing_cross_origin=["cross-origin-opener-policy"],
+            is_nginx=False,
+            cdn_detected="fastly",
+            dns_info={"spf": ["v=spf1 ~all"], "dmarc": [], "caa": []},
+        )
+        self.assertIn("origin: GitHub Pages", kit["cloudflare"])
+        self.assertIn("edge proxy like Cloudflare", kit["cloudflare"])
+
+        red_ops = (REPO_DIR / "assets" / "red-ops.js").read_text(encoding="utf-8")
+        self.assertIn("Fastly CDN (Varnish)", red_ops)
+        self.assertIn("if (!hasFastly && ((respHdrs.via && /varnish/i.test(respHdrs.via))", red_ops)
+
+        node = shutil.which("node")
+        if node:
+            chk = subprocess.run([node, "--check", str(REPO_DIR / "assets" / "red-ops.js")], text=True, capture_output=True, check=False)
+            self.assertEqual(chk.returncode, 0, chk.stderr)
+
+        html = (REPO_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertIn("srv.includes('github.com')", html)
+        self.assertIn("unique CVEs", html)
+        self.assertIn("deduplicating curated rules that overlap with CISA KEV", html)
+
 
 if __name__ == "__main__":
     unittest.main()

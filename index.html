@@ -3484,6 +3484,7 @@
       if (srv.includes('caddy')) return 'caddy';
       if (srv.includes('nginx') || srv.includes('openresty') || srv.includes('tengine')) return 'nginx';
       if (cdn.includes('cloudflare') || srv.includes('cloudflare')) return 'cloudflare';
+      if (srv.includes('github.com') || srv.includes('vercel') || srv.includes('netlify') || cdn.includes('fastly')) return 'cloudflare';
       if (pwr.includes('express')) return 'express';
       if (pwr.includes('fastapi') || pwr.includes('uvicorn')) return 'app';
       return 'nginx';
@@ -5394,7 +5395,12 @@
       if (obsUp) obsUp.textContent = upText;
 
       const stFeed = document.getElementById('stCveFeed');
-      if (stFeed) stFeed.textContent = cveCount > 0 ? `${ageText} (${cveCount.toLocaleString()} CVEs)` : ageText;
+      if (stFeed) {
+        stFeed.textContent = cveCount > 0 ? `${ageText} (${cveCount.toLocaleString()} unique CVEs)` : ageText;
+        stFeed.title = cveCount > 0
+          ? `${cveCount.toLocaleString()} unique CVEs after deduplicating curated rules that overlap with CISA KEV (${kevCount.toLocaleString()} KEV entries)`
+          : '';
+      }
       const stLat = document.getElementById('stLatency');
       if (stLat) stLat.textContent = latText;
       const hmUp = document.getElementById('hmUptime');

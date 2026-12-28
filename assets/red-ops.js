@@ -180,10 +180,16 @@
       const cfCache = respHdrs['cf-cache-status'] ? `, cache=${respHdrs['cf-cache-status']}` : '';
       pushHop('Cloudflare Edge', 'cdn', `${cfPop}${cfCache}`);
     }
-    if (respHdrs['x-fastly-request-id'] || (respHdrs['x-served-by'] && /cache-/i.test(respHdrs['x-served-by']))) {
-      pushHop('Fastly CDN', 'cdn', respHdrs['x-served-by'] ? `x-served-by=${respHdrs['x-served-by']}` : 'x-fastly-request-id');
+    const hasFastly = Boolean(respHdrs['x-fastly-request-id'] || (respHdrs['x-served-by'] && /cache-/i.test(respHdrs['x-served-by'])));
+    if (hasFastly) {
+      const fastlyEv = [
+        respHdrs['x-served-by'] ? `x-served-by=${respHdrs['x-served-by']}` : 'x-fastly-request-id',
+        respHdrs.via && /varnish/i.test(respHdrs.via) ? `via=${respHdrs.via}` : '',
+        respHdrs['x-cache'] ? `x-cache=${respHdrs['x-cache']}` : '',
+      ].filter(Boolean).join(', ');
+      pushHop('Fastly CDN (Varnish)', 'cdn', fastlyEv);
     }
-    if ((respHdrs.via && /varnish/i.test(respHdrs.via)) || respHdrs['x-varnish']) {
+    if (!hasFastly && ((respHdrs.via && /varnish/i.test(respHdrs.via)) || respHdrs['x-varnish'])) {
       pushHop('Varnish Cache', 'cache', `via=${respHdrs.via || 'varnish'}${respHdrs['x-cache'] ? `, x-cache=${respHdrs['x-cache']}` : ''}`);
     }
     if (respHdrs['x-amz-cf-id'] || respHdrs['x-amz-cf-pop']) {
