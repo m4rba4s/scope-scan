@@ -1470,6 +1470,7 @@
       .modal-panel { max-height: 94vh; padding: 14px; border-radius: 12px; }
       .toast { left: 10px; right: 10px; bottom: 12px; text-align: center; }
       .site-footer { flex-direction: column; align-items: flex-start; padding: 12px 14px; }
+      .btn-msg { flex: 1 1 auto; justify-content: center; min-height: 36px; }
     }
 
     @media (max-width: 385px) {
@@ -2194,6 +2195,11 @@
     .about-title { font-size: 0.88rem; color: #f8fafc; line-height: 1.35; }
     .about-sub { font-size: 0.78rem; color: var(--muted); line-height: 1.35; }
     .about-actions { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+    .btn-msg { display: inline-flex; align-items: center; gap: 7px; }
+    .msg-ico { width: 15px; height: 15px; flex: 0 0 15px; display: block; }
+    .msg-ico-tg { color: #38bdf8; }
+    .msg-ico-mx { color: #34d399; }
+    .msg-ico-dc { color: #818cf8; }
     .labs-extra-row {
       display: flex;
       flex-wrap: wrap;
@@ -2650,6 +2656,30 @@
 
       <div class="card sx-06">
         <div class="section-title">
+          <span>Community &amp; Chat Rooms</span>
+          <span class="badge muted">Telegram &bull; Matrix &bull; Discord</span>
+        </div>
+        <div class="sx-35">
+          Discuss research notes, eBPF/firmware labs, or report scanner edge cases:
+        </div>
+        <div class="sx-36">
+          <a class="btn sm btn-msg" href="https://t.me/low_level_labs" target="_blank" rel="noopener noreferrer">
+            <svg class="msg-ico msg-ico-tg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.9 4.6 18.8 19.2c-.2 1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.3-5 9.1-8.2c.4-.4-.1-.6-.6-.2L5.9 12.9l-4.8-1.5c-1-.3-1.1-1 .2-1.6l18.9-7.3c.9-.3 1.7.2 1.7 2.1Z"></path></svg>
+            <span>Telegram (@low_level_labs) ↗</span>
+          </a>
+          <a class="btn sm btn-msg" href="https://matrix.to/#/%23low-level-labs:matrix.org" target="_blank" rel="noopener noreferrer">
+            <svg class="msg-ico msg-ico-mx" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 3h3.2v1.6H3.8v14.8h1.4V21H2V3Zm16.8 0H22v18h-3.2v-1.6h1.4V4.6h-1.4V3ZM6.7 8.2h2.1v1.2c.5-.8 1.3-1.4 2.4-1.4 1 0 1.8.5 2.2 1.4.6-.9 1.4-1.4 2.5-1.4 1.6 0 2.6 1.1 2.6 3v5.1h-2.2v-4.6c0-1-.5-1.6-1.3-1.6s-1.4.6-1.4 1.6v4.6h-2.2v-4.6c0-1-.5-1.6-1.3-1.6s-1.4.6-1.4 1.6v4.6H6.7V8.2Z"></path></svg>
+            <span>Matrix (#low-level-labs:matrix.org) ↗</span>
+          </a>
+          <a class="btn sm btn-msg" href="https://discord.gg/HVev8zeT4" target="_blank" rel="noopener noreferrer">
+            <svg class="msg-ico msg-ico-dc" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3a13.7 13.7 0 0 0-.6 1.3 18.3 18.3 0 0 0-5.6 0A12.6 12.6 0 0 0 8.6 3a19.7 19.7 0 0 0-4.9 1.5C.6 9.1-.3 13.7.2 18.2a20 20 0 0 0 6 3 14.5 14.5 0 0 0 1.3-2.1 12.8 12.8 0 0 1-2-1c.2-.1.3-.3.5-.4a14.1 14.1 0 0 0 12 0c.2.1.3.3.5.4-.6.4-1.3.7-2 1 .4.7.8 1.4 1.3 2.1a19.9 19.9 0 0 0 6-3c.5-5.2-.9-9.8-3.5-13.8ZM8.7 15.5c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Zm6.6 0c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Z"></path></svg>
+            <span>Discord ↗</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="card sx-06">
+        <div class="section-title">
           <span>Research Notes &amp; Writeups</span>
           <span class="badge muted">Static HTML &bull; Zero-JS</span>
         </div>
@@ -3091,6 +3121,24 @@
             <a class="btn sm" href="https://medium.com/@funcybot" target="_blank" rel="noopener noreferrer">Medium (@funcybot) ↗</a>
             <a class="btn sm" href="https://github.com/m4rba4s" target="_blank" rel="noopener noreferrer">GitHub (@m4rba4s) ↗</a>
             <a class="btn sm" href="/.well-known/security.txt" target="_blank" rel="noopener noreferrer">RFC 9116 security.txt</a>
+          </div>
+        </div>
+
+        <div class="dossier-step">
+          <strong>Community &amp; Chat Rooms</strong>
+          <div class="sx-36">
+            <a class="btn sm btn-msg" href="https://t.me/low_level_labs" target="_blank" rel="noopener noreferrer">
+              <svg class="msg-ico msg-ico-tg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.9 4.6 18.8 19.2c-.2 1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.3-5 9.1-8.2c.4-.4-.1-.6-.6-.2L5.9 12.9l-4.8-1.5c-1-.3-1.1-1 .2-1.6l18.9-7.3c.9-.3 1.7.2 1.7 2.1Z"></path></svg>
+              <span>Telegram ↗</span>
+            </a>
+            <a class="btn sm btn-msg" href="https://matrix.to/#/%23low-level-labs:matrix.org" target="_blank" rel="noopener noreferrer">
+              <svg class="msg-ico msg-ico-mx" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 3h3.2v1.6H3.8v14.8h1.4V21H2V3Zm16.8 0H22v18h-3.2v-1.6h1.4V4.6h-1.4V3ZM6.7 8.2h2.1v1.2c.5-.8 1.3-1.4 2.4-1.4 1 0 1.8.5 2.2 1.4.6-.9 1.4-1.4 2.5-1.4 1.6 0 2.6 1.1 2.6 3v5.1h-2.2v-4.6c0-1-.5-1.6-1.3-1.6s-1.4.6-1.4 1.6v4.6h-2.2v-4.6c0-1-.5-1.6-1.3-1.6s-1.4.6-1.4 1.6v4.6H6.7V8.2Z"></path></svg>
+              <span>Matrix ↗</span>
+            </a>
+            <a class="btn sm btn-msg" href="https://discord.gg/HVev8zeT4" target="_blank" rel="noopener noreferrer">
+              <svg class="msg-ico msg-ico-dc" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3a13.7 13.7 0 0 0-.6 1.3 18.3 18.3 0 0 0-5.6 0A12.6 12.6 0 0 0 8.6 3a19.7 19.7 0 0 0-4.9 1.5C.6 9.1-.3 13.7.2 18.2a20 20 0 0 0 6 3 14.5 14.5 0 0 0 1.3-2.1 12.8 12.8 0 0 1-2-1c.2-.1.3-.3.5-.4a14.1 14.1 0 0 0 12 0c.2.1.3.3.5.4-.6.4-1.3.7-2 1 .4.7.8 1.4 1.3 2.1a19.9 19.9 0 0 0 6-3c.5-5.2-.9-9.8-3.5-13.8ZM8.7 15.5c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Zm6.6 0c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Z"></path></svg>
+              <span>Discord ↗</span>
+            </a>
           </div>
         </div>
 
