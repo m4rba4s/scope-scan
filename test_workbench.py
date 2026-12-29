@@ -2070,7 +2070,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             'property="og:image"',
             'class="suite-bar"',
             '<a class="brand-title-link" href="/" title="Return to LOW-LEVEL-LABS Home">LOW-LEVEL-LABS</a>',
-            "built by <strong>the 0utspoken</strong>",
+            "ScopeScan perimeter telemetry.",
             "prefers-reduced-motion",
             "gauge-arc",
             "renderHistorySparkline",
@@ -4148,7 +4148,7 @@ console.log('EBPF_LINUX_739_FIXES_OK');
         self.assertIn("/research/#note-03", idx_html)
         self.assertNotIn("portal-map", idx_html)
         self.assertIn("Regression Suite &amp; Verification", idx_html)
-        self.assertIn("the 0utspoken", idx_html[: idx_html.find('id="viewAudit"')])
+        self.assertNotIn("built by <strong>the 0utspoken</strong>", idx_html[: idx_html.find('id="viewAudit"')])
 
         # ML-KEM-768 dummy key_share uses randomized coefficients < 3329 (no static IDS pattern)
         from scopescan import wire
