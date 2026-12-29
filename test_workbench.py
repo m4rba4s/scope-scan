@@ -4414,6 +4414,45 @@ const sha256 = (bytes) => new Uint8Array(crypto.createHash('sha256').update(byte
         self.assertIn("unique CVEs", html)
         self.assertIn("deduplicating curated rules that overlap with CISA KEV", html)
 
+    def test_quic_ssrf_guard_and_ops_admin_hardening(self) -> None:
+        import importlib.util
+        from scopescan import wire_quic
+
+        with patch("scopescan.wire_quic.socket.socket") as mock_sock:
+            for bad_ip in ("127.0.0.1", "100.64.0.1", "192.168.1.1", "::1", "::ffff:127.0.0.1"):
+                res = wire_quic.probe_quic_udp("example.com", bad_ip, timeout=1.0)
+                self.assertFalse(res["ok"], bad_ip)
+                self.assertEqual(res["reason"], "non-public-ip", bad_ip)
+            mock_sock.assert_not_called()
+
+        ops_path = REPO_DIR / "deploy" / "ops_admin.py"
+        if not ops_path.is_file():
+            return
+        spec = importlib.util.spec_from_file_location("ops_admin_mod", ops_path)
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        ops_admin = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ops_admin)
+
+        for ok_host in ("127.0.0.1:9090", "localhost:9090", "[::1]:9090", "127.0.0.1"):
+            self.assertTrue(ops_admin._host_is_loopback(ok_host), ok_host)
+        for bad_host in ("evil.com:9090", "127.0.0.1.evil.com:9090", "", "127.0.0.1:9090 evil"):
+            self.assertFalse(ops_admin._host_is_loopback(bad_host), bad_host)
+
+        def _fake_f2b(cmd, **_kwargs):
+            jail = cmd[2]
+            stdout = (
+                "|- Actions\n   `- Banned IP list:\t213.209.159.133\n"
+                if jail == "scopescan-exploit"
+                else "|- Actions\n   `- Banned IP list:\t\n"
+            )
+            return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+
+        with patch.object(ops_admin.subprocess, "run", side_effect=_fake_f2b):
+            self.assertTrue(ops_admin._is_banned_in_other_f2b_jail("213.209.159.133", exclude_jail="scopescan-edge"))
+            self.assertFalse(ops_admin._is_banned_in_other_f2b_jail("213.209.159.133", exclude_jail="scopescan-exploit"))
+            self.assertFalse(ops_admin._is_banned_in_other_f2b_jail("198.51.100.10", exclude_jail="scopescan-edge"))
+
 
 if __name__ == "__main__":
     unittest.main()

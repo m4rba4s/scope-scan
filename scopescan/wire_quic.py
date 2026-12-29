@@ -15,6 +15,7 @@ import struct
 import time
 from typing import Any
 
+from .net import is_public_routable_ip
 from .wire import format_hex_dump
 
 _QUIC_KNOWN_VERSIONS: dict[int, str] = {
@@ -311,6 +312,14 @@ def probe_quic_udp(
             "ok": False,
             "udp_reachable": False,
             "reason": "invalid-pinned-ip",
+            "alt_svc_h3": alt_svc_h3,
+            "https_rr": https_rr,
+        }
+    if not is_public_routable_ip(cleaned_ip):
+        return {
+            "ok": False,
+            "udp_reachable": False,
+            "reason": "non-public-ip",
             "alt_svc_h3": alt_svc_h3,
             "https_rr": https_rr,
         }
