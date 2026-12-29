@@ -370,7 +370,7 @@
               <td><code>0x51</code></td>
               <td>1,128 B</td>
               <td><code>00 33 04 64 11 ec 04 60 &hellip;</code></td>
-              <td>Extension <code>key_share</code> (<code>0x0033</code>): group <code>X25519MLKEM768</code> (<code>0x11ec</code>), 1,120 B ciphertext + X25519 share.</td>
+              <td>Extension <code>key_share</code> (<code>0x0033</code>): group <code>X25519MLKEM768</code> (<code>0x11ec</code>), 1,120 B total (1,088 B ML-KEM-768 ciphertext + 32 B X25519 share).</td>
             </tr>
             <tr>
               <td><code>0x4b9</code></td>
@@ -399,16 +399,37 @@
         encoded modulus on receipt and drop the handshake.
       </p>
       <p>
-        Because our probe only inspects <code>ServerHello</code> and never completes encapsulation, we do not need full
-        lattice key generation — just a valid byte encoding. Repeating <code>b"\x11\x01\x01"</code> decodes every pair of
-        12-bit coefficients to <code>(273, 16)</code>, both strictly below <code>3329</code>:
+        Because the probe only inspects <code>ServerHello</code> and never completes encapsulation, full lattice key
+        generation is unnecessary — just a valid byte encoding. Rather than repeating a fixed byte pattern (which
+        creates an avoidable IDS signature in every <code>ClientHello</code>), <code>_sample_mlkem768_t_hat()</code>
+        rejection-samples 768 uniform 12-bit coefficients strictly below <code>3329</code> from <code>os.urandom()</code>
+        and packs every pair little-endian into 3 bytes:
       </p>
-<pre>def _build_dummy_mlkem768_x25519_keyshare() -&gt; bytes:
-    # Three bytes [0x11, 0x01, 0x01] decode to coefficients (273, 16), both &lt; 3329.
-    t_hat = b"\x11\x01\x01" * 384   # 1152 bytes (768 coefficients &lt; 3329)
-    rho_seed = os.urandom(32)       # 32 bytes -&gt; 1184-byte ML-KEM-768 ek
+<pre>def _sample_mlkem768_t_hat() -&gt; bytes:
+    coeffs = []
+    while len(coeffs) &lt; 768:
+        raw = os.urandom(256)
+        for i in range(0, len(raw), 2):
+            val = ((raw[i + 1] &lt;&lt; 8) | raw[i]) &amp; 0x0FFF
+            if val &lt; 3329:
+                coeffs.append(val)
+                if len(coeffs) == 768:
+                    break
+    out = bytearray(1152)
+    j = 0
+    for i in range(0, 768, 2):
+        c0, c1 = coeffs[i], coeffs[i + 1]
+        out[j] = c0 &amp; 0xFF
+        out[j + 1] = ((c0 &gt;&gt; 8) &amp; 0x0F) | ((c1 &amp; 0x0F) &lt;&lt; 4)
+        out[j + 2] = (c1 &gt;&gt; 4) &amp; 0xFF
+        j += 3
+    return bytes(out)
+
+def _build_dummy_mlkem768_x25519_keyshare() -&gt; bytes:
+    t_hat = _sample_mlkem768_t_hat()  # 1152 bytes (768 random coeffs &lt; 3329)
+    rho_seed = os.urandom(32)         # 32 bytes -&gt; 1184-byte ML-KEM-768 ek
     x25519_pub = bytearray(os.urandom(32))
-    x25519_pub[31] &amp;= 0x7F          # valid Curve25519 u-coordinate
+    x25519_pub[31] &amp;= 0x7F            # valid Curve25519 u-coordinate
     return t_hat + rho_seed + bytes(x25519_pub)</pre>
       <div class="callout">
         <strong>Note:</strong> This key share is strictly for passive handshake probing. Never reuse dummy parameters

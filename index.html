@@ -2358,7 +2358,7 @@
             <span class="badge amber u-hidden" id="hdrModeBadge" aria-hidden="true"></span>
             <span class="badge muted" id="hdrStatsBadge">Audit Engine</span>
           </h1>
-          <div class="sub">Powered by <strong>ScopeScan</strong> &mdash; zero-dependency perimeter &amp; TLS/QUIC audit engine, plus browser-sandboxed labs (ASLR, Kernel Hunter, eBPF, Firmware, uArch).</div>
+          <div class="sub">Independent security research, browser-sandboxed systems labs, and ScopeScan perimeter telemetry &mdash; built by <strong>the 0utspoken</strong>.</div>
         </div>
       </a>
 
@@ -2378,6 +2378,43 @@
 
     <!-- VIEW 1: PASSIVE PERIMETER AUDIT -->
     <section class="view-section active" id="viewAudit">
+      <div class="portal-map" aria-label="Primary portal sections">
+        <div class="pillar-card pillar-research">
+          <div>
+            <div class="pillar-kicker">01 &middot; Research</div>
+            <h2 class="pillar-title">Verifier Audits &amp; Wire Writeups</h2>
+            <p class="pillar-desc">Formal Z3 + isolated KVM audits of Linux <code>bpf-next</code>, 50k <code>7.3.9</code> differential fuzzing, and raw TLS 1.3 / ML-KEM-768 dissection.</p>
+          </div>
+          <div class="pillar-links">
+            <a class="btn sm primary" href="/research/#note-03">Open Research &rarr;</a>
+            <a class="btn sm" href="/writeups/tls-serverhello/">TLS Writeup</a>
+          </div>
+        </div>
+        <div class="pillar-card pillar-labs">
+          <div>
+            <div class="pillar-kicker">02 &middot; Interactive Labs (41)</div>
+            <h2 class="pillar-title">Zero-Server Security Sandboxes</h2>
+            <p class="pillar-desc">Browser-sandboxed challenges spanning ASLR, KASLR, eBPF/XDP, UEFI/TPM 2.0 firmware forensics, and Rust/WASM uArch &amp; JIT.</p>
+          </div>
+          <div class="pillar-links">
+            <a class="btn sm" href="/labs/ebpf/">eBPF Lab</a>
+            <a class="btn sm" href="/labs/uarch/">uArch / JIT</a>
+            <a class="btn sm" href="/labs/fwlab/">Firmware</a>
+          </div>
+        </div>
+        <div class="pillar-card pillar-audit">
+          <div>
+            <div class="pillar-kicker">03 &middot; ScopeScan</div>
+            <h2 class="pillar-title">Passive Perimeter Engine</h2>
+            <p class="pillar-desc">Zero-dependency Python stdlib auditor, raw TLS/ML-KEM/H2/QUIC wire dissector, CISA KEV matching, and SARIF 2.1.0 CI gate.</p>
+          </div>
+          <div class="pillar-links">
+            <a class="btn sm primary" href="#audit-scanner">Run Audit &darr;</a>
+            <a class="btn sm" href="#cicd-gate-preview">CI Gate</a>
+          </div>
+        </div>
+      </div>
+
       <div class="hero-scan" id="audit-scanner">
         <div class="section-title sx-01">
           <span>Passive Perimeter Audit</span>
@@ -2582,7 +2619,8 @@
           <span class="badge muted">Static HTML &bull; Zero-JS</span>
         </div>
         <div class="sx-36">
-          <a class="btn sm primary" href="/research/">Research &amp; Fuzz Log</a>
+          <a class="btn sm primary" href="/research/#note-03">Note #03: bpf-next Audit</a>
+          <a class="btn sm" href="/research/">Research &amp; Fuzz Log</a>
           <a class="btn sm" href="/research/#break-my-simulator">Break My Simulator</a>
           <a class="btn sm" href="/writeups/tls-serverhello/">Writeup: TLS ServerHello</a>
           <button class="btn sm green" type="button" data-action="open-arch-modal">Architecture &amp; Proof</button>
@@ -2939,7 +2977,7 @@
           </ul>
         </div>
         <div class="dossier-step">
-          <strong>Measured Accuracy &amp; Verification</strong>
+          <strong>Regression Suite &amp; Verification</strong>
           <ul class="sx-33">
             <li><strong>Offline Semver Regression Tests:</strong> Multi-branch <code>affected_ranges</code> verified by offline regression cases covering Tomcat 10.1/11.0 and patched PHP 8.2.25 / nginx 1.24.1 / Next.js 14.2.25 baselines; 3-Canary SimHash Soft-404 suppression for SPA catch-all responses; explicit <code>PATCH STATUS: UNKNOWN</code> when server versions are hidden.</li>
             <li><strong>Security &amp; Failure-Mode Test Suite:</strong> <strong>50+</strong> offline unit/integration tests under <code>-W error::ResourceWarning</code> (SSRF pinning, zip-bomb bounds, fragmented TLS <code>ServerHello</code>, HTTP/2 <code>SETTINGS ACK</code>, SSE <code>Singleflight</code> &amp; semaphore ownership, cross-tenant <code>/badge/</code> isolation, HTTPS-only <code>.well-known</code> proof, <code>fish -n</code> syntax validation) + strict CSP and zero-unsafe-DOM CI guards.</li>

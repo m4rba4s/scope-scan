@@ -2068,7 +2068,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             'property="og:image"',
             'class="suite-bar"',
             "<span>LOW-LEVEL-LABS</span>",
-            "Powered by <strong>ScopeScan</strong>",
+            "built by <strong>the 0utspoken</strong>",
             "prefers-reduced-motion",
             "gauge-arc",
             "renderHistorySparkline",
@@ -4130,6 +4130,50 @@ console.log('EBPF_LINUX_739_FIXES_OK');
         self.assertIn("6 missions", r_html)
         self.assertIn("not additive", r_html)
         self.assertIn("https://medium.com/@funcybot", r_html)
+        self.assertIn('id="note-03"', r_html)
+        self.assertIn("204d9a62039b", r_html)
+        self.assertIn("7.4.0", r_html)
+        self.assertIn("lookup_instance", r_html)
+        self.assertIn("FM_MAY_READ", r_html)
+        self.assertIn("-fsanitize=signed-integer-overflow", r_html)
+        self.assertIn("const_fold.c", r_html)
+        self.assertIn("21.6%", r_html)
+        self.assertIn("held back privately", r_html)
+        self.assertIn("10,000", r_html)
+        st_idx, _, raw_idx = _wsgi_call(self.app, "GET", "/")
+        self.assertEqual(st_idx, 200)
+        idx_html = raw_idx.decode("utf-8")
+        self.assertIn("/research/#note-03", idx_html)
+        self.assertIn("portal-map", idx_html)
+        self.assertIn("Regression Suite &amp; Verification", idx_html)
+        self.assertIn("the 0utspoken", idx_html[: idx_html.find('id="viewAudit"')])
+
+        # ML-KEM-768 dummy key_share uses randomized coefficients < 3329 (no static IDS pattern)
+        from scopescan import wire
+
+        ks1 = wire._build_dummy_mlkem768_x25519_keyshare()
+        ks2 = wire._build_dummy_mlkem768_x25519_keyshare()
+        self.assertEqual(len(ks1), 1216)
+        self.assertEqual(len(ks2), 1216)
+        self.assertNotEqual(ks1[:1152], ks2[:1152])
+        self.assertNotEqual(ks1[:1152], b"\x11\x01\x01" * 384)
+        for j in range(0, 1152, 3):
+            b0, b1, b2 = ks1[j], ks1[j + 1], ks1[j + 2]
+            c0 = b0 | ((b1 & 0x0F) << 8)
+            c1 = (b1 >> 4) | (b2 << 4)
+            self.assertLess(c0, 3329)
+            self.assertLess(c1, 3329)
+
+        # Writeup accurately lists 1,088 B ML-KEM-768 ciphertext and drops static repeating bytes
+        st_w, _, raw_w = _wsgi_call(self.app, "GET", "/writeups/tls-serverhello/")
+        self.assertEqual(st_w, 200)
+        w_html = raw_w.decode("utf-8")
+        self.assertIn("1,088 B ML-KEM-768 ciphertext", w_html)
+        self.assertNotIn(r'b"\x11\x01\x01"', w_html)
+
+        # Fuzzer rejects out-of-range 32-bit immediates on non-LD_IMM64 instructions by default
+        with self.assertRaises(fz.AssemblyError):
+            fz.assemble_to_bpf_bytes("and r3, 9223372036854775807\nexit")
 
         hashes = re.findall(r'href="/labs/ebpf/(#code=[A-Za-z0-9_-]+)"', r_html)
         self.assertEqual(len(hashes), 12)
@@ -4139,7 +4183,10 @@ console.log('EBPF_LINUX_739_FIXES_OK');
             b64 = h.split("=", 1)[1]
             b64 += "=" * ((4 - len(b64) % 4) % 4)
             decoded = _b64.urlsafe_b64decode(b64).decode("utf-8")
-            self.assertTrue(fz.assemble_to_bpf_bytes(decoded), f"Failed to assemble witness for {h[:20]}")
+            self.assertTrue(
+                fz.assemble_to_bpf_bytes(decoded, allow_truncating_imm=True),
+                f"Failed to assemble witness for {h[:20]}",
+            )
 
         # 5) State-drift comparator ignores R0 exit-order diffs & normalizes hex signed bounds
         fake_sim = {

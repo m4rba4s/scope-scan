@@ -177,11 +177,13 @@ def _parse_mem(tok: str) -> tuple[int, int] | None:
     return reg, off
 
 
-def _pack_insn(code: int, dst: int, src: int, off: int, imm: int) -> bytes:
+def _pack_insn(code: int, dst: int, src: int, off: int, imm: int, *, strict_imm: bool = True) -> bytes:
     if not 0 <= dst <= 10 or not 0 <= src <= 10:
         raise AssemblyError(f"Register out of range: dst={dst}, src={src}")
     if not -32768 <= off <= 32767:
         raise AssemblyError(f"Offset out of int16 range: {off}")
+    if strict_imm and not (-(1 << 31) <= imm <= (1 << 32) - 1):
+        raise AssemblyError(f"Immediate out of 32-bit range: {imm}")
     imm_u32 = imm & 0xFFFFFFFF
     imm_s32 = imm_u32 - 0x100000000 if imm_u32 >= 0x80000000 else imm_u32
     return struct.pack("<BBhi", code & 0xFF, ((src & 0x0F) << 4) | (dst & 0x0F), off, imm_s32)
@@ -307,8 +309,18 @@ def _is_map_fd_mov(insns: list[dict[str, Any]], idx: int) -> bool:
     return False
 
 
-def assemble_to_bpf_bytes(source: str, *, map_fd: int = 3) -> bytes:
-    """Assemble ScopeScan eBPF DSL source into raw Linux `struct bpf_insn` bytes (2-pass)."""
+def assemble_to_bpf_bytes(
+    source: str,
+    *,
+    map_fd: int = 3,
+    allow_truncating_imm: bool = False,
+) -> bytes:
+    """Assemble ScopeScan eBPF DSL source into raw Linux `struct bpf_insn` bytes (2-pass).
+
+    Non-`LD_IMM64` immediates must fit in 32 bits unless `allow_truncating_imm=True`
+    (kept only for replaying historical EBPF-003/EBPF-007 witnesses).
+    """
+    strict_imm = not allow_truncating_imm
     insns, labels = parse_dsl(source)
 
     # Pass 1: compute exact 8-byte slot offsets (LD_IMM64 consumes 2 slots)
@@ -349,7 +361,7 @@ def assemble_to_bpf_bytes(source: str, *, map_fd: int = 3) -> bytes:
         elif kind == "store_reg":
             out.extend(_pack_insn(BPF_STX | node["size"] | BPF_MEM, node["dst"], node["src"], node["off"], 0))
         elif kind == "store_imm":
-            out.extend(_pack_insn(BPF_ST | node["size"] | BPF_MEM, node["dst"], 0, node["off"], node["imm"]))
+            out.extend(_pack_insn(BPF_ST | node["size"] | BPF_MEM, node["dst"], 0, node["off"], node["imm"], strict_imm=strict_imm))
         elif kind == "alu_reg":
             cls = BPF_ALU if node["is_32"] else BPF_ALU64
             out.extend(_pack_insn(cls | BPF_ALU_CODES[node["base"]] | BPF_X, node["dst"], node["src"], 0, 0))
@@ -360,7 +372,7 @@ def assemble_to_bpf_bytes(source: str, *, map_fd: int = 3) -> bytes:
                 out.extend(_pack_ld_imm64(node["dst"], node["imm"], src_type=0))
             else:
                 cls = BPF_ALU if node["is_32"] else BPF_ALU64
-                out.extend(_pack_insn(cls | BPF_ALU_CODES[node["base"]] | BPF_K, node["dst"], 0, 0, node["imm"]))
+                out.extend(_pack_insn(cls | BPF_ALU_CODES[node["base"]] | BPF_K, node["dst"], 0, 0, node["imm"], strict_imm=strict_imm))
         elif kind in {"jmp_reg", "jmp_imm"}:
             lbl = node["label"]
             if lbl not in labels:
@@ -374,7 +386,7 @@ def assemble_to_bpf_bytes(source: str, *, map_fd: int = 3) -> bytes:
             if kind == "jmp_reg":
                 out.extend(_pack_insn(cls | BPF_JMP_CODES[node["base"]] | src_flag, node["dst"], node["src"], rel, 0))
             else:
-                out.extend(_pack_insn(cls | BPF_JMP_CODES[node["base"]] | src_flag, node["dst"], 0, rel, node["imm"]))
+                out.extend(_pack_insn(cls | BPF_JMP_CODES[node["base"]] | src_flag, node["dst"], 0, rel, node["imm"], strict_imm=strict_imm))
     return bytes(out)
 
 
@@ -689,7 +701,7 @@ def gen_alu32_subreg_trap(rng: random.Random) -> str:
 def gen_signed_unsigned_cross(rng: random.Random) -> str:
     lines = _map_lookup_prelude()
     lines.append("ldxdw r3, [r6 + 14]")
-    lines.append(f"{rng.choice(['and', 'or', 'xor', 'arsh'])} r3, {rng.choice([0x1F, 0x3F, 0x7F, 0x7FFFFFFFFFFFFFFF, 1, 56, 63])}")
+    lines.append(f"{rng.choice(['and', 'or', 'xor', 'arsh'])} r3, {rng.choice([0x1F, 0x3F, 0x7F, 0x7FFFFFFF, -1, 1, 56, 63])}")
     lines.append(f"{rng.choice(['jslt', 'jsge', 'jsgt', 'jsle', 'jlt', 'jge'])} r3, {rng.choice([0, -1, 1, 16, 31])}, drop")
     lines.append(f"{rng.choice(['jgt', 'jle', 'jsgt', 'jslt'])} r3, {rng.choice([0, 15, 31, 32, 63])}, drop")
     lines.extend(["add r0, r3", "ldxb r4, [r0 + 0]", "mov r0, XDP_PASS", "exit", "drop:", "mov r0, XDP_DROP", "exit"])

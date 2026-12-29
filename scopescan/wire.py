@@ -185,13 +185,36 @@ def _read_tcp_info(sock: socket.socket) -> dict[str, Any]:
         return {"available": False, "reason": "getsockopt-failed"}
 
 
+def _sample_mlkem768_t_hat() -> bytes:
+    """Sample 768 uniform 12-bit coefficients strictly < 3329 (FIPS 203 q) via os.urandom."""
+    coeffs: list[int] = []
+    while len(coeffs) < 768:
+        raw = os.urandom(256)
+        for i in range(0, len(raw), 2):
+            val = ((raw[i + 1] << 8) | raw[i]) & 0x0FFF
+            if val < 3329:
+                coeffs.append(val)
+                if len(coeffs) == 768:
+                    break
+    out = bytearray(1152)
+    j = 0
+    for i in range(0, 768, 2):
+        c0 = coeffs[i]
+        c1 = coeffs[i + 1]
+        out[j] = c0 & 0xFF
+        out[j + 1] = ((c0 >> 8) & 0x0F) | ((c1 & 0x0F) << 4)
+        out[j + 2] = (c1 >> 4) & 0xFF
+        j += 3
+    return bytes(out)
+
+
 def _build_dummy_mlkem768_x25519_keyshare() -> bytes:
     """Build a syntactically valid 1216-byte X25519MLKEM768 key_share (RFC draft / FIPS 203).
 
-    Every 12-bit coefficient of the 1152-byte ML-KEM-768 vector t_hat must be < 3329 (q).
-    Three bytes [0x11, 0x01, 0x01] decode to coefficients (273, 16), both strictly < 3329.
+    Every 12-bit coefficient of the 1152-byte ML-KEM-768 vector t_hat is rejection-sampled
+    uniformly in [0, 3328] so strict peers accept it without emitting a static byte signature.
     """
-    t_hat = b"\x11\x01\x01" * 384  # 1152 bytes (768 coefficients < 3329)
+    t_hat = _sample_mlkem768_t_hat()
     rho_seed = os.urandom(32)  # 32 bytes -> 1184-byte ML-KEM-768 ek
     x25519_pub = bytearray(os.urandom(32))
     x25519_pub[31] &= 0x7F  # valid Curve25519 u-coordinate

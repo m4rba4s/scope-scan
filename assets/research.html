@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';" />
   <title>Research Notes &amp; Break My Simulator — Low-Level Labs</title>
-  <meta name="description" content="Differential fuzzing notes comparing ScopeScan's browser eBPF verifier abstract interpreter against real Linux 7.3.9 BPF_PROG_LOAD, plus the public Break My Simulator divergence tracker." />
+  <meta name="description" content="Formal Z3 and isolated QEMU/KVM soundness audit of upstream Linux bpf-next (204d9a62039b), differential fuzzing against Linux 7.3.9 BPF_PROG_LOAD, and the public Break My Simulator divergence tracker." />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="Low-Level Labs" />
   <meta property="og:title" content="Research Notes &amp; Break My Simulator — Low-Level Labs" />
-  <meta property="og:description" content="Differential fuzzing notes comparing ScopeScan's browser eBPF verifier abstract interpreter against real Linux 7.3.9 BPF_PROG_LOAD, plus the public Break My Simulator divergence tracker." />
+  <meta property="og:description" content="Formal Z3 and isolated QEMU/KVM soundness audit of upstream Linux bpf-next (204d9a62039b), differential fuzzing against Linux 7.3.9 BPF_PROG_LOAD, and the public Break My Simulator divergence tracker." />
   <meta property="og:url" content="https://low-level-labs.org/research/" />
   <meta property="og:image" content="https://low-level-labs.org/og-card.png" />
   <meta property="og:image:width" content="1200" />
@@ -385,36 +385,220 @@
 
     <h1>Research Notes &amp; Public Verifier Divergence Tracker</h1>
     <p class="lead">
-      Dated field notes on building, fuzzing, and breaking our own tools — real kernel logs, minimized witnesses,
-      what went wrong on the first run, and an open <strong>Break My Simulator</strong> table for anyone who finds
-      a new gap between ScopeScan&rsquo;s browser eBPF verifier and Linux.
+      Dated field notes on formal verification, differential fuzzing, and breaking both our own tools and
+      upstream kernel code — real verifier logs, isolated QEMU/KVM <code>KASAN_INLINE + UBSAN</code> repros,
+      minimal defensive patches, and an open <strong>Break My Simulator</strong> divergence tracker.
     </p>
 
     <div class="actions">
-      <a class="btn primary" href="#note-02">Note #02: Linux 7.3.9 Diff Fuzz</a>
+      <a class="btn primary" href="#note-03">Note #03: bpf-next Z3 + KVM Audit</a>
+      <a class="btn" href="#note-02">Note #02: Linux 7.3.9 Diff Fuzz</a>
       <a class="btn" href="#break-my-simulator">Break My Simulator (12 entries)</a>
       <a class="btn" href="#note-01">Note #01: Raw TLS / ML-KEM</a>
       <a class="btn" href="https://medium.com/@funcybot" target="_blank" rel="noopener noreferrer">Medium (@funcybot) ↗</a>
       <a class="btn" href="https://github.com/m4rba4s/scope-scan/blob/main/research/ebpf_diff_fuzzer.py" target="_blank" rel="noopener noreferrer">Fuzzer Source ↗</a>
     </div>
 
-    <div class="tldr-box" role="region" aria-label="Research summary">
-      <div class="tldr-row">
-        <span class="tldr-k">What we did</span>
-        <span>Differential-fuzzed the browser BigInt eBPF verifier (<code>assets/ebpf-engine.js</code>) against real Linux <code>7.3.9</code> <code>BPF_PROG_LOAD</code> across 50,000 generated XDP programs (5 seeds, <code>1,561 prog/s</code>).</span>
+    <article id="note-03">
+      <h2>Note #03 &middot; 2026-12-28 — Formal Z3 Verification &amp; Isolated KVM Audit of Upstream Linux <code>bpf-next</code> (<code>7.4.0-g204d9a62039b</code>)</h2>
+      <p>
+        After differential-fuzzing my browser simulator against Linux <code>7.3.9</code> (Note #02), I pointed the
+        same approach at upstream Linux <strong><code>bpf-next</code></strong> commit
+        <code>204d9a62039b78714199e4e77b03d07618af1f3e</code> (<code>Makefile</code> version <code>7.4.0</code>):
+        modeling verifier subsystems in Z3 SMT, fuzzing extracted C code, and verifying reproducers inside an
+        isolated QEMU/KVM guest (<code>-enable-kvm -cpu host -m 1024 -smp 2 -nographic -no-reboot -nic none</code>)
+        built with <code>CONFIG_KASAN_INLINE=y</code> and <code>CONFIG_UBSAN=y</code>.
+      </p>
+
+      <div class="tldr-box" role="region" aria-label="Note 03 summary">
+        <div class="tldr-row">
+          <span class="tldr-k">Scope</span>
+          <span>10 Z3 SMT suites (<strong>244</strong> checks total across <code>cnum</code>, <code>const_fold</code>, <code>join</code>/<code>failing_path</code>, <code>equation</code>, <code>states</code>/<code>loops</code>, <code>flow</code>/<code>precision</code>/<code>cfg</code>, <code>liveness</code>, and 3 additional verifier suites), standalone C fuzz harnesses, a 10,000-program concrete-vs-abstract XDP oracle, and a <code>checkpatch</code>-clean patch series.</span>
+        </div>
+        <div class="tldr-row">
+          <span class="tldr-k">Public findings</span>
+          <span><strong>3 correctness / UB-hygiene defects reproduced live and fixed</strong>: a hard false-rejection <code>-EACCES</code> in <code>liveness.c</code> (<code>lookup_instance()</code> wrong depth), a <code>FM_MAY_READ</code> convex-hull false-poisoning gap in <code>liveness.c</code>, and 2 <code>signed-integer-overflow</code> hits in <code>equation.{h,c}</code> (instrumented explicitly via per-object Clang 23 <code>-fsanitize=signed-integer-overflow</code>).</span>
+        </div>
+        <div class="tldr-row">
+          <span class="tldr-k">Boundaries</span>
+          <span>Additional findings from this audit are <strong>held back privately until upstream triage</strong>. Nothing has been submitted upstream yet, so DCO <code>Signed-off-by:</code> lines remain omitted. All VM testing stayed strictly local with zero host kernel runs and <code>CONFIG_DEBUG_INFO_BTF=n</code> (host lacks <code>pahole</code>).</span>
+        </div>
       </div>
-      <div class="tldr-row">
-        <span class="tldr-k">What we found</span>
-        <span>Fixed 5 real verifier/ISA bugs (<code>EBPF-001</code>&ndash;<code>EBPF-004</code>, <code>EBPF-007</code>), cut <code>CLASS_C</code> state drift 4.2&times; (<code>182 &rarr; 43</code>) via exact <code>tnumAdd</code>/<code>tnumSub</code>/<code>tnumIntersect</code>, and documented 2 Linux <code>7.3.9</code> dead-branch pruning quirks (<code>EBPF-008</code>, <code>EBPF-009</code>).</span>
+
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-lbl">Target Kernel</div><div class="kpi-val">7.4.0</div><div class="kpi-sub">bpf-next 204d9a62039b</div></div>
+        <div class="kpi"><div class="kpi-lbl">Public Fixes</div><div class="kpi-val green">3 / 3 Verified</div><div class="kpi-sub">Pristine vs patched KVM</div></div>
+        <div class="kpi"><div class="kpi-lbl">Private Queue</div><div class="kpi-val amber">Held Back</div><div class="kpi-sub">Pending upstream triage</div></div>
+        <div class="kpi"><div class="kpi-lbl">XDP Oracle</div><div class="kpi-val green">10,000 / 10,000</div><div class="kpi-sub">160k execs &middot; 0 bugs</div></div>
+        <div class="kpi"><div class="kpi-lbl">Formal Z3</div><div class="kpi-val">244 Checks</div><div class="kpi-sub">10 SMT suites + C fuzzers</div></div>
+        <div class="kpi"><div class="kpi-lbl">Patched dmesg</div><div class="kpi-val green">0 hits</div><div class="kpi-sub">Zero build warnings/errors</div></div>
       </div>
-      <div class="tldr-row">
-        <span class="tldr-k">What it doesn&rsquo;t prove</span>
-        <span>Single-kernel empirical sweep (<code>7.3.9-300.fc45.x86_64</code>) over 6 self-authored generators &mdash; not a formal soundness proof; cross-kernel runs on Linux <code>6.6 LTS</code> and <code>6.12 LTS</code> remain the primary next milestone.</span>
+
+      <h3>Unpatched vs Patched Verification (<code>bpf-next</code> <code>7.4.0-g204d9a62039b</code>)</h3>
+      <p>
+        The pristine and patched kernels booted the same <code>initramfs</code> and benign load-only guest probe
+        binary. The patched kernel compiled cleanly with zero warnings or errors; <code>work/linux-src</code> and
+        <code>upstream/bpf-next</code> remain untouched at <code>204d9a62039b</code>.
+      </p>
+
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Case</th>
+              <th>Unpatched <code>7.4.0-g204d9a62039b</code></th>
+              <th>Patched</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong><code>liveness.c [F1]</code></strong><br /><code>lookup_instance()</code></td>
+              <td><code>fd=-1 errno=13</code> (<code>-EACCES</code>)<br /><code>slot poisoned by dead code elimination</code>, <code>78</code> insns (<code>total_states=52</code>)</td>
+              <td><strong><code>fd=3 errno=0</code> (<code>OK</code>)</strong><br /><code>0</code> poison, <strong><code>45</code> insns</strong> (<code>max_states=1</code>, <code>total_states=30</code>)</td>
+              <td><span class="badge green">LIVE-VERIFIED</span></td>
+            </tr>
+            <tr>
+              <td><strong><code>liveness.c [F3]</code></strong><br /><code>FM_MAY_READ</code> hull</td>
+              <td><code>fd=3</code>, <code>slot poisoned</code>, <code>80</code> insns (<code>max_states=3</code>, <code>total_states=37</code>)</td>
+              <td><strong><code>fd=3 errno=0</code></strong>, <code>0</code> poison, <strong><code>26</code> insns (<code>-67.5%</code>)</strong>, <strong><code>max_states=1</code>, <code>total_states=11</code> (<code>-70.3%</code>)</strong></td>
+              <td><span class="badge green">LIVE-VERIFIED</span></td>
+            </tr>
+            <tr>
+              <td><strong><code>equation.{h,c}</code></strong><br /><code>s64</code> overflow (UB hygiene)</td>
+              <td><code>2</code> <code>UBSAN: signed-integer-overflow</code> hits with per-object <code>-fsanitize=signed-integer-overflow</code> (<code>equation.h:138</code>, <code>equation.c:205</code>)</td>
+              <td><strong><code>pass=4 fail=0</code></strong>, <strong><code>0</code> dmesg hits</strong> (<code>1.46s</code>)</td>
+              <td><span class="badge green">LIVE-VERIFIED</span></td>
+            </tr>
+            <tr>
+              <td><strong>XDP Oracle</strong><br /><code>verifier_oracle.c</code></td>
+              <td>Full 5-seed baseline sweep (with <code>equation</code> fix): <code>10,000/10,000</code> accepted (<code>160,000</code> execs, <code>453.7 prog/s</code>, <code>0</code> bugs)</td>
+              <td><strong><code>500/500</code> accepted</strong> (<code>8,000</code> execs, <code>2.24s</code>, <code>0</code> bugs, <code>0</code> dmesg hits) &mdash; <em>post-patch regression check</em></td>
+              <td><span class="badge green">REGRESSION OK</span></td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-    </div>
+
+      <div class="callout">
+        <strong>Note on <code>UBSAN</code> signed overflow:</strong> on commit <code>204d9a62039b</code>,
+        <code>CONFIG_UBSAN_INTEGER_WRAP</code> depends on <code>BROKEN</code>, and the kernel builds globally with
+        <code>-fno-strict-overflow</code>. Standard <code>CONFIG_UBSAN=y</code> does <em>not</em> emit these two
+        reports; I triggered them by passing Clang 23 <code>-fsanitize=signed-integer-overflow</code> directly to
+        <code>equation.o</code> and <code>equation_join.o</code> (<code>lib/ubsan.c</code> exports the handlers).
+        Because of <code>-fno-strict-overflow</code>, these are C undefined-behavior hygiene fixes rather than
+        exploitable runtime corruption.
+      </div>
+
+      <h3>Verbatim Verifier &amp; Sanitizer Exhibits</h3>
+      <div class="exhibit-grid">
+        <div class="exhibit-col">
+          <div class="lbl">liveness.c [F1] &mdash; Unpatched (-EACCES)</div>
+          <pre>[PROBE_A liveness F1 lookup_instance] fd=-1 errno=13
+from 34 to 35: frame4: R1=fp[2]-8 R10=fp0
+35: frame4: R1=fp[2]-8 R10=fp0
+35: (79) r0 = *(u64 *)(r1 +0)
+reading from stack off -8+0 size 8,
+  slot poisoned by dead code elimination
+processed 78 insns max_states_per_insn 1 total_states 52</pre>
+        </div>
+        <div class="exhibit-col">
+          <div class="lbl">liveness.c [F3] &mdash; Patched Clean Join</div>
+          <pre>Unpatched:
+  reading from stack R1 off -48+8 size 8,
+    slot poisoned by dead code elimination (80 insns)
+
+Patched (0 poison, 26 insns, total_states=11):
+  from 16 to 23: R1=fp(smin=smin32=-48,smax=smax32=-8,
+    var_off=(0xffffffffffffffc0; 0x38),step=0+8)
+    fp-8=0 fp-16=0 fp-24=0 fp-32=0 fp-40=0 fp-48=0</pre>
+        </div>
+        <div class="exhibit-col">
+          <div class="lbl">equation.{h,c} &mdash; Per-Object Clang 23 SIO</div>
+          <pre>Eliminated by coef_{add,sub,mul,neg} (0 dmesg hits):
+  UBSAN: signed-integer-overflow in equation.h:138:29
+    -9223372036854775808 * -1 cannot be represented in s64
+  UBSAN: signed-integer-overflow in equation.c:205:29
+    1 - -9223372036854775807 cannot be represented in s64</pre>
+        </div>
+        <div class="exhibit-col">
+          <div class="lbl">Private Findings &middot; Held Back</div>
+          <pre>Additional findings from this audit are held back
+privately until upstream triage.
+
+No target subsystem names, struct fields, offsets,
+or PoC triggers for those items are published here.</pre>
+        </div>
+      </div>
+
+      <p>
+        <strong>Why the <code>lookup_instance()</code> reproducer fired live (and why it is deterministic):</strong>
+        in current <code>bpf-next</code>, <code>func_is_on_its_own()</code> (<code>verifier.c:12217-12245</code>)
+        isolates <code>X</code> and <code>Y</code> into fresh <code>curframe = 0</code> instances when no FP pointer
+        is passed, hiding the <code>(cs_cd, d=3)</code> vs <code>(cs_cd, d=2)</code> mismatch. Passing a live
+        <code>PTR_TO_PACKET_END</code> in <code>r3</code> (consumed in <code>Y</code> via
+        <code>if r3 &gt; r3 goto +0</code>) disables <code>func_is_on_its_own()</code> without altering
+        <code>liveness.c</code> depth assignment, keeping <code>curframe = 4</code> so even the
+        <code>path_sensitive</code> fallback rejects a valid program with <code>-EACCES</code>.
+        This trigger does <em>not</em> depend on Note #02&rsquo;s dead-branch quirks
+        (<code>EBPF-008</code>/<code>EBPF-009</code>): <code>bpf_prune_dead_branches()</code>
+        (<code>const_fold.c:383-392</code>) &mdash; the only branch-rewriting pass before
+        <code>bpf_compute_live_registers()</code> (<code>verifier.c:27974</code>) &mdash; exits immediately
+        whenever <code>!(aux-&gt;const_reg_mask &amp; BIT(insn-&gt;dst_reg))</code>, so the non-constant
+        <code>PTR_TO_PACKET_END</code> comparison is never folded away before liveness analysis runs.
+      </p>
+
+      <details class="drift-details">
+        <summary><strong>Public Audit Coverage (244 Z3 checks across 10 suites, 3 suites held back)</strong></summary>
+        <div class="drift-body">
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Subsystem</th>
+                  <th>Z3 SMT</th>
+                  <th>C Harness / Fuzz</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>cnum.c</code> + <code>cnum_defs.h</code></td><td><code>38</code> <code>UNSAT</code> (<code>20</code> full + <code>15</code> <code>T=8</code> + <code>3</code> <code>16&times;8</code>)</td><td><code>4M</code> differential checks</td></tr>
+                <tr><td><code>const_fold.c</code></td><td><code>75/75</code> (<code>449.0 ms</code>)</td><td><code>5/5</code> cases</td></tr>
+                <tr><td><code>join.c</code> + <code>failing_path.c</code></td><td><code>18/18</code> (<code>8083.0 ms</code>)</td><td><code>5/5</code> cases</td></tr>
+                <tr><td><code>equation.{c,h}</code> + <code>equation_join.c</code></td><td><code>39/39</code> (<code>18784.9 ms</code>)</td><td><code>5/5</code> + <code>200k</code> diff fuzz</td></tr>
+                <tr><td><code>states.c</code> + <code>loops.c</code></td><td><code>14/14</code> (<code>1177.4 ms</code>)</td><td><code>3/3</code> + <code>64,641</code> CFGs</td></tr>
+                <tr><td><code>flow.c</code> + <code>precision.{c,h}</code> + <code>cfg.c</code></td><td><code>14/14</code> (<code>913.8 ms</code>)</td><td><code>4/4</code> + <code>64,641</code> CFGs + <code>50k</code> traces</td></tr>
+                <tr><td><code>liveness.c</code> (<code>3,033 LOC</code>)</td><td><code>12/12</code> (<code>123.3 ms</code>)</td><td><code>4/4</code> + <code>50k</code> DAG + <code>100k</code> SWAR</td></tr>
+                <tr><td>3 additional suites (held back privately)</td><td><code>34</code> checks (<code>8 + 14 + 12</code>)</td><td><code>10</code> C harness cases (<code>50k</code>&ndash;<code>100k</code> fuzz)</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </details>
+
+      <div class="callout">
+        <strong>Artifact status:</strong> The Z3/C/QEMU verification harness and <code>checkpatch.pl --no-tree --no-signoff</code>
+        clean patches are currently local-only against <code>bpf-next</code> <code>7.4.0-g204d9a62039b</code> (so these
+        counts cannot be independently reproduced from this repo yet). Additional findings are held back privately
+        until upstream triage, and DCO <code>Signed-off-by:</code> lines remain omitted until submission.
+      </div>
+    </article>
 
     <article id="note-02">
       <h2>Note #02 &middot; 2026-12-22 — Differential Fuzzing a Browser eBPF Verifier Against Linux 7.3.9</h2>
+      <div class="tldr-box" role="region" aria-label="Research summary">
+        <div class="tldr-row">
+          <span class="tldr-k">What we did</span>
+          <span>Differential-fuzzed the browser BigInt eBPF verifier (<code>assets/ebpf-engine.js</code>) against real Linux <code>7.3.9</code> <code>BPF_PROG_LOAD</code> across 50,000 generated XDP programs (5 seeds, <code>1,561 prog/s</code>).</span>
+        </div>
+        <div class="tldr-row">
+          <span class="tldr-k">What we found</span>
+          <span>Fixed 5 real verifier/ISA bugs (<code>EBPF-001</code>&ndash;<code>EBPF-004</code>, <code>EBPF-007</code>), cut <code>CLASS_C</code> state drift 4.2&times; (<code>182 &rarr; 43</code>) via exact <code>tnumAdd</code>/<code>tnumSub</code>/<code>tnumIntersect</code>, and documented 2 Linux <code>7.3.9</code> dead-branch pruning quirks (<code>EBPF-008</code>, <code>EBPF-009</code>). Conservatively rejects <strong>21.6%</strong> (<code>6,708 / 31,017</code>) of kernel-accepted programs (~13% excluding the intentional strict uninitialized-stack rule <code>EBPF-005</code>).</span>
+        </div>
+        <div class="tldr-row">
+          <span class="tldr-k">What it doesn&rsquo;t prove</span>
+          <span>Single-kernel empirical sweep (<code>7.3.9-300.fc45.x86_64</code>) over 6 self-authored generators &mdash; not a formal soundness proof; cross-kernel runs on Linux <code>6.6 LTS</code> and <code>6.12 LTS</code> remain the primary next milestone. <code>research/ebpf_diff_fuzzer.py</code> now rejects out-of-range 32-bit immediates by default (<code>allow_truncating_imm=True</code> is kept only for replaying historical <code>EBPF-003</code>/<code>EBPF-007</code> witnesses).</span>
+        </div>
+      </div>
       <p>
         Writing a browser-side eBPF verifier simulator in BigInt is easy to make look convincing on 6 hand-picked
         missions. The honest test is throwing thousands of adversarial programs at both the JavaScript abstract
