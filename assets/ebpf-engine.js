@@ -966,7 +966,7 @@
     }
 
     if (dstReg.type === 'PTR_TO_MAP_VALUE_OR_NULL') {
-      return { error: `R_map pointer arithmetic on 'map_value_or_null' — check != NULL before offsetting` };
+      return { error: `R_map pointer arithmetic on 'map_value_or_null': check != NULL before offsetting` };
     }
 
     if (dstReg.type === 'PTR_TO_MAP_VALUE') {

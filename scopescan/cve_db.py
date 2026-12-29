@@ -70,7 +70,7 @@ DISTRO_BACKPORT_OS = frozenset({"ubuntu", "debian", "rhel", "centos", "alpine"})
 
 
 def validate_dossier_host(raw: str) -> str:
-    """Strictly validate a target hostname for dossier commands (blocks shell/CRLF injection)."""
+    """Validate a target hostname for dossier commands (blocks shell/CRLF injection)."""
     cleaned = (raw or "").strip().lower().rstrip(".")
     if not cleaned:
         return "example.com"
