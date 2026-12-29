@@ -147,7 +147,7 @@ class FrontendIntegrityTests(unittest.TestCase):
         self.assertNotIn('id="hdrStatsBadge">v2.0<', html)
         self.assertNotIn('id="viewEbpf"', html)
         self.assertNotIn('src="/assets/ebpf-engine.js"', html)
-        self.assertIn('<a class="brand" href="/"', html)
+        self.assertIn('<a class="brand-icon" href="/"', html)
         self.assertIn('<a class="suite-brand" href="/"', html)
         self.assertIn(r"\${cb}a", html)
         self.assertNotIn("?cb=${cb}a", html)
@@ -1966,7 +1966,9 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
         self.assertIn("https://github.com/m4rba4s/KASLR-adventures", html)
         self.assertNotIn('id="hdrModeBadge">LOCAL<', html)
         self.assertIn("<!--email_off-->", html)
-        self.assertIn("portal-map", html)
+        self.assertNotIn("portal-map", html)
+        self.assertIn('class="sub-link" href="/research/"', html)
+        self.assertIn('class="sub-link" href="/labs/ebpf/"', html)
         self.assertEqual(_decode_qfp_ascii(html), ("low-level-labs", "00"))
 
         # Verify canonical suite-bar links, author label & OG tags across all 5 served HTML pages
@@ -2067,7 +2069,7 @@ class WSGISaaSIntegrationTests(unittest.TestCase):
             "/favicon.svg",
             'property="og:image"',
             'class="suite-bar"',
-            "<span>LOW-LEVEL-LABS</span>",
+            '<a class="brand-title-link" href="/" title="Return to LOW-LEVEL-LABS Home">LOW-LEVEL-LABS</a>',
             "built by <strong>the 0utspoken</strong>",
             "prefers-reduced-motion",
             "gauge-arc",
@@ -4144,7 +4146,7 @@ console.log('EBPF_LINUX_739_FIXES_OK');
         self.assertEqual(st_idx, 200)
         idx_html = raw_idx.decode("utf-8")
         self.assertIn("/research/#note-03", idx_html)
-        self.assertIn("portal-map", idx_html)
+        self.assertNotIn("portal-map", idx_html)
         self.assertIn("Regression Suite &amp; Verification", idx_html)
         self.assertIn("the 0utspoken", idx_html[: idx_html.find('id="viewAudit"')])
 
