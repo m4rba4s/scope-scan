@@ -1412,12 +1412,24 @@
         gap: 12px;
       }
       .topbar-main { flex: 1 1 100%; gap: 11px; }
-      .topbar-head { flex-direction: column; align-items: stretch; gap: 4px; }
+      .topbar-head { position: relative; flex-direction: column; align-items: stretch; gap: 0; }
       .topbar-head .brand { flex: 1 1 auto; }
-      .topbar-wave { flex: 0 0 auto; width: 148px; max-width: 148px; min-width: 0; height: 22px; margin-top: 0; align-self: flex-end; }
-      .brand { width: 100%; align-items: center; gap: 13px; }
-      .brand-icon { width: 64px; height: 64px; flex: 0 0 64px; border-radius: 11px; }
-      .brand h1 { font-size: 1.32rem; gap: 6px; line-height: 1.15; }
+      .topbar-wave {
+        position: absolute;
+        top: 0;
+        right: 0;
+        width: 72px;
+        max-width: 72px;
+        min-width: 0;
+        height: 22px;
+        margin-top: 0;
+        -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 10%, #000 90%, transparent 100%);
+        mask-image: linear-gradient(90deg, transparent 0%, #000 10%, #000 90%, transparent 100%);
+      }
+      .brand { width: 100%; align-items: center; gap: 11px; }
+      .brand-icon { width: 60px; height: 60px; flex: 0 0 60px; border-radius: 11px; }
+      .brand h1 { font-size: 1.18rem; gap: 6px; line-height: 1.15; }
+      .brand-title-link { margin-right: 78px; white-space: nowrap; }
       .brand .sub { font-size: 0.78rem; line-height: 1.32; margin-top: 3px; }
       .nav-tabs {
         width: 100%;
@@ -1458,6 +1470,14 @@
       .modal-panel { max-height: 94vh; padding: 14px; border-radius: 12px; }
       .toast { left: 10px; right: 10px; bottom: 12px; text-align: center; }
       .site-footer { flex-direction: column; align-items: flex-start; padding: 12px 14px; }
+    }
+
+    @media (max-width: 385px) {
+      .brand { gap: 9px; }
+      .brand-icon { width: 52px; height: 52px; flex: 0 0 52px; }
+      .brand h1 { font-size: 1.04rem; }
+      .brand-title-link { margin-right: 64px; }
+      .topbar-wave { width: 58px; max-width: 58px; height: 19px; }
     }
 
     @media (prefers-reduced-motion: reduce) {
