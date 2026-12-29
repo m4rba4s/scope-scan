@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';" />
-  <title>Research Notes &amp; Break My Simulator — Low-Level Labs</title>
+  <title>Research Notes &amp; Break My Simulator &middot; Low-Level Labs</title>
   <meta name="description" content="Formal Z3 and isolated QEMU/KVM soundness audit of upstream Linux bpf-next (204d9a62039b), differential fuzzing against Linux 7.3.9 BPF_PROG_LOAD, and the public Break My Simulator divergence tracker." />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="Low-Level Labs" />
-  <meta property="og:title" content="Research Notes &amp; Break My Simulator — Low-Level Labs" />
+  <meta property="og:title" content="Research Notes &amp; Break My Simulator &middot; Low-Level Labs" />
   <meta property="og:description" content="Formal Z3 and isolated QEMU/KVM soundness audit of upstream Linux bpf-next (204d9a62039b), differential fuzzing against Linux 7.3.9 BPF_PROG_LOAD, and the public Break My Simulator divergence tracker." />
   <meta property="og:url" content="https://low-level-labs.org/research/" />
   <meta property="og:image" content="https://low-level-labs.org/og-card.png" />
@@ -385,9 +385,8 @@
 
     <h1>Research Notes &amp; Public Verifier Divergence Tracker</h1>
     <p class="lead">
-      Dated field notes on formal verification, differential fuzzing, and breaking both our own tools and
-      upstream kernel code — real verifier logs, isolated QEMU/KVM <code>KASAN_INLINE + UBSAN</code> repros,
-      minimal defensive patches, and an open <strong>Break My Simulator</strong> divergence tracker.
+      Dated field notes on formal verification, differential fuzzing, and breaking my own tools plus upstream kernel
+      code. Real verifier logs, isolated QEMU/KVM repros, minimal patches, and the Break My Simulator divergence table.
     </p>
 
     <div class="actions">
@@ -400,10 +399,10 @@
     </div>
 
     <article id="note-03">
-      <h2>Note #03 &middot; 2026-12-28 — Formal Z3 Verification &amp; Isolated KVM Audit of Upstream Linux <code>bpf-next</code> (<code>7.4.0-g204d9a62039b</code>)</h2>
+      <h2>Note #03 &middot; 2026-12-28: Formal Z3 Verification &amp; Isolated KVM Audit of Upstream Linux <code>bpf-next</code> (<code>7.4.0-g204d9a62039b</code>)</h2>
       <p>
         After differential-fuzzing my browser simulator against Linux <code>7.3.9</code> (Note #02), I pointed the
-        same approach at upstream Linux <strong><code>bpf-next</code></strong> commit
+        same approach at upstream Linux <code>bpf-next</code> commit
         <code>204d9a62039b78714199e4e77b03d07618af1f3e</code> (<code>Makefile</code> version <code>7.4.0</code>):
         modeling verifier subsystems in Z3 SMT, fuzzing extracted C code, and verifying reproducers inside an
         isolated QEMU/KVM guest (<code>-enable-kvm -cpu host -m 1024 -smp 2 -nographic -no-reboot -nic none</code>)
@@ -413,15 +412,15 @@
       <div class="tldr-box" role="region" aria-label="Note 03 summary">
         <div class="tldr-row">
           <span class="tldr-k">Scope</span>
-          <span>10 Z3 SMT suites (<strong>244</strong> checks total across <code>cnum</code>, <code>const_fold</code>, <code>join</code>/<code>failing_path</code>, <code>equation</code>, <code>states</code>/<code>loops</code>, <code>flow</code>/<code>precision</code>/<code>cfg</code>, <code>liveness</code>, and 3 additional verifier suites), standalone C fuzz harnesses, a 10,000-program concrete-vs-abstract XDP oracle, and a <code>checkpatch</code>-clean patch series.</span>
+          <span>10 Z3 SMT suites (244 checks across <code>cnum</code>, <code>const_fold</code>, <code>join</code>/<code>failing_path</code>, <code>equation</code>, <code>states</code>/<code>loops</code>, <code>flow</code>/<code>precision</code>/<code>cfg</code>, <code>liveness</code>, and 3 additional verifier suites), standalone C fuzz harnesses, a 10,000-program concrete-vs-abstract XDP oracle, and a <code>checkpatch</code>-clean patch series.</span>
         </div>
         <div class="tldr-row">
           <span class="tldr-k">Public findings</span>
-          <span><strong>3 correctness / UB-hygiene defects reproduced live and fixed</strong>: a hard false-rejection <code>-EACCES</code> in <code>liveness.c</code> (<code>lookup_instance()</code> wrong depth), a <code>FM_MAY_READ</code> convex-hull false-poisoning gap in <code>liveness.c</code>, and 2 <code>signed-integer-overflow</code> hits in <code>equation.{h,c}</code> (instrumented explicitly via per-object Clang 23 <code>-fsanitize=signed-integer-overflow</code>).</span>
+          <span>3 correctness and UB-hygiene defects reproduced live and fixed: a false-rejection <code>-EACCES</code> in <code>liveness.c</code> (<code>lookup_instance()</code> wrong depth), a <code>FM_MAY_READ</code> convex-hull poisoning gap in <code>liveness.c</code>, and 2 <code>signed-integer-overflow</code> hits in <code>equation.{h,c}</code> (instrumented explicitly via per-object Clang 23 <code>-fsanitize=signed-integer-overflow</code>).</span>
         </div>
         <div class="tldr-row">
           <span class="tldr-k">Boundaries</span>
-          <span>Additional findings from this audit are <strong>held back privately until upstream triage</strong>. Nothing has been submitted upstream yet, so DCO <code>Signed-off-by:</code> lines remain omitted. All VM testing stayed strictly local with zero host kernel runs and <code>CONFIG_DEBUG_INFO_BTF=n</code> (host lacks <code>pahole</code>).</span>
+          <span>Additional findings from this audit are held back privately until upstream triage. Nothing has been submitted upstream yet, so DCO <code>Signed-off-by:</code> lines remain omitted. All VM testing stayed local with zero host kernel runs and <code>CONFIG_DEBUG_INFO_BTF=n</code> (host lacks <code>pahole</code>).</span>
         </div>
       </div>
 
@@ -473,7 +472,7 @@
             <tr>
               <td><strong>XDP Oracle</strong><br /><code>verifier_oracle.c</code></td>
               <td>Full 5-seed baseline sweep (with <code>equation</code> fix): <code>10,000/10,000</code> accepted (<code>160,000</code> execs, <code>453.7 prog/s</code>, <code>0</code> bugs)</td>
-              <td><strong><code>500/500</code> accepted</strong> (<code>8,000</code> execs, <code>2.24s</code>, <code>0</code> bugs, <code>0</code> dmesg hits) &mdash; <em>post-patch regression check</em></td>
+              <td><code>500/500</code> accepted (<code>8,000</code> execs, <code>2.24s</code>, <code>0</code> bugs, <code>0</code> dmesg hits), <em>post-patch regression check</em></td>
               <td><span class="badge green">REGRESSION OK</span></td>
             </tr>
           </tbody>
@@ -481,19 +480,19 @@
       </div>
 
       <div class="callout">
-        <strong>Note on <code>UBSAN</code> signed overflow:</strong> on commit <code>204d9a62039b</code>,
-        <code>CONFIG_UBSAN_INTEGER_WRAP</code> depends on <code>BROKEN</code>, and the kernel builds globally with
-        <code>-fno-strict-overflow</code>. Standard <code>CONFIG_UBSAN=y</code> does <em>not</em> emit these two
-        reports; I triggered them by passing Clang 23 <code>-fsanitize=signed-integer-overflow</code> directly to
-        <code>equation.o</code> and <code>equation_join.o</code> (<code>lib/ubsan.c</code> exports the handlers).
-        Because of <code>-fno-strict-overflow</code>, these are C undefined-behavior hygiene fixes rather than
-        exploitable runtime corruption.
+        On commit <code>204d9a62039b</code>, <code>CONFIG_UBSAN_INTEGER_WRAP</code> depends on <code>BROKEN</code>,
+        and the kernel builds globally with <code>-fno-strict-overflow</code>. Standard <code>CONFIG_UBSAN=y</code>
+        does <em>not</em> emit these two reports. I triggered them by passing Clang 23
+        <code>-fsanitize=signed-integer-overflow</code> directly to <code>equation.o</code> and
+        <code>equation_join.o</code> (<code>lib/ubsan.c</code> exports the handlers). Under
+        <code>-fno-strict-overflow</code>, these are C undefined-behavior hygiene fixes, not exploitable runtime
+        corruption.
       </div>
 
       <h3>Verbatim Verifier &amp; Sanitizer Exhibits</h3>
       <div class="exhibit-grid">
         <div class="exhibit-col">
-          <div class="lbl">liveness.c [F1] &mdash; Unpatched (-EACCES)</div>
+          <div class="lbl">liveness.c [F1] &middot; Unpatched (-EACCES)</div>
           <pre>[PROBE_A liveness F1 lookup_instance] fd=-1 errno=13
 from 34 to 35: frame4: R1=fp[2]-8 R10=fp0
 35: frame4: R1=fp[2]-8 R10=fp0
@@ -503,7 +502,7 @@ reading from stack off -8+0 size 8,
 processed 78 insns max_states_per_insn 1 total_states 52</pre>
         </div>
         <div class="exhibit-col">
-          <div class="lbl">liveness.c [F3] &mdash; Patched Clean Join</div>
+          <div class="lbl">liveness.c [F3] &middot; Patched Clean Join</div>
           <pre>Unpatched:
   reading from stack R1 off -48+8 size 8,
     slot poisoned by dead code elimination (80 insns)
@@ -514,7 +513,7 @@ Patched (0 poison, 26 insns, total_states=11):
     fp-8=0 fp-16=0 fp-24=0 fp-32=0 fp-40=0 fp-48=0</pre>
         </div>
         <div class="exhibit-col">
-          <div class="lbl">equation.{h,c} &mdash; Per-Object Clang 23 SIO</div>
+          <div class="lbl">equation.{h,c} &middot; Per-Object Clang 23 SIO</div>
           <pre>Eliminated by coef_{add,sub,mul,neg} (0 dmesg hits):
   UBSAN: signed-integer-overflow in equation.h:138:29
     -9223372036854775808 * -1 cannot be represented in s64
@@ -532,18 +531,17 @@ or PoC triggers for those items are published here.</pre>
       </div>
 
       <p>
-        <strong>Why the <code>lookup_instance()</code> reproducer fired live (and why it is deterministic):</strong>
-        in current <code>bpf-next</code>, <code>func_is_on_its_own()</code> (<code>verifier.c:12217-12245</code>)
+        In current <code>bpf-next</code>, <code>func_is_on_its_own()</code> (<code>verifier.c:12217-12245</code>)
         isolates <code>X</code> and <code>Y</code> into fresh <code>curframe = 0</code> instances when no FP pointer
         is passed, hiding the <code>(cs_cd, d=3)</code> vs <code>(cs_cd, d=2)</code> mismatch. Passing a live
         <code>PTR_TO_PACKET_END</code> in <code>r3</code> (consumed in <code>Y</code> via
         <code>if r3 &gt; r3 goto +0</code>) disables <code>func_is_on_its_own()</code> without altering
         <code>liveness.c</code> depth assignment, keeping <code>curframe = 4</code> so even the
         <code>path_sensitive</code> fallback rejects a valid program with <code>-EACCES</code>.
-        This trigger does <em>not</em> depend on Note #02&rsquo;s dead-branch quirks
+        This trigger does not depend on Note #02&rsquo;s dead-branch quirks
         (<code>EBPF-008</code>/<code>EBPF-009</code>): <code>bpf_prune_dead_branches()</code>
-        (<code>const_fold.c:383-392</code>) &mdash; the only branch-rewriting pass before
-        <code>bpf_compute_live_registers()</code> (<code>verifier.c:27974</code>) &mdash; exits immediately
+        (<code>const_fold.c:383-392</code>), the only branch-rewriting pass before
+        <code>bpf_compute_live_registers()</code> (<code>verifier.c:27974</code>), exits immediately
         whenever <code>!(aux-&gt;const_reg_mask &amp; BIT(insn-&gt;dst_reg))</code>, so the non-constant
         <code>PTR_TO_PACKET_END</code> comparison is never folded away before liveness analysis runs.
       </p>
@@ -584,39 +582,47 @@ or PoC triggers for those items are published here.</pre>
     </article>
 
     <article id="note-02">
-      <h2>Note #02 &middot; 2026-12-22 — Differential Fuzzing a Browser eBPF Verifier Against Linux 7.3.9</h2>
+      <h2>Note #02 &middot; 2026-12-22: Differential Fuzzing a Browser eBPF Verifier Against Linux 7.3.9</h2>
       <div class="tldr-box" role="region" aria-label="Research summary">
         <div class="tldr-row">
-          <span class="tldr-k">What we did</span>
+          <span class="tldr-k">What I tested</span>
           <span>Differential-fuzzed the browser BigInt eBPF verifier (<code>assets/ebpf-engine.js</code>) against real Linux <code>7.3.9</code> <code>BPF_PROG_LOAD</code> across 50,000 generated XDP programs (5 seeds, <code>1,561 prog/s</code>).</span>
         </div>
         <div class="tldr-row">
-          <span class="tldr-k">What we found</span>
-          <span>Fixed 5 real verifier/ISA bugs (<code>EBPF-001</code>&ndash;<code>EBPF-004</code>, <code>EBPF-007</code>), cut <code>CLASS_C</code> state drift 4.2&times; (<code>182 &rarr; 43</code>) via exact <code>tnumAdd</code>/<code>tnumSub</code>/<code>tnumIntersect</code>, and documented 2 Linux <code>7.3.9</code> dead-branch pruning quirks (<code>EBPF-008</code>, <code>EBPF-009</code>). Conservatively rejects <strong>21.6%</strong> (<code>6,708 / 31,017</code>) of kernel-accepted programs (~13% excluding the intentional strict uninitialized-stack rule <code>EBPF-005</code>).</span>
+          <span class="tldr-k">Results</span>
+          <span>Fixed 5 real verifier/ISA bugs (<code>EBPF-001</code>&ndash;<code>EBPF-004</code>, <code>EBPF-007</code>), cut <code>CLASS_C</code> state drift 4.2&times; (<code>182 &rarr; 43</code>) via exact <code>tnumAdd</code>/<code>tnumSub</code>/<code>tnumIntersect</code>, and documented 2 Linux <code>7.3.9</code> dead-branch pruning quirks (<code>EBPF-008</code>, <code>EBPF-009</code>). Conservatively rejects 21.6% (<code>6,708 / 31,017</code>) of kernel-accepted programs (~13% excluding the intentional uninitialized-stack rule <code>EBPF-005</code>).</span>
         </div>
         <div class="tldr-row">
-          <span class="tldr-k">What it doesn&rsquo;t prove</span>
-          <span>Single-kernel empirical sweep (<code>7.3.9-300.fc45.x86_64</code>) over 6 self-authored generators &mdash; not a formal soundness proof; cross-kernel runs on Linux <code>6.6 LTS</code> and <code>6.12 LTS</code> remain the primary next milestone. <code>research/ebpf_diff_fuzzer.py</code> now rejects out-of-range 32-bit immediates by default (<code>allow_truncating_imm=True</code> is kept only for replaying historical <code>EBPF-003</code>/<code>EBPF-007</code> witnesses).</span>
+          <span class="tldr-k">Limits</span>
+          <span>Single-kernel sweep (<code>7.3.9-300.fc45.x86_64</code>) over 6 self-authored generators, not a formal soundness proof. Cross-kernel runs on Linux <code>6.6 LTS</code> and <code>6.12 LTS</code> are still pending. <code>research/ebpf_diff_fuzzer.py</code> now rejects out-of-range 32-bit immediates by default (<code>allow_truncating_imm=True</code> is kept only for replaying historical <code>EBPF-003</code>/<code>EBPF-007</code> witnesses).</span>
         </div>
       </div>
       <p>
-        Writing a browser-side eBPF verifier simulator in BigInt is easy to make look convincing on 6 hand-picked
-        missions. The honest test is throwing thousands of adversarial programs at both the JavaScript abstract
-        interpreter (<code>assets/ebpf-engine.js</code>) and the real Linux kernel verifier via
-        <code>BPF_PROG_LOAD</code>, then publishing every divergence.
+        I threw thousands of generated XDP programs at both the JavaScript abstract interpreter
+        (<code>assets/ebpf-engine.js</code>) and the real Linux verifier via <code>BPF_PROG_LOAD</code> to find
+        every divergence outside the 6 built-in lab missions.
       </p>
 
       <h3>Method &amp; Safety Model</h3>
-      <ul>
-        <li><strong>Verification-only syscall boundary:</strong> <code>research/ebpf_diff_fuzzer.py</code> uses Python stdlib <code>ctypes</code> to invoke <code>__NR_bpf = 321</code> (<code>BPF_MAP_CREATE</code> for a single 64-byte array map and <code>BPF_PROG_LOAD</code> with <code>BPF_PROG_TYPE_XDP</code>). Loaded programs are <strong>never attached and never executed</strong> — <code>os.close(prog_fd)</code> runs immediately after the kernel returns.</li>
-        <li><strong>Exact 2-pass lowering:</strong> Every DSL program is assembled into raw 8-byte little-endian <code>struct bpf_insn</code> bytes, including 2-slot <code>LD_IMM64</code> with <code>BPF_PSEUDO_MAP_FD</code> for map references and 64-bit immediates.</li>
-        <li><strong>Persistent Node.js oracle:</strong> <code>research/ebpf_oracle.js</code> keeps one V8 process alive over NDJSON pipes so JS verification runs at over 1,100 programs/second alongside the live kernel.</li>
-        <li><strong>Six structured generators:</strong> <code>scalar_bounds_chain</code>, <code>alu32_subreg_trap</code>, <code>signed_unsigned_cross</code>, <code>pkt_ptr_math</code>, <code>stack_and_map_lifecycle</code>, and <code>reg_to_reg_branch</code>.</li>
-        <li><strong>Reproducible baseline &amp; 50k sweep:</strong>
-          <code>sudo python3 research/ebpf_diff_fuzzer.py --count 2000 --seed 1337 --check-state-drift</code> (2k baseline) &middot;
-          <code>sudo python3 research/ebpf_diff_fuzzer.py --count 10000 --seeds 1337,2026,4242,9001,31337 --check-state-drift</code> (50k 5-seed sweep on Linux <code>7.3.9-300.fc45.x86_64</code>)
-        </li>
-      </ul>
+      <p>
+        <code>research/ebpf_diff_fuzzer.py</code> calls <code>__NR_bpf = 321</code> via Python stdlib
+        <code>ctypes</code> (<code>BPF_MAP_CREATE</code> for a single 64-byte array map and <code>BPF_PROG_LOAD</code>
+        for <code>BPF_PROG_TYPE_XDP</code>). Loaded programs are never attached or executed;
+        <code>os.close(prog_fd)</code> runs right after the kernel returns. Each DSL program lowers in two passes to
+        8-byte little-endian <code>struct bpf_insn</code> bytes, including 2-slot <code>LD_IMM64</code> with
+        <code>BPF_PSEUDO_MAP_FD</code> for map references and 64-bit immediates.
+      </p>
+      <p>
+        <code>research/ebpf_oracle.js</code> keeps one Node.js V8 process alive over NDJSON pipes so JS verification
+        runs above 1,100 programs/second alongside the kernel. Six generators drive the sweep:
+        <code>scalar_bounds_chain</code>, <code>alu32_subreg_trap</code>, <code>signed_unsigned_cross</code>,
+        <code>pkt_ptr_math</code>, <code>stack_and_map_lifecycle</code>, and <code>reg_to_reg_branch</code>.
+      </p>
+      <p>
+        Commands for Linux <code>7.3.9-300.fc45.x86_64</code>:
+        <code>sudo python3 research/ebpf_diff_fuzzer.py --count 2000 --seed 1337 --check-state-drift</code> (2k baseline) &middot;
+        <code>sudo python3 research/ebpf_diff_fuzzer.py --count 10000 --seeds 1337,2026,4242,9001,31337 --check-state-drift</code> (50k 5-seed sweep).
+      </p>
 
       <div class="kpi-grid">
         <div class="kpi"><div class="kpi-lbl">Kernel</div><div class="kpi-val">7.3.9</div></div>
@@ -683,7 +689,7 @@ or PoC triggers for those items are published here.</pre>
               <td class="num">2</td>
               <td class="num">12</td>
               <td class="num">15</td>
-              <td><code>0.030%</code> &mdash; all 15 are dead branches Linux <code>7.3.9</code> failed to prune (<code>EBPF-008</code>: 11, <code>EBPF-009</code>: 4)</td>
+              <td><code>0.030%</code> (all 15 are dead branches Linux <code>7.3.9</code> failed to prune; <code>EBPF-008</code>: 11, <code>EBPF-009</code>: 4)</td>
             </tr>
             <tr>
               <td><code>CLASS_B_IMPRECISION</code></td>
@@ -715,8 +721,8 @@ or PoC triggers for those items are published here.</pre>
 
       <details class="drift-details">
         <summary>
-          <strong>Secondary Metric &mdash; <code>CLASS_C_STATE_DRIFT</code> (not additive):</strong>
-          <code>43 / ~2,431</code> sampled <code>AGREE_PASS</code> (<code>1.77%</code>, down 4.2&times; from <code>182</code>) &mdash; History &amp; methodology
+          <strong>Secondary Metric: <code>CLASS_C_STATE_DRIFT</code> (not additive)</strong>
+          <code>43 / ~2,431</code> sampled <code>AGREE_PASS</code> (<code>1.77%</code>, down 4.2&times; from <code>182</code>). History &amp; methodology
         </summary>
         <div class="drift-body">
           Measured on a 10% <code>log_level=2</code> sample of <code>AGREE_PASS</code> programs. Baseline logged
@@ -724,10 +730,10 @@ or PoC triggers for those items are published here.</pre>
           (<code>32</code> opposite-DFS <code>R0</code> exit-order noise, <code>1</code> hex-signed formatting bug,
           <code>11</code> benign <code>tnum_intersect</code> tightness diffs). On the 5-seed 50k sweep, fixing both
           comparator bugs left <code>182</code> benign tightness diffs across ~<code>2,428</code> sampled programs
-          (<code>7.5%</code>). After implementing <code>tnumAdd</code>, <code>tnumSub</code>, and
-          <code>tnumIntersect</code>, the <strong>identical 50k post-<code>tnum</code> sweep</strong> collapsed
-          <code>CLASS_C_STATE_DRIFT</code> <strong>4.2&times; (<code>-76.4%</code>): <code>182 &rarr; 43</code></strong>
-          across ~<code>2,431</code> sampled programs (<strong><code>1.77%</code></strong>).
+          (<code>7.5%</code>). After adding <code>tnumAdd</code>, <code>tnumSub</code>, and
+          <code>tnumIntersect</code>, the same 50k post-<code>tnum</code> sweep dropped
+          <code>CLASS_C_STATE_DRIFT</code> 4.2&times; (<code>-76.4%</code>), from <code>182</code> to <code>43</code>
+          across ~<code>2,431</code> sampled programs (<code>1.77%</code>).
         </div>
       </details>
 
@@ -751,7 +757,7 @@ or PoC triggers for those items are published here.</pre>
               <td class="num">0</td>
               <td class="num">0</td>
               <td class="num">0</td>
-              <td><code>jge</code>/<code>jle</code> strict <code>&lt;</code> guard proved <code>off + 1</code> bytes &mdash; <span class="badge green">FIXED (EBPF-003)</span></td>
+              <td><code>jge</code>/<code>jle</code> strict <code>&lt;</code> guard proved <code>off + 1</code> bytes <span class="badge green">FIXED (EBPF-003)</span></td>
             </tr>
             <tr>
               <td>Uninitialized stack reads</td>
@@ -759,7 +765,7 @@ or PoC triggers for those items are published here.</pre>
               <td class="num">92</td>
               <td class="num">2,572</td>
               <td class="num">2,572</td>
-              <td><code>fp-16</code> load (1,574) + uninit map key <code>[r10-8]</code> (998): real Linux XDP always requires privileges (<code>CAP_BPF</code>/<code>CAP_NET_ADMIN</code>; <code>CAP_PERFMON</code> allows uninit stack reads). The browser lab intentionally simplifies this by enforcing strict stack initialization &mdash; <span class="badge muted">SIMPLIFICATION (EBPF-005)</span></td>
+              <td><code>fp-16</code> load (1,574) + uninit map key <code>[r10-8]</code> (998): real Linux XDP always requires privileges (<code>CAP_BPF</code>/<code>CAP_NET_ADMIN</code>; <code>CAP_PERFMON</code> allows uninit stack reads). The browser lab enforces strict stack initialization for teaching <span class="badge muted">SIMPLIFICATION (EBPF-005)</span></td>
             </tr>
             <tr>
               <td>Reg-vs-reg scalar branch</td>
@@ -767,7 +773,7 @@ or PoC triggers for those items are published here.</pre>
               <td class="num">138</td>
               <td class="num">3,537</td>
               <td class="num">3,537</td>
-              <td>Non-constant <code>jgt r3, r4, drop</code>; simulator skips narrowing <code>r3 &lt;= r4.umax</code> &mdash; <span class="badge amber">OPEN (EBPF-006)</span></td>
+              <td>Non-constant <code>jgt r3, r4, drop</code>; simulator skips narrowing <code>r3 &lt;= r4.umax</code> <span class="badge amber">OPEN (EBPF-006)</span></td>
             </tr>
             <tr>
               <td>Eager vs lazy <code>map_value</code> math</td>
@@ -775,7 +781,7 @@ or PoC triggers for those items are published here.</pre>
               <td class="num">32</td>
               <td class="num">612</td>
               <td class="num">595</td>
-              <td><code>485 + 109 + 1</code> (down <code>-17</code> post-<code>tnum</code>): simulator rejects <code>add r0, r3</code> eagerly when <code>r3.umax &gt; 64B</code> even with no dereference; Linux checks lazily at <code>check_mem_access()</code> &mdash; <span class="badge amber">OPEN (EBPF-010)</span></td>
+              <td><code>485 + 109 + 1</code> (down <code>-17</code> post-<code>tnum</code>): simulator rejects <code>add r0, r3</code> eagerly when <code>r3.umax &gt; 64B</code> even with no dereference; Linux checks lazily at <code>check_mem_access()</code> <span class="badge amber">OPEN (EBPF-010)</span></td>
             </tr>
             <tr>
               <td><code>tnum_intersect</code> / pow2 range boundary</td>
@@ -783,7 +789,7 @@ or PoC triggers for those items are published here.</pre>
               <td class="num">0</td>
               <td class="num">19</td>
               <td class="num">4</td>
-              <td>Down <code>-15</code> after <code>tnumIntersect</code>; remaining 4 are <code>or r3, 31; jslt r3, 63; jsgt r3, 64</code> where <code>tnum_range(63, 64)</code> spans <code>[0..127]</code>, leaving <code>umax=64</code> vs Linux&rsquo;s <code>63</code> &mdash; <span class="badge amber">OPEN (EBPF-011)</span></td>
+              <td>Down <code>-15</code> after <code>tnumIntersect</code>; remaining 4 are <code>or r3, 31; jslt r3, 63; jsgt r3, 64</code> where <code>tnum_range(63, 64)</code> spans <code>[0..127]</code>, leaving <code>umax=64</code> vs Linux&rsquo;s <code>63</code> <span class="badge amber">OPEN (EBPF-011)</span></td>
             </tr>
             <tr>
               <td><strong>Total <code>CLASS_B_IMPRECISION</code></strong></td>
@@ -803,12 +809,32 @@ or PoC triggers for those items are published here.</pre>
         (see below), so it is tracked separately in the Divergence Table.
       </p>
 
-      <h3>What Went Wrong First (Before a Single Valid Finding)</h3>
-      <ul>
-        <li><strong><code>EACCES</code> vs <code>EPERM</code> in <code>bpf()</code>:</strong> Our first kernel run aborted assuming <code>EACCES</code> meant missing <code>CAP_BPF</code>. In reality Linux returns <code>EPERM</code> when capability checks fail and <code>EACCES</code> when the verifier (<code>bpf_check()</code>) rejects bytecode. Fixed in <code>de67c7f</code>.</li>
-        <li><strong>Dangling EOF labels during delta-minimization:</strong> Stripping the final instruction after <code>drop:</code> left <code>labels["drop"] == len(slot_offsets)</code>, triggering <code>IndexError</code> instead of <code>AssemblyError</code>. Fixed in <code>f01a7c3</code>.</li>
-        <li><strong>Delta-minimization slippage into unrelated bugs:</strong> In the baseline run, <code>minimize_program()</code> checked only <code>cls == target_class</code> rather than pinning the original <code>(sim_bucket, kern_bucket)</code> signature. As a result, 189 of the 304 <code>CLASS_B_IMPRECISION</code> hits collapsed down to <code>add r0, r3</code> after <code>bpf_map_lookup_elem</code>. Linux removed pointer arithmetic on <code>PTR_MAYBE_NULL</code> back in 2017 (<code>adjust_ptr_min_max_vals()</code> rejects any <code>PTR_MAYBE_NULL</code> with <code>-EACCES</code> regardless of <code>allow_ptr_leaks</code>). Checking the baseline witnesses in <code>results_linux_7.3.9.json</code> and the Exhibit F <code>W2</code> <code>log_level=2</code> trace shows the actual reason Linux accepted all 189: each stored a constant in-bounds key (<code>stxw [r10 - 4], 0</code>) for a <code>BPF_MAP_TYPE_ARRAY</code> lookup, so the kernel verifier elided <code>PTR_MAYBE_NULL</code> directly (<code>R0=map_value(ks=4,vs=64)</code>), whereas our browser simulator conservatively models <code>bpf_map_lookup_elem</code> as always returning <code>map_value_or_null</code> (now tracked as <code>EBPF-012</code>). Both the minimizer and the Linux 6.x/7.x chained scalar bound parser (<code>smin=umin=smin32=umin32=16</code>) were fixed alongside the simulator bugs below.</li>
-      </ul>
+      <h3>What Went Wrong First</h3>
+      <p>
+        My first kernel run aborted on <code>EACCES</code> because I assumed it meant missing <code>CAP_BPF</code>.
+        Linux actually returns <code>EPERM</code> when capability checks fail and <code>EACCES</code> when
+        <code>bpf_check()</code> rejects bytecode (fixed in <code>de67c7f</code>).
+      </p>
+      <p>
+        During delta-minimization, stripping the final instruction after <code>drop:</code> left
+        <code>labels["drop"] == len(slot_offsets)</code> and raised <code>IndexError</code> instead of
+        <code>AssemblyError</code> (fixed in <code>f01a7c3</code>).
+      </p>
+      <p>
+        Worse, <code>minimize_program()</code> originally checked only <code>cls == target_class</code> instead of
+        pinning the original <code>(sim_bucket, kern_bucket)</code> signature, so 189 of the 304
+        <code>CLASS_B_IMPRECISION</code> hits collapsed down to <code>add r0, r3</code> after
+        <code>bpf_map_lookup_elem</code>. Linux removed pointer arithmetic on <code>PTR_MAYBE_NULL</code> back in
+        2017 (<code>adjust_ptr_min_max_vals()</code> rejects any <code>PTR_MAYBE_NULL</code> with <code>-EACCES</code>
+        regardless of <code>allow_ptr_leaks</code>). Inspecting the baseline witnesses in
+        <code>results_linux_7.3.9.json</code> and the Exhibit F <code>W2</code> <code>log_level=2</code> trace shows
+        why Linux accepted all 189: each stored a constant in-bounds key (<code>stxw [r10 - 4], 0</code>) for a
+        <code>BPF_MAP_TYPE_ARRAY</code> lookup, so the verifier elided <code>PTR_MAYBE_NULL</code> directly
+        (<code>R0=map_value(ks=4,vs=64)</code>). My browser simulator models <code>bpf_map_lookup_elem</code> as
+        always returning <code>map_value_or_null</code> (now tracked as <code>EBPF-012</code>). Both the minimizer
+        and the Linux 6.x/7.x chained scalar bound parser (<code>smin=umin=smin32=umin32=16</code>) were fixed
+        alongside the simulator bugs below.
+      </p>
 
       <h3>Real Linux 7.3.9 Exhibits (Verbatim Baseline Logs)</h3>
 
@@ -849,7 +875,7 @@ processed 7 insns (limit 1000000)</pre>
 
       <h4>Exhibit B &middot; Missing <code>map_ptr</code> Type Check on <code>R1</code> (2 of 21 <code>CLASS_A_UNSOUND</code> hits)</h4>
       <p>
-        Our simulator checked only that <code>R1</code> was not <code>NOT_INIT</code> before
+        My simulator checked only that <code>R1</code> was not <code>NOT_INIT</code> before
         <code>call bpf_map_lookup_elem</code>, so passing <code>R1 = ctx</code> slipped straight through. Linux 7.3.9
         caught it immediately with its structured diagnostic output.
       </p>
@@ -878,10 +904,9 @@ At: insn 3</pre>
       <h4>Exhibit C &middot; Strict <code>jge</code> / <code>jle</code> Packet Bounds Off-by-One (19 <code>CLASS_B_IMPRECISION</code> hits)</h4>
       <p>
         When a program checks <code>if (data + 14 &gt;= data_end) goto drop;</code>, the fallthrough guarantees
-        <code>data + 14 &lt; data_end</code> — strictly <strong>15</strong> readable bytes (making
-        <code>ldxw [r2 + 11]</code> valid; 18 hits). Likewise, a swapped guard
-        <code>if (data_end &lt;= data + 15) goto drop;</code> proves <strong>16</strong> readable bytes (making
-        <code>ldxh [r5 + 14]</code> valid; 1 hit). Our simulator previously lumped <code>jge</code> with
+        <code>data + 14 &lt; data_end</code>, which is 15 readable bytes (making <code>ldxw [r2 + 11]</code> valid; 18
+        hits). A swapped guard <code>if (data_end &lt;= data + 15) goto drop;</code> proves 16 readable bytes (making
+        <code>ldxh [r5 + 14]</code> valid; 1 hit). My simulator previously lumped <code>jge</code> with
         <code>jgt</code> (and <code>jle</code> with <code>jlt</code>), losing that extra byte on both forms.
       </p>
       <div class="exhibit-grid">
@@ -901,7 +926,7 @@ exit</pre>
           <div class="lbl">Result Comparison</div>
 <pre>Sim (before fix): REJECT
   invalid access to packet, off=11 size=4,
-  R2(id=1,off=0,r=14) — guard (data + 15) &lt;= data_end
+  R2(id=1,off=0,r=14): guard (data + 15) &lt;= data_end
 
 Linux 7.3.9: ACCEPT
   processed 10 insns (limit 1000000)</pre>
@@ -910,9 +935,9 @@ Linux 7.3.9: ACCEPT
 
       <h4>Exhibit D &middot; Negative-Domain <code>syncScalarBounds</code> &amp; Dead-Branch Hallucination (<code>CLASS_C_STATE_DRIFT</code>)</h4>
       <p>
-        Three subtle bugs in <code>syncScalarBounds()</code> and <code>dfs()</code> caused the simulator to silently
-        clamp contradictory ranges (<code>if (r.umin &gt; r.umax) r.umin = r.umax</code>) instead of pruning the dead
-        branch — even producing bogus unsigned upper bounds like <code>umax = -2</code>! Linux 7.3.9 also tracks
+        Three bugs in <code>syncScalarBounds()</code> and <code>dfs()</code> caused the simulator to silently clamp
+        contradictory ranges (<code>if (r.umin &gt; r.umax) r.umin = r.umax</code>) instead of pruning the dead
+        branch, even producing bogus unsigned upper bounds like <code>umax = -2</code>. Linux 7.3.9 also tracks
         negative-domain signed/unsigned intersections (<code>smax=-2 &rArr; umin=0x8000000000000000, umax=0xfffffffffffffffe</code>).
       </p>
       <div class="exhibit-grid">
@@ -933,17 +958,17 @@ ldxb r4, [r0 + 0]</pre>
   ;   umax=0xfffffffffffffffe,
   ;   var_off=(0x8000000000000000; 0x7fffffffffffffff))
 15: (25) if r3 &gt; 0x0 goto pc+4
-  ; fallthrough unreachable — pruned</pre>
+  ; fallthrough unreachable, pruned</pre>
         </div>
       </div>
 
       <h4>Exhibit E &middot; <code>imm32</code> Sign-Extension on Non-<code>mov64</code> ALU/JMP Immediates (Final 2 <code>CLASS_A_UNSOUND</code> hits)</h4>
       <p>
         Re-running seed <code>1337</code> after fixing <code>EBPF-001</code>&ndash;<code>EBPF-004</code> dropped
-        <code>CLASS_A_UNSOUND</code> from <strong>21 &rarr; 2</strong> and exposed a subtle ISA mismatch: in the
-        native eBPF ISA, <code>BPF_ALU64 | BPF_MOV | BPF_K</code> (<code>mov64</code>) also takes a sign-extended
+        <code>CLASS_A_UNSOUND</code> from 21 to 2 and exposed an ISA mismatch: in eBPF,
+        <code>BPF_ALU64 | BPF_MOV | BPF_K</code> (<code>mov64</code>) also takes a sign-extended
         <code>imm32</code>; loading a full 64-bit constant requires the separate 2-slot <code>LD_IMM64</code>
-        (<code>0x18</code> / <code>lddw</code>) instruction. Our DSL assembler
+        (<code>0x18</code> / <code>lddw</code>) instruction. My DSL assembler
         (<code>research/ebpf_diff_fuzzer.py</code>) automatically lowers <code>mov</code> immediates outside signed
         32-bit range (and map FDs) into <code>LD_IMM64</code>, while encoding every other ALU/JMP immediate
         (<code>and</code>, <code>or</code>, <code>xor</code>, <code>add</code>, <code>jgt</code>, etc.) directly as a
@@ -976,12 +1001,12 @@ Suggestion:
 
       <h4>Exhibit F &middot; Dead-Branch Pruning Quirks in Live Linux <code>7.3.9</code> (50,000-Program Sweep: 15 / 50,000 post-<code>tnum</code>)</h4>
       <p>
-        Scaling to <strong>50,000 programs across 5 seeds</strong> (<code>1337, 2026, 4242, 9001, 31337</code>) surfaced
-        only two rare edge cases (<code>12</code> hits pre-<code>tnum</code>, <code>15</code> hits / <code>0.030%</code>
-        post-<code>tnum</code> &mdash; +3 in <code>W1</code> because <code>tnumAdd</code>/<code>tnumSub</code> now proves
-        three additional dead branches unreachable!). <code>log_level=2</code> traces proved both are
-        <strong>unreachable dead paths</strong> where Linux <code>7.3.9</code> failed to prune the impossible branch and
-        instead collapsed <code>R3</code> to an impossible constant (zero runtime memory-safety unsoundness).
+        Scaling to 50,000 programs across 5 seeds (<code>1337, 2026, 4242, 9001, 31337</code>) surfaced only two rare
+        edge cases (<code>12</code> hits pre-<code>tnum</code>, <code>15</code> hits / <code>0.030%</code>
+        post-<code>tnum</code>; +3 in <code>W1</code> because <code>tnumAdd</code>/<code>tnumSub</code> now proves
+        three more dead branches unreachable). <code>log_level=2</code> traces showed both are unreachable dead paths
+        where Linux <code>7.3.9</code> failed to prune the impossible branch and collapsed <code>R3</code> to an
+        impossible constant (no runtime memory-safety unsoundness).
       </p>
       <div class="exhibit-grid">
         <div class="exhibit-col">
@@ -1010,28 +1035,25 @@ math between map_value pointer and -4294967296 is not allowed</pre>
       </div>
 
       <div class="callout green">
-        <strong>Honest status &amp; scope limits:</strong> All five genuine verifier/ISA bugs
-        (<code>EBPF-001</code>&ndash;<code>EBPF-004</code>, <code>EBPF-007</code>) plus exact
-        <code>tnumAdd</code> / <code>tnumSub</code> / <code>tnumIntersect</code> are now implemented in
-        <code>assets/ebpf-engine.js</code> with offline Node.js regression tests. Raw reports live at
+        All five verifier/ISA bugs (<code>EBPF-001</code>&ndash;<code>EBPF-004</code>, <code>EBPF-007</code>) and exact
+        <code>tnumAdd</code> / <code>tnumSub</code> / <code>tnumIntersect</code> are in <code>assets/ebpf-engine.js</code>
+        with offline Node.js regression tests. Raw reports:
         <a class="link-accent" href="https://github.com/m4rba4s/scope-scan/blob/main/research/results_linux_7.3.9.md" target="_blank" rel="noopener noreferrer">2k baseline ↗</a>,
         <a class="link-accent" href="https://github.com/m4rba4s/scope-scan/blob/main/research/results_linux_7.3.9_post_fix.md" target="_blank" rel="noopener noreferrer">2k post-fix ↗</a>,
         <a class="link-accent" href="https://github.com/m4rba4s/scope-scan/blob/main/research/results_linux_7.3.9_50k.md" target="_blank" rel="noopener noreferrer">50k pre-tnum ↗</a>,
         and
         <a class="link-accent" href="https://github.com/m4rba4s/scope-scan/blob/main/research/results_linux_7.3.9_50k_tnum.md" target="_blank" rel="noopener noreferrer">50k post-tnum sweep ↗</a>.
-        <strong>Scope caveat:</strong> 50,000 programs across 5 seeds on one kernel
-        (<code>7.3.9-300.fc45.x86_64</code>) and 6 self-authored generators is strong empirical regression evidence,
-        not a formal soundness proof. Cross-kernel validation (e.g., Linux <code>6.6 LTS</code> / <code>6.12 LTS</code>)
-        is the next planned step.
+        All runs used one kernel (<code>7.3.9-300.fc45.x86_64</code>) and 6 self-authored generators; cross-kernel
+        checks on Linux <code>6.6 LTS</code> and <code>6.12 LTS</code> have not been run yet.
       </div>
     </article>
 
     <section id="break-my-simulator">
-      <h2>Break My Simulator — Public Divergence Table</h2>
+      <h2>Break My Simulator: Public Divergence Table</h2>
       <p>
-        Every known gap between the browser simulator and Linux <code>7.3.9</code> — fixed bugs, intentional security-model
-        differences, and open limitations. Found a new program where <code>/labs/ebpf/</code> disagrees with a real kernel?
-        Send the minimal repro + kernel version + <code>log_level=2</code> output and you get credited here.
+        Known gaps between the browser simulator and Linux <code>7.3.9</code> (fixed bugs, intentional teaching
+        simplifications, and open limits). If <code>/labs/ebpf/</code> disagrees with a real kernel on another program,
+        send the minimal repro, kernel version, and <code>log_level=2</code> log to get credited here.
       </p>
 
       <div class="tbl-wrap">

@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';" />
-  <title>Parsing Raw TLS 1.3 ServerHello &amp; ML-KEM Key Shares in Pure Python Stdlib — Low-Level Labs</title>
+  <title>Parsing Raw TLS 1.3 ServerHello &amp; ML-KEM Key Shares in Pure Python Stdlib &middot; Low-Level Labs</title>
   <meta name="description" content="Field notes on building a zero-dependency RFC 8446 TLS ServerHello, JA4S, and X25519MLKEM768 wire parser in pure Python stdlib: byte layout, FIPS 203 modulus traps, fragmentation, cipher order drift, and IP pinning." />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="Low-Level Labs" />
-  <meta property="og:title" content="Parsing Raw TLS 1.3 ServerHello &amp; ML-KEM Key Shares in Pure Python Stdlib — Low-Level Labs" />
+  <meta property="og:title" content="Parsing Raw TLS 1.3 ServerHello &amp; ML-KEM Key Shares in Pure Python Stdlib &middot; Low-Level Labs" />
   <meta property="og:description" content="Field notes on building a zero-dependency RFC 8446 TLS ServerHello, JA4S, and X25519MLKEM768 wire parser in pure Python stdlib: byte layout, FIPS 203 modulus traps, fragmentation, cipher order drift, and IP pinning." />
   <meta property="og:url" content="https://low-level-labs.org/writeups/tls-serverhello/" />
   <meta property="og:image" content="https://low-level-labs.org/og-card.png" />
@@ -294,18 +294,27 @@
       <h1>Parsing Raw TLS 1.3 ServerHello &amp; ML-KEM Key Shares in Pure Python Stdlib</h1>
       <p class="lead">
         Most web scanners call <code>ssl.wrap_socket()</code> (or shell out to <code>openssl s_client</code>) and stop at
-        protocol version and cipher name. That throws away the raw wire bytes needed to compute JA4S, detect hybrid
-        post-quantum key exchange, catch RFC 8446 downgrade sentinels, or verify exact extension offsets. Here is how
-        ScopeScan parses a live <code>ServerHello</code> directly off a pinned TCP socket in ~300 lines of Python
-        standard library — and the four bugs that bit along the way.
+        protocol version and cipher name. That drops the raw wire bytes needed for JA4S, hybrid post-quantum key
+        exchange detection, RFC 8446 downgrade sentinels, and exact extension offsets. ScopeScan parses a live
+        <code>ServerHello</code> directly off a pinned TCP socket in ~300 lines of Python stdlib. Four subtle bugs
+        bit along the way.
       </p>
 
       <h2>1. Why Not <code>ssl</code>, <code>scapy</code>, or <code>cryptography</code>?</h2>
-      <ul>
-        <li><strong><code>ssl.SSLSocket</code> hides the wire:</strong> Python&rsquo;s <code>ssl</code> module negotiates cleanly, but gives you no access to extension order, RFC 8701 GREASE identifiers, the <code>server_random</code> downgrade canary, or the raw <code>key_share</code> payload bytes.</li>
-        <li><strong>Third-party packet stacks widen the blast radius:</strong> ScopeScan runs as a public perimeter scanner that touches arbitrary remote hosts. Avoiding <code>scapy</code>, <code>dpkt</code>, or compiled crypto wrappers keeps the runtime dependency graph at zero and eliminates transitive supply-chain CVEs.</li>
-        <li><strong>We only need the first round-trip:</strong> Fingerprinting a server&rsquo;s TLS posture only requires constructing one <code>ClientHello</code> and dissecting the returned <code>ServerHello</code>. We never derive traffic secrets or decrypt application data on the raw socket; certificate chain verification stays delegated to stdlib <code>ssl</code> on a parallel IP-pinned socket.</li>
-      </ul>
+      <p>
+        Python&rsquo;s <code>ssl.SSLSocket</code> negotiates cleanly, but hides extension order, RFC 8701 GREASE
+        identifiers, the <code>server_random</code> downgrade canary, and raw <code>key_share</code> payload bytes.
+      </p>
+      <p>
+        Third-party packet stacks like <code>scapy</code>, <code>dpkt</code>, or compiled crypto wrappers would widen
+        the blast radius on a public scanner that connects to arbitrary remote hosts. Zero runtime dependencies keep
+        transitive supply-chain CVEs out of the picture.
+      </p>
+      <p>
+        Fingerprinting a server&rsquo;s TLS posture only takes the first round-trip: one <code>ClientHello</code> out,
+        one <code>ServerHello</code> dissected back. I never derive traffic secrets or decrypt application data on the
+        raw socket. Certificate chain verification stays on stdlib <code>ssl</code> over a parallel IP-pinned socket.
+      </p>
 
       <h2>2. Byte Layout of a Real 1,215-Byte Hybrid PQ <code>ServerHello</code></h2>
       <p>
@@ -382,28 +391,28 @@
         </table>
       </div>
 
-      <h2>3. Four Real Pitfalls We Hit &amp; Fixed</h2>
+      <h2>3. Four Bugs I Hit &amp; Fixed</h2>
 
       <h3>Pitfall 1: Random Bytes Fail FIPS 203 ML-KEM-768 Validation (<code>q = 3329</code>)</h3>
       <p>
-        To trigger a server to select <code>X25519MLKEM768</code> (<code>0x11ec</code>), the <code>ClientHello</code> has to
-        include a 1,216-byte <code>key_share</code>: a 1,184-byte ML-KEM-768 encapsulation key followed by a 32-byte
-        X25519 public key. The naive shortcut — filling the 1,184 bytes with <code>os.urandom(1184)</code> — fails immediately
-        with TLS Alert <code>illegal_parameter</code>.
+        To get a server to pick <code>X25519MLKEM768</code> (<code>0x11ec</code>), the <code>ClientHello</code> has to
+        carry a 1,216-byte <code>key_share</code>: a 1,184-byte ML-KEM-768 encapsulation key followed by a 32-byte
+        X25519 public key. Filling those 1,184 bytes with <code>os.urandom(1184)</code> fails right away with TLS Alert
+        <code>illegal_parameter</code>.
       </p>
       <p>
-        Why? FIPS 203 packs 768 12-bit polynomial coefficients mod <code>q = 3329</code> into the first 1,152 bytes
-        (3 bytes hold two 12-bit coefficients). A random 12-bit integer is in <code>[0, 4095]</code>, so the probability that
-        all 768 random coefficients are strictly below <code>3329</code> is
-        <code>(3329 / 4096)^768 &approx; 10^-69</code>. Strict peers (including OpenSSL 3.5+ and BoringSSL) validate the
-        encoded modulus on receipt and drop the handshake.
+        FIPS 203 packs 768 12-bit polynomial coefficients mod <code>q = 3329</code> into the first 1,152 bytes
+        (3 bytes hold two 12-bit coefficients). A random 12-bit integer falls in <code>[0, 4095]</code>, so the odds
+        that all 768 random coefficients stay below <code>3329</code> are
+        <code>(3329 / 4096)^768 &approx; 10^-69</code>. Strict peers (OpenSSL 3.5+, BoringSSL) check the encoded
+        modulus on receipt and drop the handshake.
       </p>
       <p>
-        Because the probe only inspects <code>ServerHello</code> and never completes encapsulation, full lattice key
-        generation is unnecessary — just a valid byte encoding. Rather than repeating a fixed byte pattern (which
-        creates an avoidable IDS signature in every <code>ClientHello</code>), <code>_sample_mlkem768_t_hat()</code>
-        rejection-samples 768 uniform 12-bit coefficients strictly below <code>3329</code> from <code>os.urandom()</code>
-        and packs every pair little-endian into 3 bytes:
+        Because the probe stops at <code>ServerHello</code> and never completes encapsulation, it only needs a valid
+        byte encoding, not real lattice key generation. Repeating a fixed byte pattern would leave an obvious IDS
+        signature in every <code>ClientHello</code>, so <code>_sample_mlkem768_t_hat()</code> rejection-samples 768
+        uniform 12-bit coefficients below <code>3329</code> from <code>os.urandom()</code> and packs each pair
+        little-endian into 3 bytes:
       </p>
 <pre>def _sample_mlkem768_t_hat() -&gt; bytes:
     coeffs = []
@@ -432,41 +441,41 @@ def _build_dummy_mlkem768_x25519_keyshare() -&gt; bytes:
     x25519_pub[31] &amp;= 0x7F            # valid Curve25519 u-coordinate
     return t_hat + rho_seed + bytes(x25519_pub)</pre>
       <div class="callout">
-        <strong>Note:</strong> This key share is strictly for passive handshake probing. Never reuse dummy parameters
-        for any connection that carries sensitive data or relies on cryptographic security.
+        This key share is for passive handshake probing only. Do not reuse dummy parameters on any connection that
+        carries sensitive data or expects cryptographic security.
       </div>
 
       <h3>Pitfall 2: Fragmented <code>ServerHello</code> Across Multiple TLS Records</h3>
       <p>
-        A classical X25519 <code>ServerHello</code> fits in ~127 bytes — almost always a single TCP packet and a single
-        <code>0x16</code> TLS record. An <code>X25519MLKEM768</code> response is ~1,215 bytes, and servers or middleboxes
-        can split one handshake message across multiple <code>0x16</code> records. Our first <code>_recv_bounded()</code>
-        helper broke out of the loop as soon as the <em>first</em> record was complete, leaving trailing extensions like
-        <code>0x002b</code> truncated.
+        A classical X25519 <code>ServerHello</code> fits in ~127 bytes, almost always one TCP packet and one
+        <code>0x16</code> TLS record. An <code>X25519MLKEM768</code> response is ~1,215 bytes, so servers and
+        middleboxes can split one handshake message across several <code>0x16</code> records. My first
+        <code>_recv_bounded()</code> helper broke out of the read loop as soon as the <em>first</em> record finished,
+        truncating trailing extensions like <code>0x002b</code>.
       </p>
       <p>
         The fix in <code>_tls_buffer_complete()</code> walks all buffered <code>0x16</code> records, sums their handshake
         payload lengths, reads the 3-byte handshake length header across record boundaries, and keeps reading until
         <code>total_hs &gt;= expected_hs</code> (or a TLS Alert / hard byte cap is hit). The parallel HTTP/2 helper
-        <code>_h2_settings_complete()</code> solves the analogous framing bug: skipping early <code>SETTINGS ACK</code>
+        <code>_h2_settings_complete()</code> solves the same framing issue by skipping early <code>SETTINGS ACK</code>
         frames (<code>flags &amp; 0x01</code>) until the actual server <code>SETTINGS</code> frame arrives.
       </p>
 
       <h3>Pitfall 3: Cipher Preference Drift (<code>0x1301</code> vs <code>0x1302</code>) &amp; GREASE in JA4S</h3>
       <p>
-        Early reports showed a subtle contradiction on the same host: the raw wire probe reported
+        Early reports showed a contradiction on the same host: the raw wire probe returned
         <code>0x1301</code> (<code>TLS_AES_128_GCM_SHA256</code>), while the parallel stdlib <code>ssl</code> check
-        reported <code>TLS_AES_256_GCM_SHA384</code> (<code>0x1302</code>). Both were accurate — the two probes simply
+        returned <code>TLS_AES_256_GCM_SHA384</code> (<code>0x1302</code>). Both were right; the two probes just
         offered ciphers in a different order. Aligning the manual <code>ClientHello</code> cipher list to OpenSSL 3.x&rsquo;s
-        preference (<code>0x1302, 0x1303, 0x1301, &hellip;</code>) removed the confusion.
+        preference (<code>0x1302, 0x1303, 0x1301, &hellip;</code>) cleared that up.
       </p>
       <p>
-        For FoxIO JA4S, RFC 8701 GREASE extension IDs (<code>(eid &amp; 0x0F0F) == 0x0A0A and (eid &gt;&gt; 8) == (eid &amp; 0xFF)</code>) must be filtered out
+        For FoxIO JA4S, RFC 8701 GREASE extension IDs (<code>(eid &amp; 0x0F0F) == 0x0A0A and (eid &gt;&gt; 8) == (eid &amp; 0xFF)</code>) have to be stripped
         before counting extensions and hashing the comma-separated hex list with SHA-256, and the final fingerprint must be
-        emitted in lowercase (<code>t130200_1302_234ea6891581</code>). Note the <code>00</code> in the ALPN slot: in TLS 1.3
-        (RFC 8446 &sect;4.3.1), ALPN is encrypted inside <code>EncryptedExtensions</code> rather than sent in plaintext
-        <code>ServerHello</code>, so passive wire dissectors cannot see it and emit <code>00</code>. ScopeScan keeps JA4S
-        wire-pure and displays the negotiated ALPN (<code>h2</code>) separately from the parallel <code>ssl</code> connection.
+        lowercase (<code>t130200_1302_234ea6891581</code>). The <code>00</code> in the ALPN slot is expected: in TLS 1.3
+        (RFC 8446 &sect;4.3.1), ALPN is encrypted inside <code>EncryptedExtensions</code> instead of sent in plaintext
+        <code>ServerHello</code>, so passive wire dissectors emit <code>00</code>. ScopeScan keeps JA4S wire-pure and
+        shows the negotiated ALPN (<code>h2</code>) separately from the parallel <code>ssl</code> connection.
       </p>
 
       <h3>Pitfall 4: Single-Resolve IP Pinning &amp; Kernel <code>TCP_INFO</code></h3>
@@ -474,17 +483,26 @@ def _build_dummy_mlkem768_x25519_keyshare() -&gt; bytes:
         Resolving a hostname once, rejecting non-public ranges (RFC1918, loopback, CGNAT, NAT64, cloud metadata), and
         connecting directly via <code>socket.create_connection((pinned_ip, 443))</code> defeats DNS-rebinding TOCTOU while
         still sending the hostname in TLS SNI (<code>0x0000</code>). On Linux, calling
-        <code>getsockopt(IPPROTO_TCP, 11, 104)</code> on that same socket gives RTT, MSS, PMTU, CWND, and TCP window scale
-        straight from the kernel — with no pcap or raw-socket privileges required.
+        <code>getsockopt(IPPROTO_TCP, 11, 104)</code> on that same socket pulls RTT, MSS, PMTU, CWND, and TCP window scale
+        straight from the kernel without pcap or raw-socket privileges.
       </p>
 
       <h2>4. Known Limits &amp; Tradeoffs</h2>
-      <ul>
-        <li><strong>Hybrid KEX is not full post-quantum TLS:</strong> <code>X25519MLKEM768</code> protects the key exchange against harvest-now-decrypt-later collection. Certificate signatures and peer authentication remain classical (ECDSA/RSA).</li>
-        <li><strong>No decryption on the raw path:</strong> Certificate SANs, SCTs, and expiry dates are inspected via stdlib <code>ssl</code> on a separate IP-pinned socket rather than implementing HKDF/AEAD key schedule decryption in Python.</li>
-        <li><strong>Dual-stack depends on egress:</strong> When the scanner host lacks IPv6 routing, ScopeScan reports DNS <code>AAAA</code> advertisement separately and marks live IPv6 reachability as unverified rather than claiming single-stack.</li>
-        <li><strong>Synthetic probe fallback:</strong> If a server rejects the hybrid PQ <code>ClientHello</code> with an alert or unexpected record, the probe retries once with classical groups (<code>X25519</code>, <code>P-256</code>, <code>P-384</code>).</li>
-      </ul>
+      <p>
+        Hybrid KEX is not full post-quantum TLS. <code>X25519MLKEM768</code> protects the key exchange against
+        harvest-now-decrypt-later collection, while certificate signatures and peer authentication stay classical
+        (ECDSA/RSA).
+      </p>
+      <p>
+        There is no decryption on the raw path. Certificate SANs, SCTs, and expiry dates come from stdlib
+        <code>ssl</code> on a separate IP-pinned socket instead of an in-tree Python HKDF/AEAD key schedule.
+      </p>
+      <p>
+        Dual-stack probing depends on scanner egress. When a host lacks IPv6 routing, ScopeScan reports DNS
+        <code>AAAA</code> advertisement separately and marks live IPv6 reachability as unverified instead of calling
+        the target single-stack. If a server rejects the hybrid PQ <code>ClientHello</code> with an alert or unexpected
+        record, the probe retries once with classical groups (<code>X25519</code>, <code>P-256</code>, <code>P-384</code>).
+      </p>
 
       <p>
         Full source: <a class="btn" href="https://github.com/m4rba4s/scope-scan/blob/main/scopescan/wire.py" target="_blank" rel="noopener noreferrer">scopescan/wire.py on GitHub ↗</a>
