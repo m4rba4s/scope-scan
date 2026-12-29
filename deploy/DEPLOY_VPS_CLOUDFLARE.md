@@ -16,7 +16,7 @@ This guide deploys **ScopeScan Engine v2.0** in production with Gunicorn, SQLite
 4. *(Recommended)* In **Cloudflare Security -> WAF -> Rate limiting rules**, add a rule protecting `/api/*` (e.g., 30 requests / 1 minute per IP).
 
 ## 3. Firewall Your VPS
-Allow SSH (`22`), HTTP (`80`), and HTTPS (`443`) — ideally restricting `80/443` exclusively to [Cloudflare IPv4/IPv6 ranges](https://www.cloudflare.com/ips/) so attackers cannot bypass Cloudflare WAF.
+Allow SSH (`22`), HTTP (`80`), and HTTPS (`443`): ideally restricting `80/443` exclusively to [Cloudflare IPv4/IPv6 ranges](https://www.cloudflare.com/ips/) so attackers cannot bypass Cloudflare WAF.
 
 ```bash
 sudo ufw allow 22/tcp

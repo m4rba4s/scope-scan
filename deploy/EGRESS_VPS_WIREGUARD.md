@@ -1,6 +1,6 @@
 # Home-Server Egress Isolation Runbook (Zero Home-IP Leak)
 
-When hosting **ScopeScan Engine** on a home machine behind **Cloudflare Tunnel (`cloudflared`)**, inbound traffic never reveals your home IP — **but outbound scans do** unless scanner egress is routed away from your residential WAN.
+When hosting **ScopeScan Engine** on a home machine behind **Cloudflare Tunnel (`cloudflared`)**, inbound traffic never reveals your home IP: **but outbound scans do** unless scanner egress is routed away from your residential WAN.
 
 ## Option 1 (Recommended & Cleanest): Run ScopeScan Directly on a Dedicated €3.8/mo VPS
 
@@ -79,7 +79,7 @@ sudo ip -n scopescan-egress link set wg-scopescan up
 
 ---
 
-## Option 3 (Right Now, 5 Seconds — Temporary Shield Today)
+## Option 3 (Right Now, 5 Seconds: Temporary Shield Today)
 
 Because `cloudflared.service` on your Fedora host already runs with `/usr/bin/mullvad-exclude`, turning **Mullvad VPN ON** (`mullvad connect`) immediately hides your residential IP on outbound `scopescan.service` probes while keeping `https://low-level-labs.org` inbound tunnel untouched.
 *(Note: some strict WAFs challenge commercial VPN exit IPs, so treat Mullvad as an immediate shield until you move egress or the app onto a clean €3.8/mo VPS.)*

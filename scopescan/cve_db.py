@@ -1,9 +1,9 @@
 """Updatable Multi-Feed CVE, CISA KEV, FIRST EPSS & NVD Intelligence Engine.
 
-All matching and enrichment is strictly passive, defensive, and metadata-only:
+All matching and enrichment is passive, defensive, and metadata-only:
 - Curated high-precision web-edge rules live in declarative JSON (`scopescan/data/curated_cves.json`)
   and are schema-validated on load.
-- External feeds (CISA KEV, FIRST EPSS, NVD API 2.0) are fetched strictly over HTTPS with
+- External feeds (CISA KEV, FIRST EPSS, NVD API 2.0) are fetched over HTTPS with
   explicit host allowlists on every redirect hop, bounded gzip decompression (anti-zip-bomb),
   and sanity checks before atomic SQLite commits.
 - Zero exploit/PoC code is ever downloaded or executed; only verified advisory/reference URLs,
@@ -123,7 +123,7 @@ def parse_semver(raw: str) -> tuple[int, ...] | None:
 def load_curated_catalog(
     path: Path = _CURATED_JSON_PATH,
 ) -> tuple[str, str, tuple[dict[str, Any], ...], dict[str, dict[str, Any]]]:
-    """Load and strictly validate declarative curated CVEs and condition rules from JSON."""
+    """Load and validate declarative curated CVEs and condition rules from JSON."""
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict) or raw.get("schema_version") != 1:
         raise ValueError(f"Unsupported curated CVE catalog schema in {path}")
@@ -311,7 +311,7 @@ def _open_allowed_https(
     extra_headers: dict[str, str] | None = None,
     allowed_hosts: frozenset[str] = ALLOWED_FEED_HOSTS,
 ) -> tuple[http.client.HTTPSConnection, http.client.HTTPResponse]:
-    """Open an HTTPS response strictly constrained to ALLOWED_FEED_HOSTS across all redirects."""
+    """Open an HTTPS response constrained to ALLOWED_FEED_HOSTS across all redirects."""
     current = url
     ctx = ssl.create_default_context()
     for _ in range(5):
@@ -884,13 +884,13 @@ def sync_all_intel(
     if enrich_epss:
         try:
             epss_res = sync_epss_scores(storage, timeout=timeout)
-        except Exception as exc:  # noqa: BLE001 — partial feed failure must not break KEV catalog
+        except Exception as exc:  # noqa: BLE001 - partial feed failure must not break KEV catalog
             epss_res = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
 
     if enrich_nvd:
         try:
             nvd_res = sync_nvd_kev_enrichment(storage, timeout=max(timeout, 25.0))
-        except Exception as exc:  # noqa: BLE001 — partial feed failure must not break KEV catalog
+        except Exception as exc:  # noqa: BLE001 - partial feed failure must not break KEV catalog
             nvd_res = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
 
     meta = storage.get_cve_sync_meta()
@@ -1408,7 +1408,7 @@ def build_cve_dossier(
         )
     if clean_ver and cve.get("affected_lt"):
         app_lines.append(
-            f"Disclosed version `{clean_ver}` is numerically below upstream `{cve.get('affected_lt')}` — "
+            f"Disclosed version `{clean_ver}` is numerically below upstream `{cve.get('affected_lt')}`: "
             "confirm internally whether distro security patches were backported."
         )
     if cond.get("cdn_mitigated") and clean_cdn:
@@ -1469,7 +1469,7 @@ def build_cve_dossier(
         {
             "step": 3,
             "title": "Validate Syntax, Reload & Re-Scan Regression",
-            "explanation": "Never reload production configs blind — validate config syntax first, then verify via ScopeScan.",
+            "explanation": "Never reload production configs blind; validate config syntax first, then verify via ScopeScan.",
             "code": (
                 (
                     "sudo apachectl configtest && sudo systemctl reload apache2"
@@ -1490,7 +1490,7 @@ def build_cve_dossier(
 
     detections = {
         "sigma": (
-            f"title: {profile['name']} — {cve_id} ({title}) on {clean_target}\n"
+            f"title: {profile['name']}: {cve_id} ({title}) on {clean_target}\n"
             f"id: {sigma_uuid}\n"
             "status: stable\n"
             f"description: CWE-aligned ({cwe or 'general'}) webserver/proxy telemetry rule for {cve_id}.\n"
@@ -1528,12 +1528,12 @@ def build_cve_dossier(
     }
 
     md_lines = [
-        f"# {cve_id} — {title}",
+        f"# {cve_id}: {title}",
         f"- **Target:** `{clean_target}` (`{clean_server or 'unknown'}`)",
         f"- **Severity:** {str(cve.get('severity') or 'high').upper()} (CVSS {cvss_val or 'N/A'})"
         + (f" | **EPSS:** {epss_score * 100:.1f}% (P{epss_pct * 100:.0f})" if epss_score > 0 else "")
         + f" | **CISA KEV:** {'Yes' if cve.get('is_kev') else 'No'}",
-        f"- **CWE / Detection Profile:** {cwe or 'N/A'} — {profile['name']}",
+        f"- **CWE / Detection Profile:** {cwe or 'N/A'}: {profile['name']}",
         f"- **Fixed Release:** {fixed_ver}",
         f"- **NVD:** https://nvd.nist.gov/vuln/detail/{cve_id}",
         "",

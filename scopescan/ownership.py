@@ -5,7 +5,7 @@ Security & ethics guarantee:
   ONLY execute after cryptographic token proof of domain ownership via DNS TXT
   (`_scopescan.<domain>`) or HTTPS file (`/.well-known/scopescan-verify.txt`), OR in local
   scope mode when explicitly allowlisted in scope.txt.
-- Never echoes or stores leaked file bodies — reports ONLY HTTP status, byte length,
+- Never echoes or stores leaked file bodies; reports only HTTP status, byte length,
   and safe structural signature match (e.g. 'git HEAD header' or 'env key=value pattern').
 """
 

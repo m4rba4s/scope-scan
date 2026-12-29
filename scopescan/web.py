@@ -516,7 +516,7 @@ class ScopeScanWSGIApp:
                 extra_headers=[("Allow", "GET, HEAD, POST")],
                 req_id=req_id,
             )
-        except Exception as exc:  # noqa: BLE001 — top-level WSGI fail-safe boundary prevents stack-trace leaks
+        except Exception as exc:  # noqa: BLE001 - top-level WSGI fail-safe boundary prevents stack-trace leaks
             sys.stderr.write(f"[scopescan] unhandled error req_id={req_id} path={path}: {type(exc).__name__}: {exc}\n")
             return self._json(
                 _wrapped_start_response,
@@ -782,7 +782,7 @@ class ScopeScanWSGIApp:
             base = self.config.public_base_url or "https://low-level-labs.org"
             host_part = base.split("://", 1)[-1].split("/", 1)[0] or "low-level-labs.org"
             abuse_txt = (
-                "ScopeScan Engine — Scanner Policy & Opt-Out\n"
+                "ScopeScan Engine: Scanner Policy & Opt-Out\n"
                 "===========================================\n\n"
                 "User-Agent: ScopeScan-Audit/3.0 (+https://low-level-labs.org/abuse)\n"
                 "Nature of traffic: Strictly read-only, passive perimeter posture checks\n"
@@ -792,7 +792,7 @@ class ScopeScanWSGIApp:
                 "- Per-client sliding-window rate limits\n"
                 "- Per-target cooldown and hourly live-scan caps\n"
                 "- Automatic exclusion of .gov/.mil/reserved namespaces and opt-out domains\n"
-                "- Active config probes strictly gated by cryptographic domain ownership proof\n\n"
+                "- Active config probes gated by cryptographic domain ownership proof\n\n"
                 "Opt-Out / Abuse Contact: mailto:funcybot@gmail.com\n"
                 "Include the domain(s) or CIDR to exclude and we will permanently add them to optout.txt.\n"
             ).encode()
@@ -1167,14 +1167,14 @@ class ScopeScanWSGIApp:
                 if body.get("enrich") is True:
                     try:
                         sync_res["epss"] = sync_epss_scores(self.storage, timeout=20.0)
-                    except Exception as exc:  # noqa: BLE001 — partial enrichment failure is non-fatal
+                    except Exception as exc:  # noqa: BLE001 - partial enrichment failure is non-fatal
                         sync_res["epss"] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
                     try:
                         sync_res["nvd"] = sync_nvd_kev_enrichment(self.storage, timeout=25.0)
-                    except Exception as exc:  # noqa: BLE001 — partial enrichment failure is non-fatal
+                    except Exception as exc:  # noqa: BLE001 - partial enrichment failure is non-fatal
                         sync_res["nvd"] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
                     sync_res.update(self.storage.get_cve_sync_meta())
-            except Exception as exc:  # noqa: BLE001 — upstream network/schema error returned cleanly as 502
+            except Exception as exc:  # noqa: BLE001 - upstream network/schema error returned cleanly as 502
                 return self._json(
                     start_response,
                     "502 Bad Gateway",
@@ -1555,7 +1555,7 @@ class ScopeScanWSGIApp:
                 events.put(("error", {"error": "Scanner capacity saturated; please retry in a few seconds."}))
             except ScopeError as exc:
                 events.put(("error", {"error": str(exc)}))
-            except Exception as exc:  # noqa: BLE001 — SSE stream emits clean error event
+            except Exception as exc:  # noqa: BLE001 - SSE stream emits clean error event
                 events.put(("error", {"error": f"{type(exc).__name__}: {exc}"}))
             finally:
                 _release_sem_once()

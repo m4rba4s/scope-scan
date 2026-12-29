@@ -162,7 +162,7 @@ def parse_ech_config_list(b64_value: str) -> dict[str, Any]:
     padded = cleaned + ("=" * ((4 - len(cleaned) % 4) % 4))
     try:
         raw = base64.urlsafe_b64decode(padded.replace("+", "-").replace("/", "_"))
-    except (ValueError, Exception):  # noqa: BLE001 — malformed DNS RR must never raise
+    except (ValueError, Exception):  # noqa: BLE001 - malformed DNS RR must never raise
         return {"ok": False}
     mv = memoryview(raw)
     total = len(mv)

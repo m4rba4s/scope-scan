@@ -6,10 +6,10 @@ Pragmatic reference for senior pentesters, AppSec engineers, and red-team operat
 
 ## 1. Architecture & Safety Guarantees
 
-- **Single-Resolve IP Pinning (`scopescan/net.py`):** Every target is resolved once; all resolved A/AAAA addresses are checked against private, loopback, CGNAT (`100.64.0.0/10`), link-local/metadata (`169.254.0.0/16`), NAT64 (`64:ff9b::/96`), ULA, reserved, multicast, and `optout.txt` ranges. Sockets connect directly to the pinned IP with explicit `Host` header and TLS SNI (`server_hostname`).
-- **Canonical Redirect Hygiene:** Follows up to 4 same-root `HTTPS` redirects only, re-validating and pinning each hop; HTTPS → HTTP downgrades and cross-root redirects are halted and surfaced in the report.
-- **Zero Secret Leakage:** `sanitize_evidence()` strips control chars, redacts `Authorization`/`Proxy-Authorization`/`Cookie` headers and query secrets (`token=`, `key=`, `sig=`, `secret=`), and caps output to 512 chars. `weak_cookies` records cookie **names** only.
-- **Decompression Bomb Guard:** Streaming `zlib.decompressobj` capped at `512 KiB` decoded output (`body_truncated: true` if exceeded).
+- Single-Resolve IP Pinning (`scopescan/net.py`): Every target is resolved once; all resolved A/AAAA addresses are checked against private, loopback, CGNAT (`100.64.0.0/10`), link-local/metadata (`169.254.0.0/16`), NAT64 (`64:ff9b:/96`), ULA, reserved, multicast, and `optout.txt` ranges. Sockets connect directly to the pinned IP with explicit `Host` header and TLS SNI (`server_hostname`).
+- Canonical Redirect Hygiene: Follows up to 4 same-root `HTTPS` redirects only, re-validating and pinning each hop; HTTPS → HTTP downgrades and cross-root redirects are halted and surfaced in the report.
+- Zero Secret Leakage: `sanitize_evidence()` strips control chars, redacts `Authorization`/`Proxy-Authorization`/`Cookie` headers and query secrets (`token=`, `key=`, `sig=`, `secret=`), and caps output to 512 chars. `weak_cookies` records cookie **names** only.
+- Decompression Bomb Guard: Streaming `zlib.decompressobj` capped at `512 KiB` decoded output (`body_truncated: true` if exceeded).
 
 ---
 
@@ -17,9 +17,9 @@ Pragmatic reference for senior pentesters, AppSec engineers, and red-team operat
 
 ### 2.1 TLS `ServerHello`, JA4S & Post-Quantum Key Shares
 - Use the **Interactive Hex Dissector** in Tab 1 to inspect exact wire offsets (`0x002b supported_versions`, `0x0033 key_share`, `cipher_suite`, `Session ID`, `Server Random`).
-- **JA4S (`t<ver><ext_cnt><alpn>_<cipher>_<sha256_12>`):** Lowercase FoxIO format with RFC 8701 GREASE extensions (`0x?a?a`) stripped prior to counting and hashing. Useful for clustering origin servers across disparate hostnames and validating whether an IP is truly Cloudflare vs a direct origin.
-- **PQC Readiness:** Distinguishes `X25519MLKEM768` (`0x11ec`), `SecP256r1MLKEM768` (`0x11eb`), `SecP384r1MLKEM1024` (`0x11ed`), and legacy `X25519Kyber768Draft00` (`0x6399`).
-- **Downgrade Sentinel (RFC 8446 §4.1.3):** Flags `DOWNGRD\x01` / `DOWNGRD\x00` in the trailing 8 bytes of `ServerHello.Random` when a server negotiates below TLS 1.3.
+- JA4S (`t<ver><ext_cnt><alpn>_<cipher>_<sha256_12>`): Lowercase FoxIO format with RFC 8701 GREASE extensions (`0x?a?a`) stripped prior to counting and hashing. Useful for clustering origin servers across disparate hostnames and validating whether an IP is truly Cloudflare vs a direct origin.
+- PQC Readiness: Distinguishes `X25519MLKEM768` (`0x11ec`), `SecP256r1MLKEM768` (`0x11eb`), `SecP384r1MLKEM1024` (`0x11ed`), and legacy `X25519Kyber768Draft00` (`0x6399`).
+- Downgrade Sentinel (RFC 8446 §4.1.3): Flags `DOWNGRD\x01` / `DOWNGRD\x00` in the trailing 8 bytes of `ServerHello.Random` when a server negotiates below TLS 1.3.
 
 ### 2.2 Dual-Stack Perimeter Drift (IPv4 vs IPv6 Origin Leaks)
 Organizations often proxy `A` records through Cloudflare/Akamai/Fastly while accidentally leaving an unproxied `AAAA` record pointing straight to origin:
@@ -55,7 +55,7 @@ ScopeScan's `wire_quic.py` sends a raw 1200-byte RFC 9000 §14.1 Long Header dat
 | Safe HTTP verbs | `for m in GET HEAD OPTIONS TRACE; do curl -s -o /dev/null -w "$m=%{http_code}\n" -X $m https://target/admin/; done` | `TRACE` disabled (`405`/`403`), admin gated |
 | Soft-404 calibrated fuzzing | `ffuf -u https://target/FUZZ -w wordlist.txt -mc 200,204,301,302,401,403 -ac -rate 20` | Minimal noise; zero exposed backups |
 
-> **RoE Warning:** Never test `PUT`/`DELETE` against production endpoints without explicit written permission — only `GET`/`HEAD`/`OPTIONS`/`TRACE` are safe read-only checks.
+> **RoE Warning:** Never test `PUT`/`DELETE` against production endpoints without explicit written permission: only `GET`/`HEAD`/`OPTIONS`/`TRACE` are safe read-only checks.
 
 ---
 
@@ -63,7 +63,7 @@ ScopeScan's `wire_quic.py` sends a raw 1200-byte RFC 9000 §14.1 Long Header dat
 
 - Banners like `Apache/2.4.52 (Ubuntu)` or `nginx/1.18.0 (Ubuntu)` carry distro security backports. ScopeScan drops fit confidence and adds a **Backport Check** badge instead of claiming confirmed RCE.
 - Always click into the **CVE Dossier** to grab distro-specific verification commands (`dpkg-query -W`, `rpm -q --changelog`, `nginx -V`, `openssl version -a`).
-- Optional modules (`ngx_http_mp4_module`, `resolver`, `mod_cgi`) are marked **Conditional** — confirm the directive is actually loaded via `nginx -T` / `apachectl -M` before reporting.
+- Optional modules (`ngx_http_mp4_module`, `resolver`, `mod_cgi`) are marked **Conditional**: confirm the directive is actually loaded via `nginx -T` / `apachectl -M` before reporting.
 
 ---
 

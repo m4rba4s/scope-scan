@@ -3062,7 +3062,7 @@
         <div class="dossier-step">
           <strong>Interactive Labs (41 Challenges &bull; 5 Suites)</strong>
           <div class="sx-39">
-            All five browser-sandboxed suites run locally with zero server execution — full details live in the Contact tab and Labs overview.
+            All five browser-sandboxed suites run locally with zero server execution. Full details live in the Contact tab and Labs overview.
           </div>
           <div class="sx-41">
             <a class="cve-link" href="/labs/aslr/">ASLR (5)</a>
@@ -3770,7 +3770,7 @@
       const stack = PATCH_STACKS.find(x => x.id === state.patchStack) || PATCH_STACKS[0];
       const patch = (s.remediation && s.remediation[stack.id]) || s.hardening_snippet || '';
       const md = [
-        `# ScopeScan Perimeter Security Audit Report — ${s.target}`,
+        `# ScopeScan Perimeter Security Audit Report: ${s.target}`,
         '',
         `- **Assessed By:** ScopeScan Engine v3.3 (by the 0utspoken)`,
         `- **Scanned At:** ${s.scanned_at || new Date().toISOString()}`,
@@ -3795,7 +3795,7 @@
         '',
         '## Adaptive CVE & CISA KEV Correlation',
         ...(cves.length
-          ? cves.map(m => `- **${m.cve_id}** — ${m.title} (Fit ${m.relevance_score ?? 50}%${m.is_kev ? ', CISA KEV' : ''}, CVSS ${Number(m.cvss || 0).toFixed(1)})\n  - Note: ${m.match_note}\n  - Fixed: ${m.fixed_version || 'Vendor advisory'}`)
+          ? cves.map(m => `- ${m.cve_id}: ${m.title} (Fit ${m.relevance_score ?? 50}%${m.is_kev ? ', CISA KEV' : ''}, CVSS ${Number(m.cvss || 0).toFixed(1)})\n  - Note: ${m.match_note}\n  - Fixed: ${m.fixed_version || 'Vendor advisory'}`)
           : ['No matching CVEs detected for passive stack fingerprints.']),
         '',
         `## Recommended Hardening Patch (${stack.label})`,
@@ -3829,7 +3829,7 @@
 
       container.appendChild(el('div', {
         class: 'u-hex-lbl',
-        text: `Interactive TLS ServerHello Wire Dissector (${wireTls.total_len || wireTls.wire_bytes}B from ${pinnedIp || ''}${wireTls.truncated ? ', showing first 2048B' : ''}) — click any field to highlight bytes:`
+        text: `Interactive TLS ServerHello Wire Dissector (${wireTls.total_len || wireTls.wire_bytes}B from ${pinnedIp || ''}${wireTls.truncated ? ', showing first 2048B' : ''}), click any field to highlight bytes:`
       }));
 
       if (spans.length) {
@@ -3881,7 +3881,7 @@
               type: 'button',
               class: 'hx-fold-btn',
               dataset: { action: 'toggle-pqc-hex' },
-              text: `[ ... ${foldEndRow - foldStartRow}B ${largeSpan.label} payload collapsed — click to expand full dump ]`
+              text: `[ ... ${foldEndRow - foldStartRow}B ${largeSpan.label} payload collapsed, click to expand full dump ]`
             }));
           }
           continue;
@@ -4074,7 +4074,7 @@
                 text: caaCheck.status === 'matched'
                   ? `CAA Match: ${caaCheck.matched_ca} authorized`
                   : caaCheck.status === 'unverified'
-                    ? `CAA Present (${(caaCheck.caa_issuers || []).join(', ')}) — issuer alias unverified`
+                    ? `CAA Present (${(caaCheck.caa_issuers || []).join(', ')}): issuer alias unverified`
                     : 'CAA: None published'
               })
             )
@@ -4151,7 +4151,7 @@
         ),
         el('div', { class: 'u-muted-xs', text: `${(s.summary && s.summary.passed) || 0} passed • ${(s.summary && s.summary.issues) || 0} issue(s)` }),
         driversBox,
-        el('div', { class: 'score-disclaimer', text: 'Passive perimeter checks only — not full app/infra security.' }),
+        el('div', { class: 'score-disclaimer', text: 'Passive perimeter checks only, not full app/infra security.' }),
         el('div', { class: 'u-row-center' },
           el('span', { class: 'badge muted', text: `${s.duration_ms || 0} ms` }),
           el('span', { class: s.is_sample ? 'badge amber' : (s.cached ? 'badge amber' : 'badge green'), text: s.is_sample ? 'Sample Snapshot' : (s.cached ? 'Cached' : 'Live') })
@@ -4164,7 +4164,7 @@
 
       const heroCard = el('div', { class: 'card' },
         el('div', { class: 'section-title' },
-          el('span', { text: `${s.target} — Real Perimeter Telemetry` }),
+          el('span', { text: `${s.target}: Real Perimeter Telemetry` }),
           verifiedNode
         ),
         el('div', { class: 'meta-grid' },
@@ -4295,7 +4295,7 @@
             const relCls = rel >= 75 ? 'red' : rel >= 50 ? 'amber' : 'muted';
             grid.appendChild(el('div', { class: `cve-card interactive ${cls}`, dataset: { action: 'open-cve-dossier', arg: m.cve_id } },
               el('div', { class: 'rt-head u-mb-4' },
-                el('div', {}, el('strong', { text: m.cve_id }), document.createTextNode(` — ${m.title}`)),
+                el('div', {}, el('strong', { text: m.cve_id }), document.createTextNode(`: ${m.title}`)),
                 el('div', { class: 'u-row' },
                   el('span', { class: `badge ${relCls}`, text: `Fit ${rel}%` }),
                   m.is_kev ? el('span', { class: 'badge red', text: 'CISA KEV' }) : null,
@@ -4324,9 +4324,9 @@
           const hasVer = cveFps.some(fp => Boolean(fp && fp.version));
           const patchStatus = cveIntel.patch_status || (hasVer ? 'no-catalog-match' : 'unknown');
           if (patchStatus === 'unknown') {
-            cveCard.appendChild(el('div', { class: 'u-muted-md', text: 'PATCH STATUS: UNKNOWN — Server version is not disclosed, so applicability against upstream CVE fix baselines cannot be determined passively. Verify installed package version internally.' }));
+            cveCard.appendChild(el('div', { class: 'u-muted-md', text: 'PATCH STATUS: UNKNOWN: server version is not disclosed, so applicability against upstream CVE fix baselines cannot be determined passively. Verify installed package version internally.' }));
           } else {
-            cveCard.appendChild(el('div', { class: 'u-muted-md', text: 'NO CATALOG MATCH — Disclosed version has no match in the current CVE catalog. This does not guarantee full patching against unlisted CVEs or custom modules.' }));
+            cveCard.appendChild(el('div', { class: 'u-muted-md', text: 'NO CATALOG MATCH: disclosed version has no match in the current CVE catalog. This does not guarantee full patching against unlisted CVEs or custom modules.' }));
           }
         }
         wrap.appendChild(cveCard);
@@ -4638,7 +4638,7 @@
         const ev = chk.evidence || null;
         list.appendChild(el('div', { class: `check-row ${chk.status}` },
           el('div', { class: 'u-flex1-0' },
-            el('div', { class: 'check-title' }, document.createTextNode(`${chk.title} — `), el('code', { text: chk.path })),
+            el('div', { class: 'check-title' }, document.createTextNode(`${chk.title}: `), el('code', { text: chk.path })),
             el('div', { class: 'check-evidence', text: chk.detail }),
             ev ? el('div', {
               class: 'rt-code u-code-ev',
@@ -4651,7 +4651,7 @@
       });
       const canCnt = (a.soft404_baseline && Array.isArray(a.soft404_baseline.canaries)) ? a.soft404_baseline.canaries.length : 1;
       auditWrap.appendChild(el('div', { class: 'section-title' },
-        el('span', { text: `Real Active Config Audit Results — ${a.domain} (${a.pinned_ip})` }),
+        el('span', { text: `Real Active Config Audit Results: ${a.domain} (${a.pinned_ip})` }),
         el('span', { class: `badge ${a.issues ? 'red' : 'green'}`, text: `${a.passed}/${a.total} passed • ${canCnt}-Canary SimHash Soft-404: HTTP ${a.soft404_baseline.status} (${a.soft404_baseline.bytes}B)` })
       ));
       auditWrap.appendChild(list);
@@ -4756,7 +4756,7 @@
             dataset: { action: 'open-cve-dossier', arg: c.cve_id }
           },
             el('div', { class: 'rt-head u-mb-4' },
-              el('div', {}, el('strong', { text: c.cve_id }), document.createTextNode(` — ${c.title}`)),
+              el('div', {}, el('strong', { text: c.cve_id }), document.createTextNode(`: ${c.title}`)),
               el('div', { class: 'u-row' },
                 rel !== null ? el('span', { class: `badge ${rel >= 75 ? 'red' : rel >= 50 ? 'amber' : 'muted'}`, text: `Fit ${rel}%` }) : null,
                 el('span', { class: 'badge', text: c.product_key || c.product || 'general' }),
@@ -4901,7 +4901,7 @@
         {
           id: 'blue-soc', badge: 'SOC • Alert Triage',
           title: '3. Log Hunting, Fail2ban & Alert-Fatigue Tuning',
-          note: 'Separate benign internet noise (single /favicon.ico 404 or stray wp-login probes) from real exposure (200 OK on dotfiles or traversal bursts). Suricata on physical NICs cannot inspect encrypted cloudflared payloads — rely on Nginx real-IP logs + Fail2ban + Cloudflare WAF.',
+          note: 'Separate benign internet noise (single /favicon.ico 404 or stray wp-login probes) from real exposure (200 OK on dotfiles or traversal bursts). Suricata on physical NICs cannot inspect encrypted cloudflared payloads; rely on Nginx real-IP logs + Fail2ban + Cloudflare WAF.',
           steps: [
             'Log real CF-Connecting-IP in a pipe-delimited format (default escaping blocks CRLF log injection).',
             'Auto-ban sustained 403/404/405/429 bursts (>=15 in 5m) via Fail2ban into Nginx deny snippet + blocklist.',
@@ -4954,7 +4954,7 @@
       if (!d) return;
       const sum = d.summary || {};
       const app = d.applicability || {};
-      document.getElementById('dossierTitle').textContent = `${sum.cve_id} — ${sum.title}`;
+      document.getElementById('dossierTitle').textContent = `${sum.cve_id}: ${sum.title}`;
       document.getElementById('dossierSubtitle').textContent =
         `Target: ${sum.target} (${sum.server_header || 'hidden banner'}) • Fixed: ${sum.fixed_version} • ${sum.cwe || 'CWE'} / ${sum.mitre_technique}${sum.detection_profile ? ` • ${sum.detection_profile}` : ''}`;
 
@@ -5026,7 +5026,7 @@
         refsBlock = el('div', { class: 'dossier-step' },
           el('div', { class: 'section-title u-mb-5' },
             el('span', { text: 'Verified External Advisories & References' }),
-            el('span', { class: 'badge muted', text: 'Metadata links only — never fetched/executed' })
+            el('span', { class: 'badge muted', text: 'Metadata links only, never fetched or executed' })
           ),
           refUl
         );
@@ -5130,7 +5130,7 @@
           steps: ['Confirm exact domain/CIDR is authorized in RoE before sending active probes.', 'Enumerate subdomains via passive CT logs (crt.sh) and verify live DNS resolution.', 'Inspect TLS protocol, cipher suite, SAN list, and SPF/DMARC/CAA/HTTPS RR records.'],
           snippet: `# Passive CT logs, DNS & TLS triage for ${d}\ncurl -s "https://crt.sh/?q=%25.${rootDom}&output=json" | jq -r '.[].name_value' | sort -u | head -n 30\nfor t in A AAAA MX TXT CAA HTTPS; do echo "=== $t ==="; dig +short "$t" ${rootDom}; done\ndig +short TXT _dmarc.${rootDom}\nopenssl s_client -connect ${d}:443 -servername ${d} </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName`,
           check: 'Complete asset inventory: live hosts, TLS SANs, SPF/DMARC/CAA posture, and CDN vs origin.',
-          trap: 'Do not assume a subdomain is in scope just because it appears in crt.sh or SANs — verify ownership first.'
+          trap: 'Do not assume a subdomain is in scope just because it appears in crt.sh or SANs; verify ownership first.'
         },
         {
           id: 'wire', phase: 'wire', badge: 'RFC 8446 / 9000 • Origin Leak',
@@ -5139,7 +5139,7 @@
           steps: ['Compare A and AAAA responses with curl --resolve to detect direct-origin IPv6 exposure.', 'Verify TLS 1.3 negotiation, AEAD ciphers, and PQC group support via openssl s_client.', 'Inspect DNS HTTPS (Type 65) records for ALPN h3 and Encrypted Client Hello (ech=).'],
           snippet: `# Dual-stack parity diff (replace <v4_ip>/<v6_ip> with dig output)\ndig +short A ${d}; dig +short AAAA ${d}; dig +short HTTPS ${d}\ncurl -sI --resolve "${d}:443:<v4_ip>" "https://${d}/" | grep -iE 'http/|server:|cf-ray|strict-transport|content-security'\ncurl -sI --resolve "${d}:443:<v6_ip>" "https://${d}/" | grep -iE 'http/|server:|cf-ray|strict-transport|content-security'\nopenssl s_client -connect ${d}:443 -servername ${d} -tls1_3 -groups X25519MLKEM768:X25519 </dev/null 2>/dev/null | grep -E 'Protocol|Cipher|Server Temp Key'`,
           check: 'IPv4 and IPv6 match on edge CDN, TLS 1.3, cert, HSTS, and CSP with zero origin leak.',
-          trap: 'If your testing host lacks IPv6 egress, curl fails locally — never report that as a target misconfiguration.'
+          trap: 'If your testing host lacks IPv6 egress, curl fails locally; never report that as a target misconfiguration.'
         },
         {
           id: 'edge', phase: 'edge', badge: 'WSTG-CONF-05 • T1190 / CWE-22',
@@ -5148,7 +5148,7 @@
           steps: ['Test static asset prefixes (/static, /assets) with --path-as-is for off-by-slash traversal.', 'Probe /.env, /.git/HEAD, and /server-status non-destructively (or use Tab 2 Verified Deep Audit).', 'Audit OWASP OSHP headers (HSTS, CSP, COOP/CORP) and canonical redirect chain.'],
           snippet: `# Non-destructive Nginx alias, dotfile & header checks (expect 403/404)\nfor p in "/static../.env" "/assets../.env" "/.env" "/.git/HEAD" "/server-status"; do\n  code=$(curl -s -o /dev/null -w "%{http_code}" --path-as-is "${scheme}://${d}$p")\n  printf "%-20s -> HTTP %s\\n" "$p" "$code"\ndone\ncurl -sIL --max-redirs 5 "${scheme}://${d}/" | grep -iE 'http/|location:|server:|strict-transport|content-security|cross-origin-|x-frame|x-content-type|permissions-policy'`,
           check: 'Hardened target returns HTTP 403/404 with zero config leakage and clean OWASP headers.',
-          trap: 'HTTP 200 on /.env in an SPA is usually a Soft-404 HTML shell — verify Content-Type and KEY=VALUE / ref: signatures.'
+          trap: 'HTTP 200 on /.env in an SPA is usually a Soft-404 HTML shell; verify Content-Type and KEY=VALUE / ref: signatures.'
         },
         {
           id: 'auth', phase: 'auth', badge: 'WSTG-SESS-02 • T1552 / CWE-384',
@@ -5184,7 +5184,7 @@
           steps: ['Inspect full compiled Nginx config via nginx -T for alias/autoindex/add_header issues.', 'Review SUID binaries and file capabilities (getcap) for privilege-escalation paths.', 'Check systemd service sandboxing (lower = tighter; target <= 1.2 OK) and cron/.env permissions.'],
           snippet: `uname -r && grep PRETTY_NAME /etc/os-release\nnginx -T 2>/dev/null | grep -E 'location|alias|server_tokens|autoindex|add_header'\nfind / -perm -4000 -type f 2>/dev/null | sort\ngetcap -r / 2>/dev/null\nstat -c '%a %U:%G %n' /etc/crontab /etc/cron.d/* /var/spool/cron/crontabs/* 2>/dev/null\nsystemd-analyze security nginx.service 2>/dev/null | grep -E 'UNSAFE|EXPOSED|Overall'`,
           check: 'Patched LTS kernel, minimal SUID/cap footprint, 0700 cron jobs, and locked-down Nginx config.',
-          trap: 'Distro packages (Ubuntu/Debian/RHEL) backport CVEs — check apt-cache policy / rpm -q --changelog before flagging.'
+          trap: 'Distro packages (Ubuntu/Debian/RHEL) backport CVEs; check apt-cache policy / rpm -q --changelog before flagging.'
         },
         {
           id: 'purple', phase: 'purple', badge: 'Purple Team • Detection & CI',
@@ -5262,7 +5262,7 @@
         ta
       ));
       appendChildren(wrap, [
-        el('div', { class: 'section-title' }, el('span', { text: `Adaptive Red & Purple Team Playbook — ${target}` }), el('span', { class: 'badge muted', text: 'Authorized Scope Reference' })),
+        el('div', { class: 'section-title' }, el('span', { text: `Adaptive Red & Purple Team Playbook: ${target}` }), el('span', { class: 'badge muted', text: 'Authorized Scope Reference' })),
         chipBar,
         grid
       ]);
@@ -5291,7 +5291,7 @@
         ? `Live reading for ${d}: Grade ${s.grade} (${s.security_score}/100), Server="${s.server}", IP="${ipList}", ${s.summary ? s.summary.issues : 0} issue(s) found.`
         : `Run a Live Audit in Tab 1 for ${d} first! This guide adapts dynamically to real HTTP headers, TLS cipher, and DNS records.`;
       return [
-        { id: 'step0', badge: 'STEP 0 • MANDATORY', title: 'Rules of Engagement (RoE) & Scope Safety', why: 'Touching an unauthorized host can terminate an engagement and break the law.', steps: ['Verify written authorization (RoE): domains, IP/CIDR ranges, hours, and contact.', 'Practice on local loopback lab (127.0.0.1:8081 vs 8082).', 'Use Tab 2 only on domains where you control DNS TXT or .well-known.'], cmd: 'docker compose -f lab/docker-compose.yml up -d\ncurl -sI http://127.0.0.1:8081/', good: 'Written scope signed, or traffic stays strictly on 127.0.0.1 lab ports.', tip: 'Always verify scope ownership before active probes.' },
+        { id: 'step0', badge: 'STEP 0 • MANDATORY', title: 'Rules of Engagement (RoE) & Scope Safety', why: 'Touching an unauthorized host can terminate an engagement and break the law.', steps: ['Verify written authorization (RoE): domains, IP/CIDR ranges, hours, and contact.', 'Practice on local loopback lab (127.0.0.1:8081 vs 8082).', 'Use Tab 2 only on domains where you control DNS TXT or .well-known.'], cmd: 'docker compose -f lab/docker-compose.yml up -d\ncurl -sI http://127.0.0.1:8081/', good: 'Written scope signed, or traffic stays on 127.0.0.1 lab ports.', tip: 'Always verify scope ownership before active probes.' },
         { id: 'step1', badge: 'STEP 1 • TRIAGE', title: `Reading Real Audit Output Like an Analyst (${d})`, why: liveInterpretation, steps: ['Server header reveals proxy semantics and WAF posture.', 'Missing headers (HSTS, CSP, COOP/CORP) are defense-in-depth gaps.', 'Missing SPF/DMARC/CAA risks spoofing or rogue cert issuance.'], cmd: `curl -sIL --max-redirs 5 "${scheme}://${d}/"`, good: 'Accurate severity: missing headers rated Low/Medium, not inflated to Critical.', tip: 'Rate Low/Info header issues honestly; pair with business impact.' },
         { id: 'step2', badge: 'STEP 2 • PASSIVE RECON', title: 'Zero-Noise Recon: DNS, Certificates & Subdomains', why: 'Passive recon gathers intelligence without probing target services.', steps: ['Inspect A/AAAA/MX/TXT/CAA/HTTPS records.', 'Check TLS SANs for staging or admin hosts.', 'Query crt.sh for historical subdomains.'], cmd: `for t in A AAAA MX TXT CAA HTTPS; do dig +short "$t" ${rootDom}; done`, good: 'Complete host map with enforcing DMARC (p=quarantine/reject) and CAA present.', tip: 'Forgotten staging subdomains frequently skip WAF controls.' },
         { id: 'step3', badge: 'STEP 3 • HTTP BASICS', title: 'Decoding Status Codes & Eliminating Soft-404s', why: 'Many SPAs return HTTP 200 OK for missing paths (Soft-404 trap).', steps: ['Compare Content-Type, bytes, and SimHash against 3 random canary paths.', 'Read Location headers on 301/302 responses.', 'Respect 429 rate-limit signals immediately.'], cmd: `for p in "/" "/robots.txt" "/nonexistent-canary-999"; do curl -s -o /dev/null -w "%-28s %s\\n" "${scheme}://${d}$p" "%{http_code}"; done`, good: 'Missing paths return real 404 or match the 3-Canary SimHash baseline.', tip: 'Tab 2 uses 3-Canary SimHash Soft-404 calibration automatically.' },
@@ -5315,7 +5315,7 @@
       { term: 'ML-KEM (Hybrid PQ KEX)', desc: 'NIST FIPS 203 hybrid key exchange (X25519MLKEM768) resisting harvest-now-decrypt-later; cert auth remains classical.' },
       { term: 'HTTP/2 Rapid Reset', desc: 'CVE-2023-44487 DoS via RST_STREAM bursts; mitigated by rate limits and stream caps.' },
       { term: 'Dual-Stack Origin Leak', desc: 'IPv4 sits behind a CDN/WAF while AAAA points directly to the unprotected origin.' },
-      { term: 'HSTS Preload', desc: 'Permanent browser HTTPS-only list — verify every subdomain before enabling preload.' },
+      { term: 'HSTS Preload', desc: 'Permanent browser HTTPS-only list. Verify every subdomain before enabling preload.' },
       { term: 'Hash-Locked CSP', desc: 'CSP allowing only exact SHA-256 hashes of scripts/styles with zero unsafe-inline.' }
     ];
 
@@ -5355,7 +5355,7 @@
       ));
       appendChildren(wrap, [
         el('div', { class: 'section-title' },
-          el('span', { text: `Junior Red Team Field Guide — Zero-to-Ready Walkthrough (${target})` }),
+          el('span', { text: `Junior Red Team Field Guide: Zero-to-Ready Walkthrough (${target})` }),
           el('div', { class: 'u-row-8' },
             el('span', { class: `badge ${doneCount === steps.length ? 'green' : 'amber'}`, text: `${doneCount}/${steps.length} (${pct}%)` }),
             el('button', { class: 'btn sm', dataset: { action: 'reset-guide' }, text: 'Reset Checklist' })
@@ -5422,7 +5422,7 @@
           )
         ),
         el('div', { class: `alert ${count === 6 ? 'ok' : 'warn'} u-mt-12` },
-          el('span', { text: count === 6 ? 'All 6 simulated defense-in-depth layers active — cascade risk drops to CVSS 0.0.' : `${6 - count} of 6 simulated layers unpatched. Toggle controls or click "Apply All 6 Patches" to present the Before/After ROI.` })
+          el('span', { text: count === 6 ? 'All 6 simulated defense-in-depth layers active; cascade risk drops to CVSS 0.0.' : `${6 - count} of 6 simulated layers unpatched. Toggle controls or click "Apply All 6 Patches" to present the Before/After ROI.` })
         )
       );
 
@@ -5542,7 +5542,7 @@
           el('span', { class: `badge ${blocked ? 'red' : 'green'}`, text: blocked ? '✗ EXIT 1 · MERGE BLOCKED' : '✓ EXIT 0 · CHECKS PASSED' })
         ),
         el('div', { class: 'pr-cmd', text: '$ python3 server.py --ci staging.example.com --fail-under 85 --sarif report.sarif' }),
-        el('div', { class: 'small-text', text: blocked ? 'Score 64/100 (Grade C) < policy threshold 85 — deploy gate stopped merge.' : 'Score 100/100 (Grade A+) >= policy threshold 85 — safe to promote.' }),
+        el('div', { class: 'small-text', text: blocked ? 'Score 64/100 (Grade C) < policy threshold 85; deploy gate stopped merge.' : 'Score 100/100 (Grade A+) >= policy threshold 85; safe to promote.' }),
         el('div', { class: 'pr-check-list' },
           ...checks.map(c => el('div', { class: `pr-check-row ${c.cls}` },
             el('span', { text: c.id }),
@@ -6226,7 +6226,7 @@
       } else if (action === 'insert-rt-summary') {
         const s = state.currentScan || {};
         const dom = s.target || state.domain;
-        const snap = [`## Live Audit Snapshot (${new Date().toISOString().slice(0, 19)}Z) — ${dom}`, `- Grade: ${s.grade || 'n/a'} (${s.security_score !== undefined ? s.security_score + '/100' : 'not scanned'})`, `- Server: ${s.server || 'n/a'} | IP(s): ${(s.addresses || []).join(', ') || 'n/a'}`, `- Permalink: ${s.permalink || 'n/a'}`, ''].join('\n');
+        const snap = [`## Live Audit Snapshot (${new Date().toISOString().slice(0, 19)}Z): ${dom}`, `- Grade: ${s.grade || 'n/a'} (${s.security_score !== undefined ? s.security_score + '/100' : 'not scanned'})`, `- Server: ${s.server || 'n/a'} | IP(s): ${(s.addresses || []).join(', ') || 'n/a'}`, `- Permalink: ${s.permalink || 'n/a'}`, ''].join('\n');
         const cur = getOperatorNote(dom);
         saveOperatorNote(dom, cur ? `${cur.trimEnd()}\n\n${snap}` : snap);
         renderPlaybookView();
@@ -6234,7 +6234,7 @@
         const dom = (state.currentScan && state.currentScan.target) || state.domain;
         const notes = getOperatorNote(dom) || '(No notes recorded yet)';
         const playbook = buildAdaptiveRedPlaybook();
-        const md = [`# Authorized Red/Purple Engagement Notes — ${dom}`, `Generated: ${new Date().toISOString()}`, '', '## Operator Notes', notes, '', '## Adaptive Playbook', ...playbook.flatMap(i => [`### ${i.title} (${i.badge})`, i.note, '```bash', i.snippet, '```', ''])].join('\n');
+        const md = [`# Authorized Red/Purple Engagement Notes: ${dom}`, `Generated: ${new Date().toISOString()}`, '', '## Operator Notes', notes, '', '## Adaptive Playbook', ...playbook.flatMap(i => [`### ${i.title} (${i.badge})`, i.note, '```bash', i.snippet, '```', ''])].join('\n');
         downloadTextFile(`${dom}-engagement-notes.md`, md, 'text/markdown;charset=utf-8');
       } else if (action === 'toggle-guide-step') { state.guideCompleted[arg] = !state.guideCompleted[arg]; saveGuideProgress(); renderGuideView(); }
       else if (action === 'reset-guide') { state.guideCompleted = {}; saveGuideProgress(); renderGuideView(); }

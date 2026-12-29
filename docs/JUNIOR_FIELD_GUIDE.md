@@ -4,7 +4,7 @@ A practical, zero-fluff onboarding handbook for learning web perimeter assessmen
 
 ---
 
-## 0. Rules of Engagement (RoE) — Non-Negotiable
+## 0. Rules of Engagement (RoE): Non-Negotiable
 
 Before touching any target outside your own lab:
 
@@ -51,7 +51,7 @@ dig +short TXT "_dmarc.$DOMAIN"
 curl -s "https://crt.sh/?q=%25.${DOMAIN}&output=json" | jq -r '.[].name_value' | sort -u | head -n 30
 ```
 
-- Look for **forgotten staging/admin subdomains** on shared TLS SANs — they often lack the WAF deployed on `www`.
+- Look for **forgotten staging/admin subdomains** on shared TLS SANs: they often lack the WAF deployed on `www`.
 - Look at `HTTPS` (Type 65) records for `alpn="h3"` and `ech=` (Encrypted Client Hello).
 
 ---
@@ -71,19 +71,19 @@ ScopeScan's Tab 2 automates this with **3-Canary SimHash Soft-404 calibration**:
 
 ## 4. Reading Low-Level Wire Telemetry (Tab 1)
 
-- **JA4S / JA3S:** Server TLS fingerprint (version, extension count, ALPN, cipher suite, extension hash). Lowercase FoxIO format with GREASE filtered out.
-- **ML-KEM (`X25519MLKEM768`, `0x11ec`):** Hybrid Post-Quantum key exchange (NIST FIPS 203). Protects recorded traffic against future "harvest now, decrypt later" attacks.
-- **Downgrade Sentinel (`DOWNGRD\x01` / `\x00`):** RFC 8446 §4.1.3 canary inside `ServerHello.Random[-8:]` signaling whether a server supports TLS 1.3 or negotiated down.
-- **HTTP/2 `MAX_CONCURRENT_STREAMS`:** Capping streams `<= 256` reduces per-connection burst surface for Rapid Reset (`CVE-2023-44487`); full protection relies on `RST_STREAM` rate limiting.
-- **Kernel `TCP_INFO`:** Real Linux socket telemetry (`RTT`, `MSS`, `PMTU`, `CWND`, `WScale`, `BDP`). A `PMTU` around `1420` often hints at WireGuard encapsulation; `1500` indicates standard Ethernet path.
-- **QUIC / HTTP/3 (`UDP/443`):** Raw 1200-byte RFC 9000 GREASE probe eliciting Version Negotiation (`QUICv1` / `QUICv2`) without needing AES-GCM.
+- JA4S / JA3S: Server TLS fingerprint (version, extension count, ALPN, cipher suite, extension hash). Lowercase FoxIO format with GREASE filtered out.
+- ML-KEM (`X25519MLKEM768`, `0x11ec`): Hybrid Post-Quantum key exchange (NIST FIPS 203). Protects recorded traffic against future "harvest now, decrypt later" attacks.
+- Downgrade Sentinel (`DOWNGRD\x01` / `\x00`): RFC 8446 §4.1.3 canary inside `ServerHello.Random[-8:]` signaling whether a server supports TLS 1.3 or negotiated down.
+- HTTP/2 `MAX_CONCURRENT_STREAMS`: Capping streams `<= 256` reduces per-connection burst surface for Rapid Reset (`CVE-2023-44487`); full protection relies on `RST_STREAM` rate limiting.
+- Kernel `TCP_INFO`: Real Linux socket telemetry (`RTT`, `MSS`, `PMTU`, `CWND`, `WScale`, `BDP`). A `PMTU` around `1420` often hints at WireGuard encapsulation; `1500` indicates standard Ethernet path.
+- QUIC / HTTP/3 (`UDP/443`): Raw 1200-byte RFC 9000 GREASE probe eliciting Version Negotiation (`QUICv1` / `QUICv2`) without needing AES-GCM.
 
 ---
 
 ## 5. Writing a Finding Report Engineers Love
 
 Include these 5 lines every time:
-1. **Title + Severity + CWE/RFC** (e.g., `Missing DMARC Policy [Medium] — RFC 7489`).
+1. **Title + Severity + CWE/RFC** (e.g., `Missing DMARC Policy [Medium]: RFC 7489`).
 2. **Affected Asset & UTC Timestamp** (pinned IP + canonical URL).
 3. **One-Command Reproduction** (`curl -sI ...` or `curl --path-as-is ...`).
 4. **Sanitized Evidence** (never paste real cookies, passwords, or `Authorization` tokens).
@@ -95,6 +95,6 @@ Include these 5 lines every time:
 
 1. Practice **Tab 1 (`Live Audit`)** on `low-level-labs.org` and `example.com`; click fields in the **Interactive TLS ServerHello Hex Dump** to see how raw bytes map to protocol fields.
 2. Run the local Docker lab (`127.0.0.1:8081` vs `8082`) and inspect `off-by-slash` with `curl --path-as-is`.
-3. Clear all **5 levels** in **ASLR Bypass Simulator** (`/labs/aslr/`) — format string leaks, partial overwrites, heap spray, GOT + ROP chains.
-4. Clear all **6 levels** in **Kernel Hunter: KASLR Adventures** (`/labs/kaslr/`) — `kptr_restrict`, `dmesg` leaks, timing side-channels, Spectre v1, eBPF verifier.
+3. Clear all **5 levels** in **ASLR Bypass Simulator** (`/labs/aslr/`): format string leaks, partial overwrites, heap spray, GOT + ROP chains.
+4. Clear all **6 levels** in **Kernel Hunter: KASLR Adventures** (`/labs/kaslr/`): `kptr_restrict`, `dmesg` leaks, timing side-channels, Spectre v1, eBPF verifier.
 5. Check **Tab 3 (`Purple & CVE Hub`)** to understand how every offensive probe maps directly to a Sigma, Suricata, WAF, or hardening rule.

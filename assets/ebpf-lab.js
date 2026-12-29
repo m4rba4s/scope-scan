@@ -698,7 +698,7 @@
           el('button', { type: 'button', class: 'btn sm', dataset: { ebpfAction: 'reset-progress' }, text: 'Reset Progress' })
         )
       ),
-      el('div', { class: 'ebpf-lead', text: 'Simulate Linux kernel register tracking (R0-R10), signed/unsigned scalar intervals, tristate numbers (tnum), the ALU32/ALU64 sub-register trap, helper-call clobbering, and real L2/L3/L4 XDP packet verdicts — 100% client-side in BigInt.' }),
+      el('div', { class: 'ebpf-lead', text: 'Simulate Linux kernel register tracking (R0-R10), signed/unsigned scalar intervals, tristate numbers (tnum), the ALU32/ALU64 sub-register trap, helper-call clobbering, and real L2/L3/L4 XDP packet verdicts, client-side in BigInt.' }),
       el('div', { class: 'mod-chips' },
         el('span', { class: 'badge', text: 'BigInt 64/32-bit Domain' }),
         el('span', { class: 'badge muted', text: 'DAG Loop Rejection' }),
@@ -744,7 +744,7 @@
       root.appendChild(
         el('div', { class: 'ebpf-win-banner' },
           el('div', {},
-            el('strong', { text: `${mission.code} CLEARED — Verifier Accepted & All ${xRes.results.length} XDP Packets Passed` }),
+            el('strong', { text: `${mission.code} CLEARED: Verifier Accepted & All ${xRes.results.length} XDP Packets Passed` }),
             el('div', { class: 'u-muted-xs', text: mission.takeaway || `Explored ${vRes.exploredInsns} instructions across ${vRes.branchStates} branch fork(s) with zero safety violations.` })
           ),
           nextMission
@@ -871,7 +871,7 @@
 
     const traceBanner = vRes
       ? el('div', { class: `ebpf-verdict ${vRes.ok ? 'ok' : 'err'}` },
-          el('strong', { text: vRes.ok ? `VERIFIED OK — ${vRes.exploredInsns} insn(s) explored, ${vRes.branchStates} fork(s)` : 'VERIFIER REJECTED' }),
+          el('strong', { text: vRes.ok ? `VERIFIED OK: ${vRes.exploredInsns} insn(s) explored, ${vRes.branchStates} fork(s)` : 'VERIFIER REJECTED' }),
           vRes.ok
             ? el('span', { class: 'u-muted-xs', text: 'Click any trace instruction below to inspect R0-R10 bounds at that step.' })
             : el('div', { class: 'ebpf-verdict-err', text: vRes.error })

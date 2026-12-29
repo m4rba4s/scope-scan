@@ -41,7 +41,7 @@ from .wire_quic import parse_https_rr_records, probe_quic_udp
 
 ALL_MODULES = ("headers", "tls", "dns", "hygiene", "wire")
 
-# Two-tier global bounded pools keep total threads strictly inside TasksMax=64
+# Two-tier global bounded pools keep total threads inside TasksMax=64
 # even under saturated concurrency. Tier 1 tasks may submit to Tier 2, never vice versa.
 _SCAN_PROBE_POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix="scopescan-probe")
 _SUB_PROBE_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="scopescan-sub")
@@ -159,7 +159,7 @@ def is_weak_tls_cipher(protocol: str, cipher: str) -> bool:
 
 
 def detect_cdn_waf(headers: dict[str, str]) -> str | None:
-    """Detect managed CDN/WAF strictly from authoritative edge/proxy headers.
+    """Detect managed CDN/WAF from authoritative edge/proxy headers.
 
     Never inspect policy/reporting headers such as Content-Security-Policy or Report-To,
     which often reference third-party CDNs (e.g. cdnjs.cloudflare.com) on direct origins.
@@ -708,7 +708,7 @@ def run_passive_audit(
         if on_progress is not None:
             try:
                 on_progress(phase, status, detail)
-            except Exception:  # noqa: BLE001 — progress hook must never break audit
+            except Exception:  # noqa: BLE001 - progress hook must never break audit
                 pass
 
     started = time.perf_counter()
@@ -2036,7 +2036,7 @@ def export_sarif(scan: dict[str, Any]) -> dict[str, Any]:
         results.append({
             "ruleId": cve_id,
             "level": level_map.get(sev, "warning"),
-            "message": {"text": f"{cve_id}: {cve.get('title')} — {cve.get('match_note')}"},
+            "message": {"text": f"{cve_id}: {cve.get('title')}: {cve.get('match_note')}"},
             "locations": [
                 {
                     "physicalLocation": {

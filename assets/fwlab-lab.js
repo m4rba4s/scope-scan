@@ -262,7 +262,7 @@
     trace.push({
       step: '1. Secure Boot State',
       status: sbOn ? 'ok' : 'warn',
-      detail: sbOn ? 'SecureBootEnable=1, SetupMode=0 — OVMF enforces db and dbx checks.' : 'SecureBootEnable=0 — signature verification disabled (policy drift!).',
+      detail: sbOn ? 'SecureBootEnable=1, SetupMode=0 (OVMF enforces db and dbx checks).' : 'SecureBootEnable=0 (signature verification disabled (policy drift!).',
     });
     trace.push({
       step: '2. dbx Revocation Check',
@@ -785,7 +785,7 @@
         el('tr', { class: mismatch ? 'fw-row-err' : (changed ? 'fw-row-chg' : '') },
           el('td', { class: 'mono fw-cell-pcr', text: `PCR[${i}]` }),
           el('td', { class: 'mono', title: bVal, text: shortHash(bVal, 20) }),
-          el('td', { class: 'mono', title: cVal, text: scen.boot_blocked ? '— (pre-OS halt)' : shortHash(cVal, 20) }),
+          el('td', { class: 'mono', title: cVal, text: scen.boot_blocked ? 'N/A (pre-OS halt)' : shortHash(cVal, 20) }),
           el('td', null,
             mismatch
               ? el('span', { class: 'badge red', text: 'TAMPERED' })
@@ -997,7 +997,7 @@
     if (scen.boot_blocked) {
       return el('div', { class: 'card fw-section' },
         el('div', { class: 'section-title' },
-          el('span', { text: `TCG2 Event Log — ${scen.id}` }),
+          el('span', { text: `TCG2 Event Log: ${scen.id}` }),
           el('span', { class: 'badge red', text: 'Boot Halted Pre-OS' }),
         ),
         el('div', { class: 'fw-callout amber' },
@@ -1031,7 +1031,7 @@
 
     return el('div', { class: 'card fw-section' },
       el('div', { class: 'section-title' },
-        el('span', { text: `TCG2 Event Log Diff — ${scen.id} (PCR 0..7)` }),
+        el('span', { text: `TCG2 Event Log Diff: ${scen.id} (PCR 0..7)` }),
         el('span', { class: 'badge muted', text: `${filtered.length} shown` }),
       ),
       el('div', { class: 'fw-filter-bar' },
@@ -1263,7 +1263,7 @@
         header,
         el('p', {
           class: 'fw-summary',
-          text: 'Replicates exercise/drill.py entirely in your browser. Ground truth is hidden — inspect sanitized NVRAM diffs, PCR digests, and debugcon excerpts, then submit your verdict for 100-point rubric scoring (40 detection / 30 localization / 20 PCR attribution / 10 remediation).',
+          text: 'Replicates exercise/drill.py entirely in your browser. Ground truth is hidden. Inspect sanitized NVRAM diffs, PCR digests, and debugcon excerpts, then submit your verdict for 100-point rubric scoring (40 detection / 30 localization / 20 PCR attribution / 10 remediation).',
         }),
       );
     }
@@ -1332,7 +1332,7 @@
           value: d.scenarioGuess,
           onChange: e => { d.scenarioGuess = e.target.value; },
         },
-          poolOpts.map(s => el('option', { value: s.id, text: `${s.id} — ${s.short_label}` }))
+          poolOpts.map(s => el('option', { value: s.id, text: `${s.id}: ${s.short_label}` }))
         ),
       ),
       el('div', { class: 'fw-form-row' },
@@ -1386,7 +1386,7 @@
 
     const scoreCard = d.result ? el('div', { class: `fw-callout ${d.result.score >= 80 ? 'green' : (d.result.score >= 40 ? 'amber' : 'red')} fw-mt` },
       el('div', { class: 'u-row-between fw-mb' },
-        el('strong', { text: `${d.result.outcome} — Score: ${d.result.score}/100` }),
+        el('strong', { text: `${d.result.outcome}: Score ${d.result.score}/100` }),
         el('span', { class: 'mono', text: `Detect ${d.result.breakdown.detection} • Loc ${d.result.breakdown.localization} • PCR ${d.result.breakdown.pcr_attribution} • Fix ${d.result.breakdown.remediation}` }),
       ),
       el('div', { class: 'u-muted-xs', text: `Ground truth: ${d.result.groundTruth.scenarioId} (${d.result.groundTruth.name}) | PCRs: [${d.result.groundTruth.expectedPcrs.join(', ')}]` }),

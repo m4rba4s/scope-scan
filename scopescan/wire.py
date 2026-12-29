@@ -1,6 +1,6 @@
 """Low-level wire-protocol inspector (zero external dependencies).
 
-Performs strictly passive, SSRF-pinned low-level network inspection:
+Performs passive, SSRF-pinned low-level network inspection:
 1. Raw TLS ClientHello builder & binary ServerHello dissector (RFC 8446 / 5246):
    - Computes FoxIO JA4S (wire-pure ServerHello ALPN; see NOTICE for FoxIO License 1.1) and legacy JA3S server fingerprints
    - Detects Post-Quantum key exchange (X25519MLKEM768 / Kyber)
@@ -186,7 +186,7 @@ def _read_tcp_info(sock: socket.socket) -> dict[str, Any]:
 
 
 def _sample_mlkem768_t_hat() -> bytes:
-    """Sample 768 uniform 12-bit coefficients strictly < 3329 (FIPS 203 q) via os.urandom."""
+    """Sample 768 uniform 12-bit coefficients < 3329 (FIPS 203 q) via os.urandom."""
     coeffs: list[int] = []
     while len(coeffs) < 768:
         raw = os.urandom(256)

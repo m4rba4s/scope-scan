@@ -928,7 +928,7 @@
         if (srcVal.smin < 0n) {
           if (srcVal.u32Bounded && srcVal.umax > U32_MAX) {
             return {
-              error: `ALU32/ALU64 trap: 32-bit compare bounded u32_max=${srcVal.u32_max}, but 64-bit umax is still unbounded (${fmtHex(srcVal.umax)}) — zero-extend via mov32/and64 or use 64-bit jgt`,
+              error: `ALU32/ALU64 trap: 32-bit compare bounded u32_max=${srcVal.u32_max}, but 64-bit umax is still unbounded (${fmtHex(srcVal.umax)}); zero-extend via mov32/and64 or use 64-bit jgt`,
             };
           }
           return { error: `math between pkt pointer and register with negative smin (${fmtSigned(srcVal.smin)}) is not allowed; use unsigned bound or bitmask` };
@@ -936,7 +936,7 @@
         if (srcVal.umax > 0xffffn) {
           if (srcVal.u32Bounded && srcVal.umax > U32_MAX) {
             return {
-              error: `ALU32/ALU64 trap: 32-bit compare bounded u32_max=${srcVal.u32_max}, but 64-bit umax is still unbounded (${fmtHex(srcVal.umax)}) — zero-extend via mov32/and64 or use 64-bit jgt`,
+              error: `ALU32/ALU64 trap: 32-bit compare bounded u32_max=${srcVal.u32_max}, but 64-bit umax is still unbounded (${fmtHex(srcVal.umax)}); zero-extend via mov32/and64 or use 64-bit jgt`,
             };
           }
           return { error: `unbounded umax=${fmtHex(srcVal.umax)} for packet pointer arithmetic; add unsigned upper bound first` };
@@ -982,7 +982,7 @@
         }
         if (srcVal.u32Bounded && srcVal.umax > U32_MAX) {
           return {
-            error: `ALU32/ALU64 trap: jgt32 bounded u32_max=${srcVal.u32_max}, but 64-bit umax is still unbounded (${fmtHex(srcVal.umax)}) — zero-extend via mov32/and64 or use 64-bit jgt`,
+            error: `ALU32/ALU64 trap: jgt32 bounded u32_max=${srcVal.u32_max}, but 64-bit umax is still unbounded (${fmtHex(srcVal.umax)}); zero-extend via mov32/and64 or use 64-bit jgt`,
           };
         }
         if (srcVal.smin < 0n) {
@@ -1430,7 +1430,7 @@
         if (insn.op === 'exit') {
           const r0 = st.regs[0];
           if (r0.type === 'NOT_INIT') {
-            fail(pc, insn, st, before, 'R0 !read_ok at exit — return value must be initialized');
+            fail(pc, insn, st, before, 'R0 !read_ok at exit: return value must be initialized');
             return;
           }
           if (r0.type !== 'SCALAR_VALUE') {
@@ -1455,7 +1455,7 @@
         if (insn.op === 'call') {
           // bpf_map_lookup_elem(map_fd=r1, key_ptr=r2)
           if (st.regs[1].type === 'NOT_INIT') {
-            fail(pc, insn, st, before, 'R1 !read_ok — pass map fd in R1 (e.g. mov r1, 1)');
+            fail(pc, insn, st, before, 'R1 !read_ok: pass map fd in R1 (e.g. mov r1, 1)');
             return;
           }
           if (st.regs[1].type !== 'SCALAR_VALUE' || st.regs[1].umin !== st.regs[1].umax) {
@@ -1568,7 +1568,7 @@
                 insn,
                 st,
                 before,
-                `invalid access to packet, off=${minOff} size=${insn.size}, R${insn.srcReg}(id=${base.pktId},off=${base.off},r=${base.range}) — guard (data + ${maxEnd}) <= data_end first`,
+                `invalid access to packet, off=${minOff} size=${insn.size}, R${insn.srcReg}(id=${base.pktId},off=${base.off},r=${base.range}): guard (data + ${maxEnd}) <= data_end first`,
                 acc
               );
               return;
@@ -1579,7 +1579,7 @@
             continue;
           }
           if (base.type === 'PTR_TO_MAP_VALUE_OR_NULL') {
-            fail(pc, insn, st, before, `R${insn.srcReg} invalid mem access 'map_value_or_null' — prove R${insn.srcReg} != 0 before dereferencing`);
+            fail(pc, insn, st, before, `R${insn.srcReg} invalid mem access 'map_value_or_null': prove R${insn.srcReg} != 0 before dereferencing`);
             return;
           }
           if (base.type === 'PTR_TO_MAP_VALUE') {
@@ -1640,7 +1640,7 @@
             continue;
           }
           if (base.type === 'PTR_TO_MAP_VALUE_OR_NULL') {
-            fail(pc, insn, st, before, `R${insn.dstReg} invalid mem access 'map_value_or_null' — missing NULL check`);
+            fail(pc, insn, st, before, `R${insn.dstReg} invalid mem access 'map_value_or_null': missing NULL check`);
             return;
           }
           if (base.type === 'PTR_TO_MAP_VALUE') {
@@ -2182,7 +2182,7 @@
       mechanic: 'Loading xdp_md+0 yields PTR_TO_PACKET with proven range r=0. Comparing (data + 14) against data_end with `jgt` lets the verifier execute try_match_pkt_pointers() and raise r=14 on the fallthrough path.',
       pitfall: 'Network byte order on little-endian x86_64 means wire EtherType 0x0800 (IPv4) reads via ldxh as 0x0008. Reading [r2+12] without proving r=14 fails even on valid frames.',
       hint: 'Before `ldxh r3, [r2 + 12]`, add:\nmov r3, r2\nadd r3, 14\njgt r3, r4, drop',
-      takeaway: 'Every packet dereference must sit strictly inside the proven [data, data + r) window established by comparing against data_end.',
+      takeaway: 'Every packet dereference must sit inside the proven [data, data + r) window established by comparing against data_end.',
       cEquivalent: [
         'SEC("xdp")',
         'int xdp_ipv4_only(struct xdp_md *ctx) {',
@@ -2235,7 +2235,7 @@
         },
         {
           name: 'IPv6 Frame',
-          summary: 'EthType 0x86dd (IPv6) — drop in M2',
+          summary: 'EthType 0x86dd (IPv6): drop in M2',
           bytes: buildPacket({ ethType: 0x86dd, length: 54 }),
           expected: 1,
         },
@@ -2255,7 +2255,7 @@
       shortDesc: 'Why `jsgt` fails to prove non-negative map offsets while unsigned `jgt` succeeds.',
       goal: 'Validate the untrusted 64-bit packet index at [r2+14] so the verifier proves 0 <= index <= 31 before indexing a 64B BPF map value. Pass safe offsets (<= 31) and drop negative or > 31 offsets.',
       mechanic: 'The verifier tracks BOTH signed [smin, smax] and unsigned [umin, umax] intervals. A signed compare `jsgt r3, 31, drop` caps smax=31 on fallthrough but leaves smin=S64_MIN (still possibly negative!).',
-      pitfall: 'In C, `int idx = ...; if (idx > 31) return;` looks safe to humans who forget negative numbers — or rely on undefined behavior. Using unsigned `jgt r3, 31, drop` proves both smin >= 0 and umax <= 31 in one instruction.',
+      pitfall: 'In C, `int idx = ...; if (idx > 31) return;` looks safe to humans who forget negative numbers or rely on undefined behavior. Using unsigned `jgt r3, 31, drop` proves both smin >= 0 and umax <= 31 in one instruction.',
       hint: 'Replace `jsgt r3, 31, drop` with unsigned `jgt r3, 31, drop`.',
       takeaway: 'Always use unsigned comparisons (or bitmasks) before pointer math so smin >= 0 and umax stay provably in bounds.',
       cEquivalent: [
@@ -2331,7 +2331,7 @@
         },
         {
           name: 'Negative Signed Index (-20)',
-          summary: 'u64 0xffffffffffffffec — jsgt misses this!',
+          summary: 'u64 0xffffffffffffffec (jsgt misses this)',
           bytes: buildPacket({ ethType: 0x0800, rawU64At14: 0xffffffffffffffecn, length: 40 }),
           expected: 1,
         },
@@ -2351,9 +2351,9 @@
       shortDesc: 'Escape the classic verifier trap where `jgt32` leaves the upper 32 bits unconstrained.',
       goal: 'Fix the 32-bit bounds check so 64-bit value 0x0000000100000005 (whose low 32 bits look like 5!) is proven out-of-range and dropped, while 0x0000000000000005 passes.',
       mechanic: 'Linux eBPF separates 32-bit sub-register bounds (u32_min/max) from 64-bit bounds (umin/umax). Running `jgt32 r3, 15, drop` only constrains bits [31:0]; bits [63:32] remain completely unknown unless zero-extended.',
-      pitfall: 'If the verifier trusted `u32_max=15` for a 64-bit `add64 r0, r3` pointer offset, an attacker sending 0x0000000100000005 would pass the 32-bit check and read 4 GiB out-of-bounds in kernel memory. (Do NOT blindly use `mov32 r3, r3` here — that truncates the poisoned upper bits instead of dropping the packet!)',
+      pitfall: 'If the verifier trusted `u32_max=15` for a 64-bit `add64 r0, r3` pointer offset, an attacker sending 0x0000000100000005 would pass the 32-bit check and read 4 GiB out-of-bounds in kernel memory. (Do NOT blindly use `mov32 r3, r3` here; that truncates the poisoned upper bits instead of dropping the packet!)',
       hint: 'Replace `jgt32 r3, 15, drop` with full 64-bit unsigned `jgt r3, 15, drop`.',
-      takeaway: 'Never mix 32-bit sub-register bounds checks with 64-bit pointer math — this exact mismatch drove CVE-2020-8835 and CVE-2021-3490.',
+      takeaway: 'Never mix 32-bit sub-register bounds checks with 64-bit pointer math. This mismatch drove CVE-2020-8835 and CVE-2021-3490.',
       cEquivalent: [
         'SEC("xdp")',
         'int xdp_alu64_bound(struct xdp_md *ctx) {',
@@ -2447,7 +2447,7 @@
       difficulty: 'HARD',
       shortDesc: 'Survive caller-saved register clobbering and prove a BPF map lookup pointer is non-NULL.',
       goal: 'Query map #1 by IPv4 source address ([data+26]). Drop blocklisted source 198.51.100.66 (map value byte 0 == 1) and runts (<34B); pass clean IPv4 and IPv6 traffic.',
-      mechanic: 'Every `call` clobbers R1-R5 to NOT_INIT — only R6-R9 survive. Helper `bpf_map_lookup_elem` returns PTR_TO_MAP_VALUE_OR_NULL, which cannot be dereferenced until `jeq/jne r0, 0` refines it to PTR_TO_MAP_VALUE.',
+      mechanic: 'Every `call` clobbers R1-R5 to NOT_INIT; only R6-R9 survive. Helper `bpf_map_lookup_elem` returns PTR_TO_MAP_VALUE_OR_NULL, which cannot be dereferenced until `jeq/jne r0, 0` refines it to PTR_TO_MAP_VALUE.',
       pitfall: 'Forgetting the NULL check crashes the kernel with a NULL-ptr dereference. Keeping `data` in R2 across `call` loses the packet pointer.',
       hint: 'Check `jeq r0, 0, allow` right after `call bpf_map_lookup_elem`. Save `data`/`data_end` in R6/R7 and return XDP_DROP if `[r0+0] != 0`.',
       takeaway: 'Treat helper calls as full R1-R5 clobbers, keep live pointers in R6-R9, and NULL-check every map_value_or_null before reading.',
@@ -2712,7 +2712,7 @@
 
   const SANDBOX_PRESETS = {
     defaultCode: [
-      '; Free Sandbox Mode — edit & share via URL hash (#code=...)',
+      '; Free Sandbox Mode: edit and share via URL hash (#code=...)',
       '; Packets: IPv4 TCP:443, IPv4 UDP:53, IPv6 TCP, 10B Runt',
       'ldxw r2, [r1 + 0]',
       'ldxw r4, [r1 + 4]',

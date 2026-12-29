@@ -21,8 +21,8 @@ Internet -> Cloudflare Edge (TLS 1.3 + Always Use HTTPS + WAF + Bot Fight Mode +
 ## 2. Top Real-World Configuration Pitfalls (Catch These First)
 
 ### 2.1 The Nginx `add_header` Inheritance Trap
-If a nested `location { ... }` declares **even one** `add_header`, Nginx silently **drops all `add_header` directives from the parent `server { ... }` block** — accidentally stripping `HSTS`, `CSP`, and `X-Frame-Options` on `/uploads/` or `/assets/`.
-- **Fix:** Keep all security headers in a single `/etc/nginx/snippets/scopescan-security-headers.conf` and `include` it inside every `location` that sets custom `Cache-Control` or `X-Content-Type-Options`.
+If a nested `location { ... }` declares **even one** `add_header`, Nginx silently **drops all `add_header` directives from the parent `server { ... }` block**: accidentally stripping `HSTS`, `CSP`, and `X-Frame-Options` on `/uploads/` or `/assets/`.
+- Fix: Keep all security headers in a single `/etc/nginx/snippets/scopescan-security-headers.conf` and `include` it inside every `location` that sets custom `Cache-Control` or `X-Content-Type-Options`.
 
 ### 2.2 Off-by-Slash `alias` Traversal (`CWE-22`)
 ```nginx
@@ -39,9 +39,9 @@ location ~ /\.(?!well-known) { deny all; return 404; }
 ```
 
 ### 2.3 Safe Rollout of HSTS & CSP (Zero Self-Inflicted Outages)
-- **HSTS:** Start with `max-age=300` in staging, confirm **every** subdomain serves valid HTTPS, then move to `max-age=31536000; includeSubDomains`. Only add `; preload` once you are ready for an irreversible long-term commitment.
-- **CSP:** When retrofitting legacy apps, start with `Content-Security-Policy-Report-Only`, collect violations, then enforce strict hash-locked CSP (no `'unsafe-inline'`, no `style-src-attr 'unsafe-inline'`, no `'unsafe-eval'`, explicit `base-uri 'none'; form-action 'none'; frame-ancestors 'none'`).
-- **Diff-First Patch Kit:** ScopeScan v3.0 checks `present_headers` and marks already-enforced controls `# [ALREADY APPLIED - VERIFIED]` so engineers never overwrite a strict CSP with `Report-Only`.
+- HSTS: Start with `max-age=300` in staging, confirm **every** subdomain serves valid HTTPS, then move to `max-age=31536000; includeSubDomains`. Only add `; preload` once you are ready for an irreversible long-term commitment.
+- CSP: When retrofitting legacy apps, start with `Content-Security-Policy-Report-Only`, collect violations, then enforce strict hash-locked CSP (no `'unsafe-inline'`, no `style-src-attr 'unsafe-inline'`, no `'unsafe-eval'`, explicit `base-uri 'none'; form-action 'none'; frame-ancestors 'none'`).
+- Diff-First Patch Kit: ScopeScan v3.0 checks `present_headers` and marks already-enforced controls `# [ALREADY APPLIED - VERIFIED]` so engineers never overwrite a strict CSP with `Report-Only`.
 
 ### 2.4 Real IP & Spoofing Hygiene Behind Cloudflare Tunnel
 - Only set `set_real_ip_from 127.0.0.1;` (for `cloudflared`) or official Cloudflare CIDRs (for direct origin). Never trust `X-Forwarded-For` / `CF-Connecting-IP` from arbitrary peers.
@@ -90,9 +90,9 @@ Every scan auto-generates ready-to-deploy defensive rules mapped to **MITRE ATT&
 ## 5. Backport-Aware Vulnerability Management
 
 Before scheduling emergency restarts on Linux LTS servers:
-- **Ubuntu/Debian:** `apt-cache policy apache2 nginx` and `zgrep CVE-YYYY-NNNNN /usr/share/doc/<pkg>/changelog.Debian.gz`
-- **RHEL/Alma/Rocky/Fedora:** `rpm -q --changelog nginx | grep -i CVE-YYYY-NNNNN`
-- **HTTP/2 Rapid Reset (`CVE-2023-44487`):** Capping `http2_max_concurrent_streams 128;` shrinks burst concurrency, while patched server builds also rate-limit `RST_STREAM` frames.
+- Ubuntu/Debian: `apt-cache policy apache2 nginx` and `zgrep CVE-YYYY-NNNNN /usr/share/doc/<pkg>/changelog.Debian.gz`
+- RHEL/Alma/Rocky/Fedora: `rpm -q --changelog nginx | grep -i CVE-YYYY-NNNNN`
+- HTTP/2 Rapid Reset (`CVE-2023-44487`): Capping `http2_max_concurrent_streams 128;` shrinks burst concurrency, while patched server builds also rate-limit `RST_STREAM` frames.
 
 ---
 

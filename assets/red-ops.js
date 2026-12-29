@@ -19,7 +19,7 @@
     upload: { opsec: 'ACTIVE', tool: 'ffuf -u <url>/FUZZ -w common.txt -ac -rate 20 -mc 200,204,301,302,401,403', blue: 'Elevated 404/403 rate triggers Nginx limit_req, Fail2ban, and CDN bot/WAF alerts.' },
     proxy: { opsec: 'ACTIVE', tool: 'curl -sI -H "X-Original-URL: /admin" -H "X-Forwarded-Host: x.invalid" "<url>/robots.txt?cb=audit1"', blue: 'Reverse-proxy debug logs & WAF custom routing-header anomaly alerts (X-Original-URL / X-Forwarded-Host).' },
     api: { opsec: 'ACTIVE', tool: 'httpx -u <url>/api/v1/health -sc -ct -mc 200,401,403; curl -sL <url>/openapi.json | jq .paths', blue: 'API gateway 401/403/405 logs, GraphQL introspection logs, and authorization audit trails.' },
-    email_cloud: { opsec: 'PASSIVE', tool: 'dig +short TXT <root>; dig +short TXT _dmarc.<root>; dig +short CNAME www.<root>', blue: 'Zero origin logs — purely external DNS queries. High value before active testing.' },
+    email_cloud: { opsec: 'PASSIVE', tool: 'dig +short TXT <root>; dig +short TXT _dmarc.<root>; dig +short CNAME www.<root>', blue: 'Zero origin logs (external DNS queries only). High value before active testing.' },
     host: { opsec: 'WHITE-BOX', tool: 'lynis audit system --quick; systemd-analyze security <svc>.service', blue: 'Local auditd/journald execve records (find, getcap, nginx -T) on authorized host.' },
     purple: { opsec: 'PASSIVE', tool: 'scopescan API v1 POST /api/v1/audit + GitHub Code Scanning SARIF upload', blue: 'Closes loop: confirms alerts fire in Sigma/Suricata/WAF and score climbs to A/A+.' },
   };
@@ -407,7 +407,7 @@
       findings.push({
         sev: 'MEDIUM',
         title: `Split Cache Posture (cf-cache-status=${h['cf-cache-status']} vs x-cache=${h['x-cache']})`,
-        detail: `Upstream cache HIT behind dynamic edge (age=${h.age || 'n/a'}, vary=${h.vary || 'none'}) — verify unkeyed headers do not poison upstream cache.`,
+        detail: `Upstream cache HIT behind dynamic edge (age=${h.age || 'n/a'}, vary=${h.vary || 'none'}): verify unkeyed headers do not poison upstream cache.`,
       });
     }
     if (h['access-control-allow-origin'] === '*') {
@@ -507,7 +507,7 @@
           validationCmd: `dig +short A ${target}; dig +short AAAA ${target}; dig +short HTTPS ${target}`,
           confirmSignal: 'AAAA resolves outside CDN ASN or serves a different Server / cert / header profile than IPv4.',
           blueFootprint: 'External DNS lookup + single HEAD per address family.',
-          falsePositiveGuard: 'If your testing host is IPv4-only, curl -6 fails locally — verify from a dual-stack vantage point.',
+          falsePositiveGuard: 'If your testing host is IPv4-only, curl -6 fails locally; verify from a dual-stack vantage point.',
         },
         {
           id: 'baseline-dns',
@@ -552,11 +552,11 @@
         confidence: 'HIGH',
         cvss: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N',
         baseline: false,
-        title: 'Dual-Stack IPv4/IPv6 Perimeter Drift — WAF/CDN Bypass Check',
+        title: 'Dual-Stack IPv4/IPv6 Perimeter Drift: WAF/CDN Bypass Check',
         mitre: 'T1595.002',
         cwe: 'CWE-284',
         opsec: 'LOW NOISE',
-        evidence: `IPv4 ${ds.ipv4 || 'n/a'} vs IPv6 ${ds.ipv6 || 'n/a'} — ${(ds.drifts || ['header/server mismatch']).join('; ')}`,
+        evidence: `IPv4 ${ds.ipv4 || 'n/a'} vs IPv6 ${ds.ipv6 || 'n/a'}: ${(ds.drifts || ['header/server mismatch']).join('; ')}`,
         hypothesis: 'If IPv6 routes straight to origin or an older edge pool, traffic can bypass IPv4 WAF rules, HSTS, or rate limits.',
         validationCmd: `curl -sI --resolve "${canonicalHost}:443:${ds.ipv4 || '<v4>'}" "https://${canonicalHost}/" | grep -iE 'http/|server:|cf-ray|strict-transport|content-security'\ncurl -sI --resolve "${canonicalHost}:443:${ds.ipv6 || '<v6>'}" "https://${canonicalHost}/" | grep -iE 'http/|server:|cf-ray|strict-transport|content-security'`,
         confirmSignal: 'IPv6 omits cf-ray/WAF headers or returns origin server banner directly.',
@@ -583,12 +583,12 @@
         hypothesis: 'Layered caches (e.g. Cloudflare DYNAMIC fronting Varnish/Fastly HIT) can disagree on cache keys for X-Forwarded-Host, X-Forwarded-Scheme, or X-Original-URL, enabling unkeyed-header cache poisoning or cache deception.',
         validationCmd: `# Non-destructive cache-key & header reflection check (isolated with unique ?cb=)\ncb="audit-$(date +%s)"\ncurl -sI -H "X-Forwarded-Host: unkeyed-check.invalid" "${scheme}://${canonicalHost}/?cb=\${cb}a" | grep -iE 'http/|location:|x-cache:|cf-cache-status:|age:|vary:'\ncurl -sI -H "X-Original-URL: /nonexistent-probe" "${scheme}://${canonicalHost}/robots.txt?cb=\${cb}b" | grep -iE 'http/|x-cache:|cf-cache-status:|content-length:'`,
         confirmSignal: 'Unkeyed header changes response Location/body AND gets stored with x-cache: HIT on a second clean request with the same ?cb= token.',
-        blueFootprint: 'Two isolated HEAD requests with unique query cache-buster — zero impact on real user cache entries.',
+        blueFootprint: 'Two isolated HEAD requests with unique query cache-buster; zero impact on real user cache entries.',
         falsePositiveGuard: 'NEVER test cache poisoning without a unique query cache-buster (?cb=...); never poison live production keys.',
       });
     }
 
-    // 3. Nginx / OpenResty Off-by-Slash — STRICTLY scoped to actual Nginx/origin stacks (ZERO FP on GitHub Pages / Vercel / Netlify!)
+    // 3. Nginx / OpenResty Off-by-Slash: scoped to actual Nginx/origin stacks (ZERO FP on GitHub Pages / Vercel / Netlify!)
     if (arch.isNginxFamily || (!arch.isManagedStaticOrigin && !cdn && arch.robotsFlagged)) {
       paths.push({
         id: 'edge-alias-dotfiles',
@@ -605,9 +605,9 @@
         evidence: `Server: ${server}${arch.robotsFlagged ? ` • ${arch.robotsEvidence}` : ''} • Canonical: ${canonicalHost}`,
         hypothesis: 'Missing trailing slashes in `location /static { alias /var/www/static/; }` allow `GET /static../.env` traversal; unblocked dotfiles expose `.env`/`.git` credentials.',
         validationCmd: `for p in "/static../.env" "/assets../.env" "/.env" "/.git/HEAD" "/server-status"; do\n  code=$(curl -s -o /dev/null -w "%{http_code}" --path-as-is "${scheme}://${canonicalHost}$p")\n  printf "%-20s -> HTTP %s\\n" "$p" "$code"\ndone`,
-        confirmSignal: 'Real config syntax (DB_PASSWORD=, ref: refs/heads/) — or use Tab 2 Verified Deep Audit (3-Canary SimHash Soft-404 calibrated).',
+        confirmSignal: 'Real config syntax (DB_PASSWORD=, ref: refs/heads/), or use Tab 2 Verified Deep Audit (3-Canary SimHash Soft-404 calibrated).',
         blueFootprint: 'Triggers Suricata path-traversal rules, Nginx 403/404 alerts, and Fail2ban edge bans.',
-        falsePositiveGuard: 'HTTP 200 returning HTML/SPA fallback is a Soft-404 — always inspect Content-Type and response body.',
+        falsePositiveGuard: 'HTTP 200 returning HTML/SPA fallback is a Soft-404; always inspect Content-Type and response body.',
       });
     }
 
@@ -630,7 +630,7 @@
         validationCmd: `# Soft-404 calibrated check on observed robots.txt prefixes (${canonicalHost})\ncurl -s -o /dev/null -w "canary-404  -> HTTP %{http_code} (%{size_download}B, %{content_type})\\n" "${scheme}://${canonicalHost}/scopescan-nonexistent-9f3a"\nfor p in ${quotedPaths}; do\n  curl -s -o /dev/null -w "$p -> HTTP %{http_code} (%{size_download}B, %{content_type})\\n" "${scheme}://${canonicalHost}$p"\ndone`,
         confirmSignal: 'Prefix returns distinct status/size/JSON Content-Type differing from the Soft-404 canary and leaks unauthenticated data.',
         blueFootprint: `${targetPaths.length + 1} read-only GET requests on ${canonicalHost} access.log.`,
-        falsePositiveGuard: 'A robots.txt Disallow entry on a static site often blocks legacy paths that return 404 — never report without verifying live response.',
+        falsePositiveGuard: 'A robots.txt Disallow entry on a static site often blocks legacy paths that return 404. Never report without verifying live response.',
       });
     }
 
@@ -661,7 +661,7 @@
         hypothesis: 'Extra SANs and wildcard certificates (e.g. *.trust.<domain>) expand the authorized attack surface to SaaS Trust Centers, docs portals, and cloud CNAME targets that must be checked for dangling DNS records.',
         validationCmd: `# Passive DNS CNAME & live status check across observed SANs\nfor h in ${subArgs}; do\n  cname=$(dig +short CNAME "$h")\n  ip=$(dig +short A "$h" | head -n 1)\n  printf "%-30s CNAME=%-35s A=%s\\n" "$h" "\${cname:-none}" "\${ip:-none}"\ndone`,
         confirmSignal: 'CNAME points to an unclaimed SaaS/cloud provider returning a provider-specific "Not Found / No such app" fingerprint (verify ownership before reporting).',
-        blueFootprint: '100% passive external DNS queries — zero requests sent to target origin.',
+        blueFootprint: '100% passive external DNS queries; zero requests sent to target origin.',
         falsePositiveGuard: 'NXDOMAIN alone is NOT a dangling CNAME vulnerability; confirm an actual orphaned CNAME target on an eligible provider.',
       });
     }
@@ -680,7 +680,7 @@
         cvss: hasKev ? 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' : 'CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:L',
         baseline: false,
         title: !cdn
-          ? 'Direct Origin Exposure — Version Fingerprinting & CVE Validation'
+          ? 'Direct Origin Exposure: Version Fingerprinting & CVE Validation'
           : 'Correlated Stack CVE & Distro Backport Verification',
         mitre: 'T1190',
         cwe: 'CWE-1104',
@@ -692,7 +692,7 @@
         validationCmd: `# Verify package backport status on authorized host (do not trust banner alone)\napt-cache policy nginx apache2 php 2>/dev/null || rpm -q --changelog nginx httpd 2>/dev/null | grep -i CVE | head -n 15`,
         confirmSignal: 'Target binary lacks vendor security backport AND exposes the vulnerable directive/module.',
         blueFootprint: 'Zero external noise when checking advisories; white-box host check hits shell history/auditd.',
-        falsePositiveGuard: 'Ubuntu/Debian/RHEL keep upstream version strings while backporting CVE fixes — always confirm via changelog.',
+        falsePositiveGuard: 'Ubuntu/Debian/RHEL keep upstream version strings while backporting CVE fixes; always confirm via changelog.',
       });
     }
 
@@ -735,7 +735,7 @@
           : (cspWeak
             ? "Final HTTP 200 response lacks CSP or permits 'unsafe-inline'/'unsafe-eval' without nonces/hashes."
             : 'Final HTTP 200 response omits both X-Frame-Options and CSP frame-ancestors.'),
-        blueFootprint: 'Passive header inspection only — 1 normal HEAD request in access.log.',
+        blueFootprint: 'Passive header inspection only (1 normal HEAD request in access.log.',
         falsePositiveGuard: 'On purely static brochure sites with zero auth/forms, missing CSP is defense-in-depth (Low/Medium), not a standalone High XSS.',
       });
     }
@@ -766,7 +766,7 @@
         cvss: isBenignStaticWildcard ? 'CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N' : 'CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:N/A:N',
         baseline: false,
         title: isBenignStaticWildcard
-          ? 'Public Static CORS Wildcard (ACAO: *) — Verify Authenticated Routes Only'
+          ? 'Public Static CORS Wildcard (ACAO: *): Verify Authenticated Routes Only'
           : 'Session Cookie Flags & CORS Origin Reflection Audit',
         mitre: 'T1539',
         cwe: 'CWE-614 / CWE-942',
@@ -800,7 +800,7 @@
         hypothesis: 'High or unbounded concurrent stream limits widen the RST_STREAM burst window on unpatched servers (always verify server patch branch and RST_STREAM rate-limiting).',
         validationCmd: `curl -sI --http2 -o /dev/null -w "http_version=%{http_version}\\n" "${scheme}://${canonicalHost}/"`,
         confirmSignal: 'Elevated stream limit combined with unpatched server branch lacking RST_STREAM rate limiting (never run DoS floods in prod).',
-        blueFootprint: 'Single HTTP/2 handshake SETTINGS frame exchange — passive read only.',
+        blueFootprint: 'Single HTTP/2 handshake SETTINGS frame exchange (passive read only).',
         falsePositiveGuard: 'Patched Nginx/Envoy/CDNs mitigate Rapid Reset via RST_STREAM rate limiting even with MAX_STREAMS > 256.',
       });
     }
@@ -846,8 +846,8 @@
         hypothesis: 'Absence of SPF/DMARC weakens anti-spoofing defenses; missing CAA allows any public CA to issue certificates for the domain without DNS-level restriction.',
         validationCmd: `for t in TXT CAA HTTPS; do echo "=== $t ==="; dig +short "$t" ${rootDom}; done\ndig +short TXT _dmarc.${rootDom}`,
         confirmSignal: 'Empty _dmarc TXT, weak p=none policy, missing -all SPF, or empty CAA record set.',
-        blueFootprint: 'Zero origin logs — external DNS lookup only.',
-        falsePositiveGuard: 'If CAA is absent on a subdomain, CAs walk up to the organizational root domain — always verify root CAA.',
+        blueFootprint: 'Zero origin logs (external DNS lookup only).',
+        falsePositiveGuard: 'If CAA is absent on a subdomain, CAs walk up to the organizational root domain; always verify root CAA.',
       });
     }
 
@@ -864,11 +864,11 @@
         confidence: 'HIGH',
         cvss: 'CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N',
         baseline: false,
-        title: 'Perimeter Hardened — Pivot to Authenticated & Business-Logic Testing',
+        title: 'Perimeter Hardened: Pivot to Authenticated & Business-Logic Testing',
         mitre: 'T1078',
         cwe: 'CWE-639',
         opsec: 'ACTIVE',
-        evidence: `Grade ${scan.grade || 'A'} (${scan.security_score ?? 100}/100) — low external perimeter noise.`,
+        evidence: `Grade ${scan.grade || 'A'} (${scan.security_score ?? 100}/100): low external perimeter noise.`,
         hypothesis: 'When headers, TLS, DNS, and dual-stack are tight, real risk shifts to authenticated API authorization (BOLA/IDOR), JWT validation, SSRF, and business logic.',
         validationCmd: `# Map authorized API schema and verify authz boundaries in staging\ncurl -sIL "${scheme}://${canonicalHost}/openapi.json" | grep -iE 'http/|content-type'`,
         confirmSignal: 'Unauthenticated access to internal API schemas or cross-tenant object IDs (BOLA/IDOR) in staging.',
@@ -917,7 +917,7 @@
         ],
         snippet: `# External DNS & dangling CNAME hygiene check for ${rootDom}\nfor sub in ${subList}; do\n  out=$(dig +short CNAME "$sub.${rootDom}")\n  [ -n "$out" ] && printf "%-28s -> %s\\n" "$sub.${rootDom}" "$out"\ndone\ndig +short TXT _dmarc.${rootDom}\ndig +short TXT _mta-sts.${rootDom}\ndig +short CAA ${rootDom}`,
         check: 'Zero dangling CNAMEs, DMARC p=reject, SPF -all, CAA configured, and origin firewalled behind CDN.',
-        trap: 'Do not report dangling DNS from NXDOMAIN alone — confirm an orphaned CNAME pointing to a claimable service.',
+        trap: 'Do not report dangling DNS from NXDOMAIN alone; confirm an orphaned CNAME pointing to a claimable service.',
       },
     ];
   }
@@ -967,7 +967,7 @@
       findings.push({ sev: 'MEDIUM', title: `Symmetric HMAC (${alg})`, detail: 'Verify strong signing entropy and absence of RS256-to-HS256 algorithm confusion.' });
     }
     if (header.kid !== undefined) {
-      findings.push({ sev: 'MEDIUM', title: 'Key ID (`kid`) Header Present', detail: `kid="${String(header.kid).slice(0, 48)}" — verify strict allowlist lookup (audit for injection / path traversal).` });
+      findings.push({ sev: 'MEDIUM', title: 'Key ID (`kid`) Header Present', detail: `kid="${String(header.kid).slice(0, 48)}": verify strict allowlist lookup (audit for injection / path traversal).` });
     }
     if (header.jku !== undefined || header.x5u !== undefined || header.jwk !== undefined) {
       findings.push({ sev: 'HIGH', title: 'Embedded / Remote Key Header (jku/x5u/jwk)', detail: 'Audit whether the backend fetches untrusted URLs (SSRF) or trusts client-supplied public keys.' });
@@ -978,7 +978,7 @@
       findings.push({ sev: 'HIGH', title: 'Missing `exp` Expiration Claim', detail: 'Token never expires; stolen tokens grant persistent access until manual revocation.' });
     } else if (typeof payload.exp === 'number') {
       if (payload.exp < nowSec) {
-        findings.push({ sev: 'INFO', title: 'Token Expired', detail: `Expired at ${new Date(payload.exp * 1000).toISOString()} — confirm server actually rejects it (401).` });
+        findings.push({ sev: 'INFO', title: 'Token Expired', detail: `Expired at ${new Date(payload.exp * 1000).toISOString()}: confirm server actually rejects it (401).` });
       } else if (typeof payload.iat === 'number' && (payload.exp - payload.iat) > 86400) {
         const hrs = Math.round((payload.exp - payload.iat) / 3600);
         findings.push({ sev: 'LOW', title: `Long Token Lifetime (${hrs}h)`, detail: 'Prefer short-lived access tokens (5-15 min) with rotating refresh tokens.' });
@@ -993,7 +993,7 @@
       }
     }
     if (String(payload.role || payload.admin || '').toLowerCase() === 'admin' || payload.admin === true) {
-      findings.push({ sev: 'INFO', title: 'Privileged Role Claim Observed', detail: 'Confirm authorization checks validate the signature and server-side RBAC, not just decoded claims.' });
+      findings.push({ sev: 'INFO', title: 'Privileged Role Claim Observed', detail: 'Confirm authorization checks validate the signature and server-side RBAC instead of trusting decoded claims.' });
     }
 
     return { ok: true, header, payload, hasSignature: Boolean(parts[2]), findings };
@@ -1124,7 +1124,7 @@
       '| --- | --- |',
       `| Target | \`${target}\` |`,
       `| Severity / Confidence | **${sev}** (${conf} confidence) |`,
-      ...(cvssScore ? [`| CVSS v3.1 | **${cvssScore.score.toFixed(1)} (${cvssScore.rating})** — \`${cvssScore.vector}\` |`] : []),
+      ...(cvssScore ? [`| CVSS v3.1 | **${cvssScore.score.toFixed(1)} (${cvssScore.rating})**: \`${cvssScore.vector}\` |`] : []),
       `| CWE | \`${cwe}\` |`,
       `| MITRE ATT&CK | \`${mitre}\` |`,
       '',
@@ -1133,7 +1133,7 @@
       evidence,
       '```',
       '',
-      `**Validation Command (Authorized Scope — ${shell})**`,
+      `**Validation Command (Authorized Scope: ${shell})**`,
       `\`\`\`${shell}`,
       cmd,
       '```',
@@ -1227,7 +1227,7 @@
 
     return el('div', { class: 'card red-pivot-card' },
       el('div', { class: 'section-title' },
-        el('span', { text: `Red Team Attack-Path Preview — ${arch.canonicalHost} (${paths.length} correlated ${paths.length === 1 ? 'hypothesis' : 'hypotheses'})` }),
+        el('span', { text: `Red Team Attack-Path Preview: ${arch.canonicalHost} (${paths.length} correlated ${paths.length === 1 ? 'hypothesis' : 'hypotheses'})` }),
         el('button', { type: 'button', class: 'btn sm red-cta-btn', dataset: { action: 'set-view', arg: 'playbook' }, text: 'Open Full Red Ops Console →' })
       ),
       chainStrip,
@@ -1410,7 +1410,7 @@
           }));
         }
         grid.appendChild(el('div', { class: 'red-cvss-row' },
-          el('div', { class: 'ebpf-lbl', text: `${def.key} — ${def.label}` }),
+          el('div', { class: 'ebpf-lbl', text: `${def.key}: ${def.label}` }),
           optRow
         ));
       }
@@ -1429,7 +1429,7 @@
       const ta = el('textarea', {
         class: 'note-area red-tool-ta',
         id: 'roJwtInput',
-        placeholder: 'Paste JWT (header.payload.signature) — decoded 100% locally in browser, never sent to any server...',
+        placeholder: 'Paste JWT (header.payload.signature); decoded locally in browser, never sent to any server...',
         value: uiState.jwtInput,
       });
       const sampleBtn = el('button', {
@@ -1594,7 +1594,7 @@
 
     // Header
     const header = el('div', { class: 'section-title' },
-      el('span', { text: `Red Ops & Attack-Path Console — ${target}` }),
+      el('span', { text: `Red Ops & Attack-Path Console: ${target}` }),
       el('div', { class: 'u-row' },
         el('span', { class: 'badge red', text: `${paths.length} Correlated Path${paths.length === 1 ? '' : 's'}` }),
         el('span', { class: 'badge green', text: `${doneCount}/${allItems.length} Verified (${pct}%)` }),
@@ -1870,9 +1870,9 @@
     } else if (action === 'insert-paths' && ctx.getNote && ctx.saveNote) {
       const paths = synthesizeAttackPaths(scan, target);
       const block = [
-        `## Correlated Attack Paths — ${target}`,
+        `## Correlated Attack Paths: ${target}`,
         `Architecture: ${arch.chainLabels.join(' -> ')}`,
-        ...paths.map(p => `- **[${p.severity}/${p.confidence || 'MED'}] ${p.title}** (${p.mitre} / ${p.cwe}) — ${p.evidence}`),
+        ...paths.map(p => `- **[${p.severity}/${p.confidence || 'MED'}] ${p.title}** (${p.mitre} / ${p.cwe}): ${p.evidence}`),
         '',
       ].join('\n');
       const cur = ctx.getNote(target);
@@ -1884,7 +1884,7 @@
       const notes = ctx.getNote ? (ctx.getNote(target) || '(No notes recorded yet)') : '';
       const sh = uiState.shell;
       const md = [
-        `# Authorized Red/Purple Engagement Pack — ${target}`,
+        `# Authorized Red/Purple Engagement Pack: ${target}`,
         `Generated: ${new Date().toISOString()}`,
         `Architecture: ${arch.chainLabels.join(' -> ')}`,
         `Shell Dialect: ${sh}`,

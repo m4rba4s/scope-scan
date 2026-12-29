@@ -3,12 +3,12 @@
 Cgroup v2 CPU/memory prioritization for `low-level-labs.org` so heavy builds and background agents do not starve the web stack (`scopescan`, `nginx`, `cloudflared`). Supports both temporary runtime testing (`apply_runtime.sh` / `rollback.sh`) and reboot-safe persistent drop-ins (`install_persistent.sh` / `uninstall_persistent.sh`).
 
 ## Verified Host Topology
-- **Top-level slices:** `system.slice` (`scopescan.service`, `nginx.service`, `cloudflared.service`, `docker.service`) vs `user.slice` (desktop & user builds/agents).
-- **Disk scheduler:** `/sys/block/nvme0n1/queue/scheduler` is `[none]` (NVMe multi-queue pass-through). `IOWeight` is intentionally **not set** and the scheduler is **not changed**.
-- **Network qdisc:** `eno1` uses `fq_codel`. Do **not** switch to `CAKE` unless uplink-saturation measurements prove bufferbloat.
-- **`systemd-oomd`:** `user.slice` has `ManagedOOMMemoryPressure=kill`; `scopescan.service`, `nginx.service`, and `cloudflared.service` are protected via `MemoryLow` (`64M` / `32M` / `32M`) with **no `MemoryMax` added** to `nginx` or `cloudflared`.
-- **Threat-model note:** The `outspoken` user belongs to `wheel` and `docker`. Any agent running under `outspoken` effectively holds root equivalence via Docker socket mount. Real OS-level isolation requires running untrusted agents under a dedicated user without `wheel`/`docker`.
-- **GPU/VRAM note:** cgroup v2 PSI does not observe GPU compute or VRAM pressure.
+- Top-level slices: `system.slice` (`scopescan.service`, `nginx.service`, `cloudflared.service`, `docker.service`) vs `user.slice` (desktop & user builds/agents).
+- Disk scheduler: `/sys/block/nvme0n1/queue/scheduler` is `[none]` (NVMe multi-queue pass-through). `IOWeight` is intentionally **not set** and the scheduler is **not changed**.
+- Network qdisc: `eno1` uses `fq_codel`. Do **not** switch to `CAKE` unless uplink-saturation measurements prove bufferbloat.
+- `systemd-oomd`: `user.slice` has `ManagedOOMMemoryPressure=kill`; `scopescan.service`, `nginx.service`, and `cloudflared.service` are protected via `MemoryLow` (`64M` / `32M` / `32M`) with **no `MemoryMax` added** to `nginx` or `cloudflared`.
+- Threat-model note: The `outspoken` user belongs to `wheel` and `docker`. Any agent running under `outspoken` effectively holds root equivalence via Docker socket mount. Real OS-level isolation requires running untrusted agents under a dedicated user without `wheel`/`docker`.
+- GPU/VRAM note: cgroup v2 PSI does not observe GPU compute or VRAM pressure.
 
 ## Applied Weights (Zero Restarts)
 | Unit | `CPUWeight` | `MemoryLow` | Persistent Drop-In |

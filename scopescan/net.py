@@ -249,7 +249,7 @@ def normalize_domain(value: str) -> str:
     if len(labels) < 2 or any(not _LABEL_RE.fullmatch(label) for label in labels):
         raise ScopeError(f"Invalid domain name: {value!r}")
     if labels[-1].isdigit():
-        raise ScopeError("Please enter a domain name rather than a raw IP address")
+        raise ScopeError("Enter a domain name, not a raw IP address")
     return ascii_value
 
 
@@ -276,7 +276,7 @@ def root_domain(domain: str) -> str:
 
 
 def is_public_routable_ip(addr_text: str) -> bool:
-    """Return True strictly for globally routable unicast IP addresses (fail-closed on IPv6 traps)."""
+    """Return True only for globally routable unicast IP addresses (fail-closed on IPv6 traps)."""
     cleaned = str(addr_text or "").strip()
     if not cleaned or "%" in cleaned:
         # Reject IPv6 zone/scope IDs (e.g. fe80::1%eno1, 2606:4700::1%eth0)
@@ -336,7 +336,7 @@ def detect_ipv6_egress(*, force_refresh: bool = False) -> dict[str, Any]:
     available = False
     try:
         with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as sock:
-            # Pure kernel FIB lookup — UDP connect() emits zero packets on the wire.
+            # Pure kernel FIB lookup; UDP connect() emits zero packets on the wire.
             sock.connect(("2606:4700:4700::1111", 443, 0, 0))
             local_ip = str(sock.getsockname()[0])
             available = is_public_routable_ip(local_ip)
@@ -529,7 +529,7 @@ def _doh_json_query(
     query = urlencode({"name": name, "type": record_type})
     req_path = f"{provider_path}?{query}"
     ctx = ssl.create_default_context()
-    # Connects strictly to fixed public DoH HTTPS endpoints with full cert verification (no redirects).
+    # Connects only to fixed public DoH HTTPS endpoints with full cert verification (no redirects).
     conn = http.client.HTTPSConnection(provider_host, 443, timeout=bounded, context=ctx)  # nosemgrep
     try:
         conn.request(
@@ -582,7 +582,7 @@ def _getaddrinfo_with_timeout(host: str, timeout: float = 3.0) -> list[Any]:
     def _lookup() -> None:
         try:
             result["infos"] = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-        except Exception as exc:  # noqa: BLE001 — propagated to caller thread
+        except Exception as exc:  # noqa: BLE001 - propagated to caller thread
             result["exc"] = exc
         finally:
             _DNS_THREAD_SEM.release()
