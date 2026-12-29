@@ -350,6 +350,83 @@
     .brand-title-link:hover { opacity: 0.9; }
     .brand .sub-link { color: #cbd5e1; text-decoration: underline; text-decoration-color: rgba(56, 189, 248, 0.45); text-underline-offset: 3px; transition: color 0.14s ease, text-decoration-color 0.14s ease; }
     .brand .sub-link:hover { color: #7dd3fc; text-decoration-color: #7dd3fc; }
+    .topbar-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px 20px;
+      width: 100%;
+    }
+    .topbar-head .brand {
+      flex: 1 1 460px;
+      min-width: 0;
+    }
+    .topbar-wave {
+      position: relative;
+      flex: 0 1 190px;
+      max-width: 190px;
+      min-width: 136px;
+      height: 34px;
+      margin-top: 2px;
+      overflow: hidden;
+      pointer-events: none;
+      border-radius: 10px;
+      background-image:
+        linear-gradient(rgba(34, 245, 135, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(34, 245, 135, 0.035) 1px, transparent 1px);
+      background-size: 18px 11px;
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 84%, transparent 100%);
+      mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 84%, transparent 100%);
+    }
+    .wave-layer {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+    .wave-svg {
+      width: 200%;
+      height: 100%;
+      display: block;
+      will-change: transform;
+    }
+    .wave-primary {
+      opacity: 0.78;
+      animation: waveScroll 13s linear infinite;
+    }
+    .wave-ghost {
+      opacity: 0.18;
+      animation: waveScroll 19s linear infinite;
+    }
+    .wave-sweep {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: -18%;
+      width: 18%;
+      background: linear-gradient(90deg, transparent, rgba(140, 255, 196, 0.065), transparent);
+      animation: waveSweep 5.6s linear infinite;
+    }
+    .topbar-wave.is-scanning .wave-primary {
+      opacity: 1;
+      animation-duration: 3.4s;
+      filter: brightness(1.22);
+    }
+    .topbar-wave.is-scanning .wave-ghost {
+      animation-duration: 5.4s;
+      opacity: 0.36;
+    }
+    .topbar-wave.is-scanning .wave-sweep {
+      animation-duration: 1.6s;
+    }
+    @keyframes waveScroll {
+      from { transform: translate3d(0, 0, 0); }
+      to { transform: translate3d(-50%, 0, 0); }
+    }
+    @keyframes waveSweep {
+      from { transform: translate3d(0, 0, 0); }
+      to { transform: translate3d(700%, 0, 0); }
+    }
 
     .badge {
       font-family: var(--mono);
@@ -1335,6 +1412,9 @@
         gap: 12px;
       }
       .topbar-main { flex: 1 1 100%; gap: 11px; }
+      .topbar-head { flex-direction: column; align-items: stretch; gap: 4px; }
+      .topbar-head .brand { flex: 1 1 auto; }
+      .topbar-wave { flex: 0 0 auto; width: 148px; max-width: 148px; min-width: 0; height: 22px; margin-top: 0; align-self: flex-end; }
       .brand { width: 100%; align-items: center; gap: 13px; }
       .brand-icon { width: 64px; height: 64px; flex: 0 0 64px; border-radius: 11px; }
       .brand h1 { font-size: 1.32rem; gap: 6px; line-height: 1.15; }
@@ -1391,7 +1471,7 @@
 
     @media print {
       body { background: #fff; color: #111827; }
-      .nav-tabs, .scan-bar, .mod-chips, .action-strip, .btn, .toast, .site-footer, .roi-card { display: none !important; }
+      .nav-tabs, .scan-bar, .mod-chips, .action-strip, .btn, .toast, .site-footer, .roi-card, .topbar-wave { display: none !important; }
       .topbar, .card, .hero-scan, .grade-card, .check-row {
         background: #fff !important;
         color: #111827 !important;
@@ -2131,6 +2211,7 @@
 
     <header class="topbar">
       <div class="topbar-main">
+        <div class="topbar-head">
         <div class="brand">
         <a class="brand-icon" href="/" title="Return to LOW-LEVEL-LABS Home" aria-label="Return to LOW-LEVEL-LABS Home">
           <svg class="brand-svg" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -2302,6 +2383,35 @@
           </h1>
           <div class="sub">Independent <a class="sub-link" href="/research/">security research</a>, browser-sandboxed <a class="sub-link" href="/labs/ebpf/">systems labs</a>, and ScopeScan perimeter telemetry.</div>
         </div>
+      </div>
+
+      <div class="topbar-wave" id="topbarWave" aria-hidden="true">
+        <div class="wave-layer">
+          <svg class="wave-svg wave-ghost" viewBox="0 0 840 68" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M 0 50 H 44 V 30 H 58 V 50 H 118 V 38 H 134 V 20 H 150 V 50 H 212 V 28 H 228 V 50 H 298 V 40 H 314 V 18 H 328 V 50 H 390 V 34 H 404 V 50 H 464 V 30 H 478 V 50 H 538 V 38 H 554 V 20 H 570 V 50 H 632 V 28 H 648 V 50 H 718 V 40 H 734 V 18 H 748 V 50 H 810 V 34 H 824 V 50 H 840" fill="none" stroke="#10b981" stroke-width="0.9" stroke-linejoin="miter" vector-effect="non-scaling-stroke"></path>
+          </svg>
+        </div>
+        <div class="wave-layer">
+          <svg class="wave-svg wave-primary" viewBox="0 0 840 68" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="waveAreaGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#22f587" stop-opacity="0.10"></stop>
+                <stop offset="100%" stop-color="#10b981" stop-opacity="0"></stop>
+              </linearGradient>
+              <filter id="waveGlow" x="-5%" y="-35%" width="110%" height="170%">
+                <feGaussianBlur stdDeviation="0.85" result="wg"></feGaussianBlur>
+                <feMerge>
+                  <feMergeNode in="wg"></feMergeNode>
+                  <feMergeNode in="SourceGraphic"></feMergeNode>
+                </feMerge>
+              </filter>
+            </defs>
+            <path d="M 0 54 H 28 V 44 H 42 V 54 H 66 V 26 H 80 V 38 H 96 V 16 H 112 V 11 H 124 V 28 H 138 V 54 H 176 V 34 H 192 V 22 H 206 V 54 H 236 V 42 H 250 V 54 H 276 V 18 H 290 V 14 H 302 V 32 H 316 V 22 H 330 V 54 H 362 V 38 H 378 V 54 H 448 V 44 H 462 V 54 H 486 V 26 H 500 V 38 H 516 V 16 H 532 V 11 H 544 V 28 H 558 V 54 H 596 V 34 H 612 V 22 H 626 V 54 H 656 V 42 H 670 V 54 H 696 V 18 H 710 V 14 H 722 V 32 H 736 V 22 H 750 V 54 H 782 V 38 H 798 V 54 H 840 V 68 H 0 Z" fill="url(#waveAreaGrad)"></path>
+            <path d="M 0 54 H 28 V 44 H 42 V 54 H 66 V 26 H 80 V 38 H 96 V 16 H 112 V 11 H 124 V 28 H 138 V 54 H 176 V 34 H 192 V 22 H 206 V 54 H 236 V 42 H 250 V 54 H 276 V 18 H 290 V 14 H 302 V 32 H 316 V 22 H 330 V 54 H 362 V 38 H 378 V 54 H 448 V 44 H 462 V 54 H 486 V 26 H 500 V 38 H 516 V 16 H 532 V 11 H 544 V 28 H 558 V 54 H 596 V 34 H 612 V 22 H 626 V 54 H 656 V 42 H 670 V 54 H 696 V 18 H 710 V 14 H 722 V 32 H 736 V 22 H 750 V 54 H 782 V 38 H 798 V 54 H 840" fill="none" stroke="#10b981" stroke-width="1.3" stroke-linejoin="miter" vector-effect="non-scaling-stroke" filter="url(#waveGlow)"></path>
+          </svg>
+        </div>
+        <div class="wave-sweep"></div>
+      </div>
       </div>
 
       <nav class="nav-tabs" aria-label="Primary sections">
@@ -3433,6 +3543,8 @@
       btnScan.disabled = state.scanning;
       btnForce.disabled = state.scanning;
       btnScan.textContent = state.scanning ? 'Scanning live target...' : 'Run Live Audit';
+      const topbarWave = document.getElementById('topbarWave');
+      if (topbarWave) topbarWave.classList.toggle('is-scanning', state.scanning);
     }
 
     function renderScanError() {
