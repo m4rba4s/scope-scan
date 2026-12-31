@@ -364,9 +364,8 @@
     .ebpf-path-item { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: var(--text); padding: 10px 12px; border-radius: 10px; background: #070b12; border: 1px solid var(--border); }
     .ebpf-path-item:hover { border-color: var(--accent); }
     .ebpf-path-item.current { border-color: rgba(16, 185, 129, 0.65); background: rgba(16, 185, 129, 0.08); }
-    .site-footer { max-width: 1440px; margin: 0 auto; padding: 14px 18px 26px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--border-soft); font-size: 0.75rem; color: var(--muted); }
+    .site-footer { max-width: 1440px; margin: 0 auto; padding: 14px 18px 26px; display: flex; justify-content: center; align-items: center; text-align: center; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--border-soft); font-size: 0.75rem; color: var(--muted); }
     .brand-handle { font-family: var(--mono); font-weight: 700; color: #e2e8f0; }
-    .footer-links { display: flex; gap: 8px; flex-wrap: wrap; }
     @media (max-width: 780px) {
       .suite-bar { padding: 10px 10px 0; }
       .suite-bar-inner { padding: 7px 10px; gap: 6px; }
@@ -403,16 +402,6 @@
 
   <footer class="site-footer">
     <span>eBPF Verifier &amp; XDP Lab &bull; Engineered by <span class="brand-handle">the 0utspoken</span> &bull; 100% Client-Side BigInt Simulator</span>
-    <div class="footer-links">
-      <a class="btn sm" href="/">Audit Engine</a>
-      <a class="btn sm" href="/labs/aslr/">ASLR Lab</a>
-      <a class="btn sm" href="/labs/kaslr/">KASLR Lab</a>
-      <a class="btn sm" href="/labs/fwlab/">Firmware Lab</a>
-      <a class="btn sm" href="/research/#break-my-simulator">Break My Simulator</a>
-      <a class="btn sm" href="/writeups/tls-serverhello/">Writeup</a>
-      <a class="btn sm" href="https://medium.com/@funcybot" target="_blank" rel="noopener noreferrer">Medium ↗</a>
-      <a class="btn sm" href="https://github.com/m4rba4s/scope-scan/blob/main/assets/ebpf-engine.js" target="_blank" rel="noopener noreferrer">Source ↗</a>
-    </div>
   </footer>
 
   <script defer src="/assets/ebpf-engine.js"></script>

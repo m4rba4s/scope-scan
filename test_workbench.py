@@ -4212,9 +4212,9 @@ console.log('EBPF_LINUX_739_FIXES_OK');
         self.assertEqual(ms["meta"]["seeds"], [1337, 2026])
         self.assertEqual(ms["summary"]["ASSEMBLY_ERROR"], 0)
 
-        # 7) Medium link present across standalone lab & writeup footers
-        for asset in ("assets/ebpf.html", "assets/fwlab.html", "assets/writeup-tls.html"):
-            self.assertIn("https://medium.com/@funcybot", (REPO_DIR / asset).read_text(encoding="utf-8"))
+        # 7) Standalone lab & writeup footers stay clean (no duplicate nav button bars)
+        for asset in ("assets/ebpf.html", "assets/fwlab.html", "assets/research.html", "assets/writeup-tls.html"):
+            self.assertNotIn('class="footer-links"', (REPO_DIR / asset).read_text(encoding="utf-8"))
 
     def test_standalone_fwlab_page_csp_and_runtime(self) -> None:
         from html.parser import HTMLParser
@@ -4236,7 +4236,8 @@ console.log('EBPF_LINUX_739_FIXES_OK');
         self.assertIn("fwlabRoot", html)
         self.assertIn("/assets/fwlab-data.js", html)
         self.assertIn("/assets/fwlab-lab.js", html)
-        self.assertIn("https://github.com/m4rba4s/fwlab", html)
+        self.assertNotIn('class="footer-links"', html)
+        self.assertIn("https://github.com/m4rba4s/fwlab", (REPO_DIR / "assets" / "fwlab-data.js").read_text(encoding="utf-8"))
         self.assertIsNone(re.search(r"[\u0400-\u04FF]", html))
 
         class _Bal(HTMLParser):

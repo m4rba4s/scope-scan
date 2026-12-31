@@ -245,14 +245,14 @@
       padding: 18px 18px 34px;
       border-top: 1px solid var(--border-soft);
       display: flex;
-      justify-content: space-between;
+      justify-content: center;
       align-items: center;
+      text-align: center;
       flex-wrap: wrap;
       gap: 10px;
       font-size: 0.76rem;
       color: var(--muted);
     }
-    .footer-links { display: flex; gap: 8px; flex-wrap: wrap; }
     @media (max-width: 780px) {
       .suite-bar { padding: 10px 10px 0; }
       .suite-bar-inner { padding: 7px 10px; gap: 6px; }
@@ -513,15 +513,6 @@ def _build_dummy_mlkem768_x25519_keyshare() -&gt; bytes:
 
   <footer class="site-footer">
     <span>Low-Level Labs &middot; Written by <strong>the 0utspoken</strong> &middot; Pure HTML/CSS, zero JavaScript</span>
-    <div class="footer-links">
-      <a class="btn" href="/">Audit Engine</a>
-      <a class="btn" href="/labs/aslr/">ASLR Lab</a>
-      <a class="btn" href="/labs/kaslr/">KASLR Lab</a>
-      <a class="btn" href="/labs/ebpf/">eBPF &amp; XDP Lab</a>
-      <a class="btn" href="/labs/fwlab/">Firmware Lab</a>
-      <a class="btn" href="/research/">Research Notes</a>
-      <a class="btn" href="https://medium.com/@funcybot" target="_blank" rel="noopener noreferrer">Medium ↗</a>
-    </div>
   </footer>
 </body>
 </html>
