@@ -422,6 +422,10 @@
           <span class="tldr-k">Boundaries</span>
           <span>Additional findings from this audit are held back privately until upstream triage. Nothing has been submitted upstream yet, so DCO <code>Signed-off-by:</code> lines remain omitted. All VM testing stayed local with zero host kernel runs and <code>CONFIG_DEBUG_INFO_BTF=n</code> (host lacks <code>pahole</code>).</span>
         </div>
+        <div class="tldr-row">
+          <span class="tldr-k">Artifacts</span>
+          <span>Published at <a class="link-accent" href="https://github.com/m4rba4s/bpf-verifier-audit" target="_blank" rel="noopener noreferrer">github.com/m4rba4s/bpf-verifier-audit ↗</a>: 7 Z3 SMT suites (<code>210</code> checks), 7 C harnesses, XDP oracle, load-only <code>liveness.c</code> / <code>equation.{h,c}</code> KVM reproducers, and 2 public patches (run <code>make check</code> without building a kernel).</span>
+        </div>
       </div>
 
       <div class="kpi-grid">
@@ -573,11 +577,15 @@ or PoC triggers for those items are published here.</pre>
         </div>
       </details>
 
-      <div class="callout">
-        <strong>Artifact status:</strong> The Z3/C/QEMU verification harness and <code>checkpatch.pl --no-tree --no-signoff</code>
-        clean patches are currently local-only against <code>bpf-next</code> <code>7.4.0-g204d9a62039b</code> (so these
-        counts cannot be independently reproduced from this repo yet). Additional findings are held back privately
-        until upstream triage, and DCO <code>Signed-off-by:</code> lines remain omitted until submission.
+      <div class="callout green">
+        <strong>Public artifacts:</strong> The 7 public Z3 SMT suites (<code>210</code> checks), 7 C harnesses,
+        concrete-vs-abstract XDP oracle, load-only <code>liveness.c</code> / <code>equation.{h,c}</code> QEMU/KVM
+        reproducers, and 2 <code>checkpatch.pl --no-tree --no-signoff</code> clean patches against
+        <code>bpf-next</code> <code>7.4.0-g204d9a62039b</code> are published in
+        <a class="link-accent" href="https://github.com/m4rba4s/bpf-verifier-audit" target="_blank" rel="noopener noreferrer">m4rba4s/bpf-verifier-audit ↗</a>
+        (run <code>make check</code> offline without building a kernel). The 3 additional verifier suites (<code>34</code>
+        checks) remain held back privately until upstream triage, and DCO <code>Signed-off-by:</code> lines remain
+        omitted until submission.
       </div>
     </article>
 
